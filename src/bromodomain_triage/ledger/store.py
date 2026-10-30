@@ -1,0 +1,371 @@
+"""Thin Python API over the ledger file (design.md: Goals).
+
+:class:`Ledger` is the only way to write to or read from the evidence
+ledger. The write surface is exactly two operations:
+
+- :meth:`Ledger.append` — validate a batch of rows and store it atomically
+  together with its ``run`` record(s);
+- :meth:`Ledger.supersede` — append a replacing row and mark the replaced
+  row with a ``superseded_by`` pointer (the only mutating operation the
+  ledger has; rows are never deleted, design decision #3).
+
+Reads never modify data. Default query semantics exclude superseded rows;
+aggregates over ``outcome`` are always bucketed by ``evidence_type`` so
+``library_implied_inactive`` rows are never pooled with
+``direct_measurement`` inactives (spec: "Inactives are first-class").
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import uuid
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+
+from .errors import LedgerError, LedgerValidationError
+from .schema import DEFAULT_LEDGER_PATH, SCHEMA_VERSION, _utcnow, connect
+from .validation import validate_row
+
+#: Canonical row fields written to ``evidence_row`` (writer-supplied).
+_ROW_FIELDS = (
+    "compound_id",
+    "target_domain_id",
+    "target_sequence",
+    "assay_method",
+    "assay_observable",
+    "outcome",
+    "value",
+    "units",
+    "threshold_value",
+    "threshold_comparator",
+    "measured_on",
+    "transfer_distance",
+    "evidence_type",
+    "confidence_reason",
+    "confidence_value",
+    "provenance_kind",
+    "provenance_ref",
+    "infra_note",
+)
+
+#: Run-record metadata writers may attach to rows.
+_RUN_FIELDS = ("agent", "started_at", "config_hash", "code_version")
+
+_INSERT_SQL = (
+    "INSERT INTO evidence_row (id, run_id, "
+    + ", ".join(_ROW_FIELDS)
+    + ", superseded_by, created_at) VALUES (?, ?, "
+    + ", ".join("?" for _ in _ROW_FIELDS)
+    + ", NULL, ?)"
+)
+
+#: Equality filter keys accepted by :meth:`Ledger.query` (scalar or list).
+_EQUALITY_FILTERS = frozenset(
+    {
+        "id",
+        "run_id",
+        "compound_id",
+        "target_domain_id",
+        "assay_method",
+        "assay_observable",
+        "outcome",
+        "evidence_type",
+        "units",
+        "measured_on",
+        "provenance_kind",
+        "provenance_ref",
+        "threshold_comparator",
+    }
+)
+
+#: Comparison filter keys on the stored continuous observable ``value`` —
+#: these are what an analyst uses to re-apply a different threshold after
+#: the fact (spec: "Continuous observables are preserved").
+_COMPARISON_FILTERS = {
+    "value_gte": ">=",
+    "value_gt": ">",
+    "value_lte": "<=",
+    "value_lt": "<",
+}
+
+
+def _format_violations(op: str, violations: list[str]) -> str:
+    listed = "\n".join(f"- {v}" for v in violations)
+    return f"{op} rejected; no rows stored:\n{listed}"
+
+
+class Ledger:
+    """Append-only evidence ledger bound to an initialized SQLite file.
+
+    Open with :func:`~bromodomain_triage.ledger.schema.init_db` first; the
+    constructor raises :class:`LedgerError` on a missing or un-migrated
+    file so initialization is always explicit (design.md). Usable as a
+    context manager.
+    """
+
+    def __init__(self, path: str | Path = DEFAULT_LEDGER_PATH) -> None:
+        path = Path(path)
+        if not path.exists():
+            raise LedgerError(
+                f"ledger file {path} does not exist; call init_db(path) first"
+            )
+        self._path = path
+        self._conn = connect(path)
+        try:
+            applied = {
+                row[0] for row in self._conn.execute("SELECT version FROM schema_migrations")
+            }
+        except sqlite3.Error as exc:
+            self._conn.close()
+            raise LedgerError(
+                f"ledger file {path} is not initialized; call init_db(path) first"
+            ) from exc
+        if SCHEMA_VERSION not in applied:
+            self._conn.close()
+            raise LedgerError(
+                f"ledger file {path} has unsupported schema version(s)"
+                f" {sorted(applied)}; expected {SCHEMA_VERSION} — run the migration"
+                " entry point init_db(path)"
+            )
+
+    # -- lifecycle ---------------------------------------------------------
+
+    def close(self) -> None:
+        self._conn.close()
+
+    def __enter__(self) -> Ledger:
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
+
+    # -- writes ------------------------------------------------------------
+
+    def append(self, rows: Sequence[Mapping[str, object]] | Mapping[str, object]) -> list[str]:
+        """Validate and store a batch of evidence rows atomically.
+
+        Writes the ``run`` record(s) referenced by the rows plus the rows
+        themselves in a single transaction. Returns the ledger-assigned row
+        ids in batch order. Raises :class:`LedgerValidationError` listing
+        every violation if any row is invalid — in that case nothing is
+        stored.
+
+        A row may reference an existing ``run_id`` to keep appending to the
+        same run, but the ``agent`` must match the recorded one; rows are
+        otherwise immutable once stored (append-only).
+        """
+        if isinstance(rows, Mapping):
+            rows = [rows]
+        rows = list(rows)
+        if not rows:
+            return []
+
+        violations = [
+            f"row {i}: {v}" for i, row in enumerate(rows) for v in validate_row(row)
+        ]
+        if violations:
+            raise LedgerValidationError(_format_violations("append", violations))
+
+        runs, run_violations = self._merge_run_records(rows)
+        violations = run_violations + self._check_runs_against_db(runs)
+        if violations:
+            raise LedgerValidationError(_format_violations("append", violations))
+
+        ids: list[str] = []
+        with self._conn:
+            self._insert_run_records(runs)
+            for row in rows:
+                row_id = uuid.uuid4().hex
+                self._insert_row(row_id, row)
+                ids.append(row_id)
+        return ids
+
+    def supersede(self, row_id: str, new_row: Mapping[str, object]) -> str:
+        """Append ``new_row`` as the replacement for ``row_id``.
+
+        Atomically inserts the new row and marks the old one with a
+        ``superseded_by`` pointer to it; the old row remains retrievable
+        (append-only history, design decision #3). Returns the new row id.
+
+        Raises :class:`LedgerValidationError` if ``new_row`` is invalid, and
+        :class:`LedgerError` if ``row_id`` does not exist or is already
+        superseded.
+        """
+        violations = [f"new_row: {v}" for v in validate_row(new_row)]
+        if violations:
+            raise LedgerValidationError(_format_violations("supersede", violations))
+
+        existing = self._conn.execute(
+            "SELECT id, superseded_by FROM evidence_row WHERE id = ?", (row_id,)
+        ).fetchone()
+        if existing is None:
+            raise LedgerError(f"supersede: row not found: {row_id!r}")
+        if existing["superseded_by"] is not None:
+            raise LedgerError(
+                f"supersede: row {row_id!r} is already superseded by"
+                f" {existing['superseded_by']!r}"
+            )
+
+        runs, run_violations = self._merge_run_records([new_row])
+        violations = run_violations + self._check_runs_against_db(runs)
+        if violations:
+            raise LedgerValidationError(_format_violations("supersede", violations))
+
+        new_id = uuid.uuid4().hex
+        with self._conn:
+            self._insert_run_records(runs)
+            self._insert_row(new_id, new_row)
+            self._conn.execute(
+                "UPDATE evidence_row SET superseded_by = ? WHERE id = ?",
+                (new_id, row_id),
+            )
+        return new_id
+
+    # -- reads -------------------------------------------------------------
+
+    def query(
+        self,
+        filters: Mapping[str, object] | None = None,
+        *,
+        include_superseded: bool = False,
+    ) -> list[dict[str, object]]:
+        """Return evidence rows matching ``filters``.
+
+        Superseded rows are excluded by default ("current best evidence");
+        pass ``include_superseded=True`` to see full history. Filters are
+        equality on canonical columns (scalar or list of values) and/or the
+        ``value_gte``/``value_gt``/``value_lte``/``value_lt`` comparisons on
+        the stored continuous observable — the latter let an analyst
+        re-apply a different threshold to stored data without re-ingesting
+        it. Rows are returned as dicts in insertion order.
+        """
+        where, params = self._build_where(filters, include_superseded)
+        sql = "SELECT * FROM evidence_row" + where + " ORDER BY created_at, rowid"
+        return [dict(row) for row in self._conn.execute(sql, params)]
+
+    def outcome_counts(
+        self,
+        filters: Mapping[str, object] | None = None,
+        *,
+        include_superseded: bool = False,
+    ) -> dict[str, dict[str, int]]:
+        """Aggregate row counts by (evidence_type, outcome).
+
+        The only aggregate the ledger serves over ``outcome``. Buckets are
+        keyed by ``evidence_type`` first, so ``library_implied_inactive``
+        inactives are returned as a separate count from
+        ``direct_measurement`` inactives and are never pooled into a single
+        "inactive" figure (spec: "Inactives are first-class"). Superseded
+        rows are excluded unless ``include_superseded=True``.
+        """
+        where, params = self._build_where(filters, include_superseded)
+        sql = (
+            "SELECT evidence_type, outcome, COUNT(*) AS n FROM evidence_row"
+            + where
+            + " GROUP BY evidence_type, outcome ORDER BY evidence_type, outcome"
+        )
+        counts: dict[str, dict[str, int]] = {}
+        for row in self._conn.execute(sql, params):
+            counts.setdefault(row["evidence_type"], {})[row["outcome"]] = row["n"]
+        return counts
+
+    # -- internals ---------------------------------------------------------
+
+    def _build_where(
+        self, filters: Mapping[str, object] | None, include_superseded: bool
+    ) -> tuple[str, list[object]]:
+        clauses: list[str] = []
+        params: list[object] = []
+        if not include_superseded:
+            clauses.append("superseded_by IS NULL")
+        allowed = sorted(_EQUALITY_FILTERS | set(_COMPARISON_FILTERS))
+        for key, value in (filters or {}).items():
+            if key in _EQUALITY_FILTERS:
+                if isinstance(value, (list, tuple, set, frozenset)):
+                    values = list(value)
+                    if not values:
+                        clauses.append("1 = 0")  # empty set matches nothing
+                        continue
+                    placeholders = ", ".join("?" for _ in values)
+                    clauses.append(f"{key} IN ({placeholders})")
+                    params.extend(values)
+                else:
+                    clauses.append(f"{key} = ?")
+                    params.append(value)
+            elif key in _COMPARISON_FILTERS:
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    raise LedgerError(f"filter {key!r} must be a number, got {value!r}")
+                clauses.append(f"value {_COMPARISON_FILTERS[key]} ?")
+                params.append(float(value))
+            else:
+                raise LedgerError(
+                    f"unknown filter: {key!r} (allowed: {', '.join(allowed)})"
+                )
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        return where, params
+
+    def _insert_row(self, row_id: str, row: Mapping[str, object]) -> None:
+        self._conn.execute(
+            _INSERT_SQL,
+            (row_id, row["run_id"])
+            + tuple(row.get(field) for field in _ROW_FIELDS)
+            + (_utcnow(),),
+        )
+
+    @staticmethod
+    def _merge_run_records(
+        rows: Sequence[Mapping[str, object]],
+    ) -> tuple[dict[str, dict[str, object]], list[str]]:
+        """Merge per-run metadata across the batch.
+
+        Returns ``{run_id: run_record}`` plus violations for rows that give
+        conflicting metadata for the same run.
+        """
+        merged: dict[str, dict[str, object]] = {}
+        violations: list[str] = []
+        for i, row in enumerate(rows):
+            run_id = str(row["run_id"])
+            record = merged.setdefault(run_id, {})
+            for field in _RUN_FIELDS:
+                value = row.get(field)
+                if value is None:
+                    continue
+                if field in record and record[field] != value:
+                    violations.append(
+                        f"row {i}: run_id {run_id!r} has conflicting {field!r}"
+                        " values within the batch"
+                    )
+                else:
+                    record[field] = value
+        for record in merged.values():
+            record.setdefault("started_at", _utcnow())
+        return merged, violations
+
+    def _check_runs_against_db(self, runs: Mapping[str, Mapping[str, object]]) -> list[str]:
+        """Reject rows whose run_id already belongs to a different agent."""
+        violations: list[str] = []
+        for run_id, record in runs.items():
+            existing = self._conn.execute(
+                "SELECT agent FROM run WHERE id = ?", (run_id,)
+            ).fetchone()
+            if existing is not None and existing["agent"] != record["agent"]:
+                violations.append(
+                    f"run_id {run_id!r}: existing run record has agent"
+                    f" {existing['agent']!r}; cannot attach rows for agent"
+                    f" {record['agent']!r}"
+                )
+        return violations
+
+    def _insert_run_records(self, runs: Mapping[str, Mapping[str, object]]) -> None:
+        for run_id, record in runs.items():
+            self._conn.execute(
+                "INSERT OR IGNORE INTO run (id, agent, started_at, config_hash,"
+                " code_version) VALUES (?, ?, ?, ?, ?)",
+                (
+                    run_id,
+                    record["agent"],
+                    record["started_at"],
+                    record.get("config_hash"),
+                    record.get("code_version"),
+                ),
+            )
