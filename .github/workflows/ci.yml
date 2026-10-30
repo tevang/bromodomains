@@ -22,4 +22,4 @@ jobs:
       - name: OpenSpec validation
         run: |
           npm install -g @fission-ai/openspec@1.11.0
-          openspec validate --strict --no-interactive
+          openspec validate --all --strict --no-interactive
