@@ -1,0 +1,6 @@
+bromodomain_openspec_prompts.zip
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
