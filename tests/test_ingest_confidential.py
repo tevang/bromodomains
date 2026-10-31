@@ -24,6 +24,10 @@ CABDF1_BD2 = "Q5A4W8:383-494"
 # Plate 4 B5 from the fixture dossier; its HCl salt is the public-looking form.
 B5_SMILES = "COCC(=O)NC1=CC=CC(NC(C)=O)=C1"
 B5_SALT = B5_SMILES + ".Cl"
+# Plate 2 B8 from the fixture dossier — the in-house fragment is chiral;
+# the stereo-stripped SMILES is what vendor exports routinely carry.
+B8_CHIRAL_SMILES = "CC1=NC(CN2C[C@@H](F)C[C@H]2CN)=CS1"
+B8_STRIPPED_SMILES = "CC1=NC(CN2CC(F)CC2CN)=CS1"
 # A public-catalogue-only compound (registered from a vendor catalogue).
 CAFFEINE_SMILES = "Cn1cnc2c1c(=O)n(C)c(=O)n2C"
 CAFFEINE_INCHIKEY = "RYYVLZVUVIJVGH-UHFFFAOYSA-N"
@@ -148,3 +152,62 @@ def test_public_salt_of_inhouse_fragment_stays_confidential(stores, seed):
         assert_egress_allowed(B5_SALT, registry, allow_external_egress=True)
         == compound_id
     )
+
+
+def test_stereo_stripped_sketch_of_inhouse_chiral_fragment_is_refused(stores, seed):
+    """Review finding F3 (design decision 5): the guard matches
+    confidentiality on the 14-char InChIKey connectivity skeleton — block 2
+    encodes stereochemistry, so a stereo-stripped vendor-style sketch of an
+    in-house chiral fragment keeps the skeleton but lands on a DIFFERENT
+    compound_id; identity-only matching would let "structures derived from"
+    a confidential compound (spec) escape."""
+    ledger, registry = stores
+    obs = ScreenObservation(
+        plate="Plate 2",
+        well="B8",
+        smiles=B8_CHIRAL_SMILES,
+        library="DSI-poised Enamine (Enamine)",
+        experiment_type="15N-HSQC",
+        deconvolution_status="post",
+        csp_ppm=0.021,
+    )
+    batch = ScreenBatch(
+        batch_id="stereo-check",
+        target=CABDF1_BD2,
+        cutoff_ppm=0.10,
+        screened_at="2026-01-20",
+        observations=[obs],
+    )
+    ingest_screen(batch, ledger, registry, seed)
+
+    stripped_id = standardise_structure(B8_STRIPPED_SMILES).inchikey
+    chiral_id = standardise_structure(B8_CHIRAL_SMILES).inchikey
+    # The stereo block differs (only the registered chiral form is
+    # confidential by identity) while the connectivity skeleton matches.
+    assert stripped_id != chiral_id
+    assert stripped_id[:14] == chiral_id[:14]
+    assert is_confidential(stripped_id, registry) is False
+
+    with pytest.raises(EgressRefused) as exc_info:
+        assert_egress_allowed(B8_STRIPPED_SMILES, registry)
+    assert exc_info.value.compound_id == stripped_id
+    # Explicit approval passes for an approved destination only.
+    assert (
+        assert_egress_allowed(B8_STRIPPED_SMILES, registry,
+                              allow_external_egress=True)
+        == stripped_id
+    )
+
+
+def test_public_compound_on_no_inhouse_skeleton_still_passes(stores, seed):
+    """Skeleton matching only refuses when a REGISTERED in-house compound
+    shares the skeleton: a public-only compound on an unrelated skeleton is
+    not blocked (F3 fail-open side stays open)."""
+    _, registry = stores
+    compound_id = registry.curate(
+        CAFFEINE_SMILES,
+        source_kind="vendor",
+        library_or_catalogue="Sigma-Aldrich catalogue",
+    )
+    assert registry.inhouse_compound_ids_on_skeleton(compound_id[:14]) == []
+    assert assert_egress_allowed(CAFFEINE_SMILES, registry) == compound_id

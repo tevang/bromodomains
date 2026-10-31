@@ -11,17 +11,24 @@ wider export keeps loading. Column contract:
   ``hit`` column in the fixture dossier's naming style
   (``"Plate 4 B5"``) is accepted instead and split by
   :func:`parse_plate_well`.
-- ``mixture_id``, ``csp_ppm``, ``kd_mm``, ``kd_uncertainty_mm`` —
-  optional columns; a missing column or a blank cell means ``None``.
+- ``mixture_id``, ``csp_ppm``, ``kd_mm``, ``kd_uncertainty_mm``,
+  ``dtm_c`` — optional columns; a missing column or a blank cell means
+  ``None``.
 
 Batch-level metadata (batch_id, target, cutoff_ppm, screened_at,
-organism, description) is supplied as loader arguments — it is constant
-per campaign export and never belongs in per-row cells.
+organism, description, dtm_cutoff_c) is supplied as loader arguments —
+it is constant per campaign export and never belongs in per-row cells.
 
 Row-level failures are fail-loudly: a malformed number, a blank
 required field, or a pre-deconvolution member without mixture_id raises
 :class:`ScreenValidationError` naming the CSV row and plate/well
 (parsing delegates to :class:`ScreenObservation` for the field rules).
+A repeated ``(plate, well, observable)`` key — the same line appearing
+twice — is rejected the same way (review finding F7): without it the
+duplicate would load twice and produce two identical ledger rows,
+inflating counts. KD/ΔTm follow-up rows legitimately repeat plate/well
+under a DIFFERENT observable, so the deduplication key includes the
+observable kind.
 """
 
 from __future__ import annotations
@@ -35,9 +42,14 @@ from .model import ScreenBatch, ScreenObservation
 
 #: Required per-row columns other than plate/well (or the dossier-style
 #: ``hit`` column they can be replaced by). Optional measurement columns
-#: (mixture_id, csp_ppm, kd_mm, kd_uncertainty_mm) may be absent entirely
-#: from the header — they then read as None for every row.
+#: (mixture_id, csp_ppm, kd_mm, kd_uncertainty_mm, dtm_c) may be absent
+#: entirely from the header — they then read as None for every row.
 _REQUIRED_VALUE_COLUMNS = ("smiles", "library", "experiment_type", "deconvolution_status")
+
+#: Per-row continuous-observable fields that make up the deduplication
+#: key (review finding F7): repeating (plate, well, observable) means
+#: the export holds the same line twice.
+_OBSERVABLE_COLUMNS = ("csp_ppm", "kd_mm", "dtm_c")
 
 #: Dossier hit naming: ``"Plate 4 B5"`` -> plate ``"Plate 4"``, well ``"B5"``
 #: (design decision 1). The well is the trailing letter+digits token.
@@ -86,6 +98,7 @@ def load_screen_csv(
     screened_at: str,
     organism: str | None = None,
     description: str | None = None,
+    dtm_cutoff_c: float | None = None,
 ) -> ScreenBatch:
     """Load one campaign CSV export into a :class:`ScreenBatch`.
 
@@ -118,6 +131,9 @@ def load_screen_csv(
             )
 
         observations: list[ScreenObservation] = []
+        # (plate, well, observable-kind) -> first CSV row it was seen on,
+        # so a duplicated line is rejected instead of double-ingested.
+        seen_observation_keys: dict[tuple[str, str, str], int] = {}
         # Data rows start at 2 (header is row 1) for spreadsheet parity.
         for line_no, raw in enumerate(reader, start=2):
             row = {
@@ -163,9 +179,29 @@ def load_screen_csv(
                     csp_ppm=cell_float("csp_ppm"),
                     kd_mm=cell_float("kd_mm"),
                     kd_uncertainty_mm=cell_float("kd_uncertainty_mm"),
+                    dtm_c=cell_float("dtm_c"),
                 )
             except ScreenRowError as exc:
                 raise ScreenRowError(f"CSV row {line_no}: {exc}") from exc
+            # Reject the same line twice (review finding F7): a repeated
+            # (plate, well, observable) key would double-populate the
+            # ledger. The key carries the observable kind because a
+            # follow-up read legitimately repeats plate/well under a
+            # different observable.
+            for kind in _OBSERVABLE_COLUMNS:
+                if getattr(observation, kind) is None:
+                    continue
+                key = (observation.plate, observation.well, kind)
+                first_seen = seen_observation_keys.get(key)
+                if first_seen is not None:
+                    raise ScreenRowError(
+                        f"CSV row {line_no} ({observation.well_label}):"
+                        f" duplicate {kind} measurement — (plate, well,"
+                        " observable) was already read at CSV row"
+                        f" {first_seen}; the export must not contain the"
+                        " same line twice"
+                    )
+                seen_observation_keys[key] = line_no
             observations.append(observation)
 
     return ScreenBatch(
@@ -174,6 +210,7 @@ def load_screen_csv(
         cutoff_ppm=cutoff_ppm,
         screened_at=screened_at,
         observations=observations,
+        dtm_cutoff_c=dtm_cutoff_c,
         organism=organism,
         description=description,
     )

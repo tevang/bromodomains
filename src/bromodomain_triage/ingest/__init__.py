@@ -7,7 +7,9 @@ force, the experiment type, mixture membership, and pre- /
 post-deconvolution status. Mixture semantics follow the spec: a
 pre-deconvolution above-cutoff mixture yields one ``inconclusive`` row
 per member sharing a mixture_id (never active); deconvoluted members
-resolve active/inactive by the cutoff. KD follow-ups are stored with
+resolve active/inactive by the cutoff. TSA reads record the ΔTm (°C)
+with the batch's optional hit-call cutoff (inconclusive when none is
+in force). KD follow-ups are stored with
 their uncertainty and ligand efficiency is computed at ingest
 (|dG|/HA at 298.15 K). Every ingested compound is confidential by
 provenance and protected by :func:`assert_egress_allowed`.
@@ -46,6 +48,7 @@ from .ingest import (
     AGENT,
     EVIDENCE_TYPE,
     OBSERVABLE_CSP,
+    OBSERVABLE_DTM,
     OBSERVABLE_KD,
     OBSERVABLE_LE,
     PROVENANCE_KIND,
@@ -68,6 +71,7 @@ __all__ = [
     "LE_TEMPERATURE_K",
     "LE_UNITS",
     "OBSERVABLE_CSP",
+    "OBSERVABLE_DTM",
     "OBSERVABLE_KD",
     "OBSERVABLE_LE",
     "PROVENANCE_KIND",

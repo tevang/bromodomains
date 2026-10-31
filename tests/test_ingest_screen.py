@@ -11,6 +11,7 @@ from bromodomain_triage.chemistry import init_db as init_registry
 from bromodomain_triage.ingest import (
     BatchAlreadyIngestedError,
     ScreenObservation,
+    ScreenRowError,
     ScreenValidationError,
     ingest_screen,
     run_id_for_batch,
@@ -143,6 +144,12 @@ def test_full_library_ingest_900_rows_zero_library_implied(stores, seed):
     assert report.n_observations == 900
     assert report.n_rows == 900
     assert report.outcome_counts == {"active": 8, "inactive": 892}
+    # Review finding F8: the library collapses to exactly the fragment
+    # pool's distinct parents — plate/well must never leak into compound
+    # identity (registry holds exactly one compound per fragment).
+    assert report.n_compounds == len(FRAGMENTS) == 10
+    assert registry.count_compounds() == len(FRAGMENTS)
+    assert len({row["compound_id"] for row in ledger.query({})}) == len(FRAGMENTS)
 
     rows = ledger.query({"target_domain_id": CABDF1_BD2})
     assert len(rows) == 900
@@ -162,6 +169,8 @@ def test_full_library_ingest_900_rows_zero_library_implied(stores, seed):
         assert row["provenance_kind"] == "internal_plate_well"
         assert row["provenance_ref"].startswith("DSI-2026-01/Plate")
         assert "deconvolution=post" in row["infra_note"]
+        # Review finding F6: when the screen ran is persisted on the row.
+        assert "screened_at=2026-01-20" in row["infra_note"]
 
 
 # -- task 2.2: mixture semantics ----------------------------------------------------
@@ -238,6 +247,60 @@ def test_reingesting_the_same_batch_is_refused(stores, seed):
     assert len(ledger.query({"run_id": report.run_id})) == report.n_rows == 1
 
 
+def test_reingest_refused_after_full_batch_superseded(stores, seed):
+    """Review finding F1: correcting a bad ingest supersedes every row of
+    the batch (the path BatchAlreadyIngestedError's message documents).
+    Once ALL original rows are superseded, a default (current-best)
+    run-scoped query finds nothing — the idempotency guard must still
+    refuse a re-ingest, or the ledger double-populates alongside the
+    superseding rows.
+    """
+    ledger, registry = stores
+    members = [
+        _observation(f"Plate 1 {well}", smiles, mixture_id="M12",
+                     deconvolution_status="pre", csp_ppm=0.142)
+        for well, smiles in zip(("A1", "A2", "A3", "A4"), FRAGMENTS[:4])
+    ]
+    batch = _batch(members)
+    report = ingest_screen(batch, ledger, registry, seed)
+
+    originals = ledger.query({"run_id": report.run_id})
+    assert len(originals) == 4
+    # Correct the whole batch via supersession under a separate
+    # correction run (the ledger's own correction semantics).
+    row_keys = (
+        "compound_id", "target_domain_id", "target_sequence", "assay_method",
+        "assay_observable", "units", "threshold_value", "threshold_comparator",
+        "measured_on", "evidence_type", "provenance_kind", "provenance_ref",
+        "infra_note",
+    )
+    for row in originals:
+        replacement = {k: row[k] for k in row_keys if row.get(k) is not None}
+        replacement.update(
+            value=row["value"],
+            outcome="inactive",  # corrected call: the flag was a false alarm
+            confidence_reason=(
+                "corrected by review: the M12 perturbation traced to buffer"
+                " carry-over; supersedes the pre-deconvolution flag"
+            ),
+            agent="inhouse-screen-ingest",
+            run_id=report.run_id + ":correction",
+        )
+        ledger.supersede(row["id"], replacement)
+    # Every original row of the batch is now superseded.
+    assert ledger.query({"run_id": report.run_id}) == []
+
+    with pytest.raises(BatchAlreadyIngestedError) as exc_info:
+        ingest_screen(batch, ledger, registry, seed)
+    assert batch.batch_id in str(exc_info.value)
+    # Nothing new was appended: the run still holds only the four
+    # original rows (superseded), plus four corrections under the other
+    # run id.
+    assert ledger.query({"run_id": report.run_id}) == []
+    assert len(ledger.query({"run_id": report.run_id}, include_superseded=True)) == 4
+    assert len(ledger.query({}, include_superseded=True)) == 8
+
+
 def test_observation_without_any_observable_fails_naming_well(stores, seed):
     ledger, registry = stores
     bad = dataclasses.replace(_observation("Plate 9 C4", FRAGMENTS[0]), csp_ppm=None)
@@ -245,3 +308,85 @@ def test_observation_without_any_observable_fails_naming_well(stores, seed):
         ingest_screen(_batch([bad]), ledger, registry, seed)
     assert "Plate 9 C4" in str(exc_info.value)
     assert ledger.query({}) == []
+    # Review finding F4: rows are built/validated before any registry
+    # write — a failing observation orphans no in-house aliases.
+    assert registry.count_compounds() == 0
+
+
+# -- TSA ΔTm reads (review finding F5; design decision 2) -------------------------
+
+
+def _tsa_observation(**overrides) -> ScreenObservation:
+    fields = {
+        "plate": "Plate 3",
+        "well": "C5",
+        "smiles": FRAGMENTS[0],
+        "library": "DSI-poised Enamine (Enamine)",
+        "experiment_type": "TSA",
+        "deconvolution_status": "post",
+    }
+    fields.update(overrides)
+    return ScreenObservation(**fields)
+
+
+def test_dtm_only_observation_passes_the_observable_gate(stores, seed):
+    """A TSA-only row is ingestible: dtm_c counts as the continuous
+    observable (csp_ppm/kd_mm absent is no longer a rejection)."""
+    ledger, registry = stores
+    obs = _tsa_observation(dtm_c=2.3)
+    batch = _batch([obs], batch_id="tsa-2026-03", cutoff=0.10)
+    # No dtm_cutoff_c on the batch: no hit-call semantics in force.
+    report = ingest_screen(batch, ledger, registry, seed)
+    assert report.n_rows == 1
+    (row,) = ledger.query({"run_id": report.run_id})
+    assert row["assay_observable"] == "ΔTm"
+    assert row["units"] == "°C"
+    assert row["value"] == 2.3
+    assert row["outcome"] == "inconclusive"
+    # No TSA cutoff in force -> no threshold pair is fabricated.
+    assert row["threshold_value"] is None
+    assert row["threshold_comparator"] is None
+    assert "dtm_cutoff_c" in row["confidence_reason"]
+
+
+def test_dtm_hit_call_uses_dtm_cutoff_c(stores, seed):
+    """With dtm_cutoff_c supplied, the same cutoff-threshold pattern as
+    the CSP screen applies: ΔTm >= cutoff -> active, below -> inactive."""
+    ledger, registry = stores
+    observations = [
+        _tsa_observation(well="C5", dtm_c=2.3, smiles=FRAGMENTS[0]),
+        _tsa_observation(well="C6", dtm_c=0.4, smiles=FRAGMENTS[1]),
+    ]
+    batch = ScreenBatch(
+        batch_id="tsa-cut-2026-03",
+        target=CABDF1_BD2,
+        cutoff_ppm=0.10,
+        screened_at="2026-01-20",
+        observations=observations,
+        dtm_cutoff_c=1.0,
+    )
+    report = ingest_screen(batch, ledger, registry, seed)
+    assert report.n_rows == 2
+    assert report.outcome_counts == {"active": 1, "inactive": 1}
+    (hit,) = ledger.query({"run_id": report.run_id, "outcome": "active"})
+    assert hit["assay_observable"] == "ΔTm" and hit["units"] == "°C"
+    # The threshold pair is the TSA cutoff — the ppm screen cutoff is
+    # NOT carried onto the ΔTm row.
+    assert hit["threshold_value"] == 1.0
+    assert hit["threshold_comparator"] == ">="
+    assert "ΔTm" in hit["confidence_reason"]
+    assert "screened_at=2026-01-20" in hit["infra_note"]
+
+
+def test_nonfinite_or_nonpositive_dtm_rejected():
+    with pytest.raises(ScreenRowError, match="dtm_c must be a finite number"):
+        _tsa_observation(dtm_c=float("nan"))
+    with pytest.raises(ScreenValidationError, match="dtm_cutoff_c"):
+        ScreenBatch(
+            batch_id="b",
+            target=CABDF1_BD2,
+            cutoff_ppm=0.10,
+            screened_at="2026-01-20",
+            dtm_cutoff_c=0.0,
+            observations=[_tsa_observation(dtm_c=1.0)],
+        )

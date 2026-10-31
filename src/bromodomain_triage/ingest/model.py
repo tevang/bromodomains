@@ -9,11 +9,12 @@ reports must be exported to CSV beforehand — recorded in design.md).
 - :class:`ScreenObservation` — one screened fragment: plate, well,
   smiles, library, experiment_type, deconvolution_status plus the
   nullable measurement fields mixture_id, csp_ppm, kd_mm,
-  kd_uncertainty_mm.
+  kd_uncertainty_mm, dtm_c.
 - :class:`ScreenBatch` — one campaign batch (one library x one domain x
   one experiment read): batch_id, target (accession or
   ``<UniProt>:<start>-<end>``, optionally disambiguated by organism),
-  cutoff_ppm, screened_at, description, and the observations.
+  cutoff_ppm, screened_at, description, the optional TSA hit-call
+  cutoff dtm_cutoff_c, and the observations.
 
 Validation is fail-loudly and names plate/well for row-level problems
 (spec/task 1.1); mixture_id is required whenever
@@ -47,11 +48,13 @@ class ScreenObservation:
     ``deconvolution_status`` is normalised to lowercase ``"pre"`` /
     ``"post"``. Measurement fields are nullable so the same record type
     carries primary reads (csp_ppm only), pre-deconvolution mixture
-    members (csp_ppm + mixture_id), and orthogonal follow-ups (kd_mm,
+    members (csp_ppm + mixture_id), TSA reads (dtm_c, the
+    melting-temperature shift in °C), and orthogonal follow-ups (kd_mm,
     optionally with kd_uncertainty_mm). At ingest an observation must
-    carry at least one of csp_ppm / kd_mm — a direct_measurement row
-    without its continuous observable is rejected by the ledger, so
-    ingest fails such rows loudly first, naming plate/well.
+    carry at least one of csp_ppm / kd_mm / dtm_c — a
+    direct_measurement row without its continuous observable is
+    rejected by the ledger, so ingest fails such rows loudly first,
+    naming plate/well.
     """
 
     plate: str
@@ -64,6 +67,7 @@ class ScreenObservation:
     csp_ppm: float | None = None
     kd_mm: float | None = None
     kd_uncertainty_mm: float | None = None
+    dtm_c: float | None = None
 
     def __post_init__(self) -> None:
         label = _well_label(self.plate, self.well)
@@ -92,7 +96,7 @@ class ScreenObservation:
                 " (ingest never guesses mixture membership)"
             )
 
-        for field in ("csp_ppm", "kd_mm", "kd_uncertainty_mm"):
+        for field in ("csp_ppm", "kd_mm", "kd_uncertainty_mm", "dtm_c"):
             value = getattr(self, field)
             if value is None:
                 continue
@@ -122,7 +126,10 @@ class ScreenBatch:
     name, or an explicit ``<UniProt>:<start>-<end>`` domain identity
     (required when the protein carries more than one bromodomain, since
     ingest never guesses which domain was assayed); ``organism``
-    optionally disambiguates cross-species mentions.
+    optionally disambiguates cross-species mentions. ``dtm_cutoff_c``
+    is the optional TSA hit-call cutoff in °C (design decision 2): when
+    omitted, ΔTm rows record the observable as inconclusive with no
+    threshold — no TSA hit-call semantics are in force.
     """
 
     batch_id: str
@@ -130,6 +137,7 @@ class ScreenBatch:
     cutoff_ppm: float
     screened_at: str
     observations: tuple[ScreenObservation, ...]
+    dtm_cutoff_c: float | None = None
     organism: str | None = None
     description: str | None = None
 
@@ -141,6 +149,7 @@ class ScreenBatch:
         cutoff_ppm: float,
         screened_at: str,
         observations: Sequence[ScreenObservation],
+        dtm_cutoff_c: float | None = None,
         organism: str | None = None,
         description: str | None = None,
     ) -> None:
@@ -156,6 +165,16 @@ class ScreenBatch:
         ):
             raise ScreenValidationError(
                 f"cutoff_ppm must be a positive finite number, got {cutoff_ppm!r}"
+            )
+        if dtm_cutoff_c is not None and (
+            isinstance(dtm_cutoff_c, bool)
+            or not isinstance(dtm_cutoff_c, (int, float))
+            or not math.isfinite(dtm_cutoff_c)
+            or dtm_cutoff_c <= 0
+        ):
+            raise ScreenValidationError(
+                f"dtm_cutoff_c must be a positive finite number when"
+                f" supplied, got {dtm_cutoff_c!r}"
             )
         if not isinstance(screened_at, str) or not screened_at.strip():
             raise ScreenValidationError(
@@ -175,6 +194,10 @@ class ScreenBatch:
         object.__setattr__(self, "batch_id", batch_id.strip())
         object.__setattr__(self, "target", target.strip())
         object.__setattr__(self, "cutoff_ppm", float(cutoff_ppm))
+        object.__setattr__(
+            self, "dtm_cutoff_c",
+            None if dtm_cutoff_c is None else float(dtm_cutoff_c),
+        )
         object.__setattr__(self, "screened_at", screened_at.strip())
         object.__setattr__(self, "observations", observations)
         object.__setattr__(self, "organism", organism)

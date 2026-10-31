@@ -119,6 +119,11 @@ def test_kd_hit_writes_kd_and_le_rows_with_required_tokens(stores, seed):
     assert kd_row["assay_method"] == "SPR"
     assert kd_row["threshold_value"] == 0.10
     assert kd_row["threshold_comparator"] == ">="
+    # Review finding F2 (design decision 4): the ppm cutoff on mM/LE rows
+    # is dimensionally NOT a KD/LE threshold — its semantics are recorded
+    # machine-readably so re-thresholding stays scoped to weighted-CSP rows.
+    assert "threshold_semantics=primary_screen_cutoff_ppm" in kd_row["infra_note"]
+    assert "screen_cutoff_ppm=0.1" in kd_row["infra_note"]
 
     (le_row,) = ledger.query(
         {"run_id": report.run_id, "assay_observable": "ligand_efficiency"}
@@ -134,6 +139,11 @@ def test_kd_hit_writes_kd_and_le_rows_with_required_tokens(stores, seed):
     assert "le_uncertainty=" in note
     # The derivation is recorded per design decision 4.
     assert "derived" in le_row["confidence_reason"]
+    # Same machine-readable cutoff-semantics tokens as the KD row (F2).
+    assert le_row["threshold_value"] == 0.10
+    assert le_row["threshold_comparator"] == ">="
+    assert "threshold_semantics=primary_screen_cutoff_ppm" in note
+    assert "screen_cutoff_ppm=0.1" in note
     # The KD row and its LE row describe the same compound/domain.
     assert le_row["compound_id"] == kd_row["compound_id"]
     assert le_row["target_domain_id"] == CABDF1_BD2

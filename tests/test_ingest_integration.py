@@ -103,6 +103,9 @@ def test_ingest_row_bag(campaign):
     assert len(nmr) == 8
     assert all(r["threshold_value"] == CUTOFF for r in nmr)
     assert all(r["threshold_comparator"] == ">=" for r in nmr)
+    # Review finding F6: the screen date is persisted on EVERY row kind
+    # (the ledger's created_at only records when ingest ran).
+    assert all("screened_at=2026-01-20" in r["infra_note"] for r in rows)
 
 
 def test_threshold_requery_recovers_the_active(campaign):
@@ -134,6 +137,46 @@ def test_threshold_requery_recovers_the_active(campaign):
     )
     assert len(below) == 3
     assert {r["outcome"] for r in below} == {"inactive"}
+
+
+def test_observable_scoped_requery_excludes_kd_and_le_rows(campaign):
+    """Regression (review finding F2, design decision 4): KD (mM) and LE
+    (kcal/mol/HA) rows carry the batch's ppm cutoff as their threshold
+    pair because ledger validation requires the pair on definitive
+    direct-measurement rows. The pair is dimensionally NOT a KD/LE
+    threshold, so the rows mark it machine-readably with
+    threshold_semantics=primary_screen_cutoff_ppm / screen_cutoff_ppm
+    tokens, and re-thresholding MUST stay observable-scoped."""
+    ledger, _, _, report = campaign
+    scoped = ledger.query(
+        {"assay_observable": "weighted CSP", "value_gte": CUTOFF}
+    )
+    # Exactly M7's four members (0.142) + 11D6 (0.161) — and no KD/LE row.
+    assert len(scoped) == 5
+    assert {r["assay_observable"] for r in scoped} == {"weighted CSP"}
+    assert {r["units"] for r in scoped} == {"ppm"}
+
+    (kd_row,) = ledger.query({"run_id": report.run_id, "assay_observable": "KD"})
+    (le_row,) = ledger.query(
+        {"run_id": report.run_id, "assay_observable": "ligand_efficiency"}
+    )
+    for followup in (kd_row, le_row):
+        # The archived threshold requirement is still satisfied...
+        assert followup["threshold_value"] == CUTOFF
+        assert followup["threshold_comparator"] == ">="
+        # ...and the semantics of the ppm pair are machine-readable.
+        assert (
+            "threshold_semantics=primary_screen_cutoff_ppm"
+            in followup["infra_note"]
+        )
+        assert f"screen_cutoff_ppm={CUTOFF:g}" in followup["infra_note"]
+    # The hazard the tokens document: an UNSCOPED value filter is
+    # dimensional nonsense — at a stricter 0.30 the KD row (1.138 mM)
+    # would still come back as "above cutoff".
+    unscoped = ledger.query({"value_gte": 0.30})
+    assert kd_row["id"] in {r["id"] for r in unscoped}
+    assert kd_row["id"] not in {r["id"] for r in scoped}
+    assert le_row["id"] not in {r["id"] for r in scoped}
 
 
 def test_followup_kd_and_le_rows(campaign):

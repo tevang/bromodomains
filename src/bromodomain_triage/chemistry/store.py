@@ -385,6 +385,30 @@ class CompoundRegistry:
     def count_compounds(self) -> int:
         return self._conn.execute("SELECT COUNT(*) FROM compound").fetchone()[0]
 
+    def inhouse_compound_ids_on_skeleton(self, skeleton: str) -> list[str]:
+        """Compound ids on one InChIKey SKELETON that carry in-house
+        provenance.
+
+        ``skeleton`` is the first InChIKey block (the 14-char
+        connectivity hash — block 2 encodes stereochemistry and
+        protonation, so every stereoisomer of one connectivity shares
+        the skeleton). Returns the registered compound ids whose
+        ``alias`` table rows include at least one
+        ``source_kind="in_house"`` alias AND whose id starts with the
+        skeleton. The egress guard refuses when this is non-empty: a
+        stereo-stripped sketch of an in-house chiral fragment keeps the
+        skeleton but not the compound id, so identity-only matching
+        would let "structures derived from" a confidential compound
+        escape (review finding F3 of add-inhouse-screen-ingest).
+        """
+        rows = self._conn.execute(
+            "SELECT DISTINCT compound_id FROM alias"
+            " WHERE source_kind = ? AND substr(compound_id, 1, 14) = ?"
+            " ORDER BY compound_id",
+            ("in_house", skeleton),
+        ).fetchall()
+        return [row[0] for row in rows]
+
     # -- internals ---------------------------------------------------------
 
     @contextmanager

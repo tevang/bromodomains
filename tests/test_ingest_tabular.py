@@ -162,6 +162,71 @@ def test_empty_csv_rejected(tmp_path):
         load_screen_csv(path, **BATCH_KWARGS)
 
 
+# -- TSA ΔTm column (review finding F5) -----------------------------------------
+
+HEADER_WITH_DTM = (
+    "plate,well,smiles,library,mixture_id,csp_ppm,kd_mm,kd_uncertainty_mm,"
+    "dtm_c,experiment_type,deconvolution_status"
+)
+
+
+def test_dtm_column_and_batch_cutoff_load(tmp_path):
+    path = _write_csv(
+        tmp_path,
+        [
+            "Plate 1,A1,CCO,Lib,,,1.138,0.124,,SPR,post",
+            "Plate 1,A2,CCO,Lib,,,,,2.3,TSA,post",
+        ],
+        header=HEADER_WITH_DTM,
+    )
+    batch = load_screen_csv(path, dtm_cutoff_c=1.0, **BATCH_KWARGS)
+    assert batch.dtm_cutoff_c == 1.0
+    spr, tsa = batch.observations
+    assert spr.dtm_c is None and spr.kd_mm == 1.138
+    assert tsa.dtm_c == 2.3 and tsa.csp_ppm is None and tsa.kd_mm is None
+
+
+# -- duplicate (plate, well, observable) rejection (review finding F7) -----------
+
+DUPLICATE_HEADER = (
+    "plate,well,smiles,library,csp_ppm,kd_mm,experiment_type,deconvolution_status"
+)
+
+
+def test_duplicate_line_rejected_naming_plate_well(tmp_path):
+    """The same export line twice would double-populate the ledger —
+    reject the repeated (plate, well, observable) key (F7)."""
+    path = _write_csv(
+        tmp_path,
+        [
+            "Plate 1,A1,CCO,Lib,0.021,,15N-HSQC,post",
+            "Plate 1,A2,c1ccncc1,Lib,0.050,,15N-HSQC,post",
+            "Plate 1,A1,CCO,Lib,0.021,,15N-HSQC,post",  # duplicate of row 2
+        ],
+        header=DUPLICATE_HEADER,
+    )
+    with pytest.raises(ScreenRowError) as exc_info:
+        load_screen_csv(path, **BATCH_KWARGS)
+    message = str(exc_info.value)
+    assert "duplicate" in message and "csp_ppm" in message
+    assert "Plate 1" in message and "A1" in message  # plate/well named
+
+
+def test_followup_observable_repeating_plate_well_is_allowed(tmp_path):
+    """A KD follow-up legitimately repeats (plate, well) under a
+    DIFFERENT observable — the deduplication key includes the kind."""
+    path = _write_csv(
+        tmp_path,
+        [
+            "Plate 1,A1,CCO,Lib,0.142,,15N-HSQC,post",
+            "Plate 1,A1,CCO,Lib,,1.138,SPR,post",
+        ],
+        header=DUPLICATE_HEADER,
+    )
+    batch = load_screen_csv(path, **BATCH_KWARGS)
+    assert len(batch.observations) == 2
+
+
 # -- dossier-style "Plate 4 B5" naming -----------------------------------------
 
 
