@@ -302,19 +302,58 @@ def test_reingest_refused_after_full_batch_superseded(stores, seed):
 
 
 def test_observation_without_any_observable_fails_naming_well(stores, seed):
+    """Review finding F4: a malformed observation fails the batch in the
+    PURE pass — every observation's rows are built and validated (the
+    ledger's own write-path ``validate_row``) before the first ``curate``
+    call, so the GOOD observation's in-house alias is never orphaned
+    either. The two-observation batch is what discriminates the fix:
+    under the old per-row curate-then-validate ordering the first
+    (good) observation would already be registered when the second
+    fails, leaving count_compounds() == 1."""
     ledger, registry = stores
-    bad = dataclasses.replace(_observation("Plate 9 C4", FRAGMENTS[0]), csp_ppm=None)
+    good = _observation("Plate 9 C3", FRAGMENTS[0])
+    bad = dataclasses.replace(_observation("Plate 9 C4", FRAGMENTS[1]), csp_ppm=None)
     with pytest.raises(ScreenValidationError) as exc_info:
-        ingest_screen(_batch([bad]), ledger, registry, seed)
+        ingest_screen(_batch([good, bad]), ledger, registry, seed)
     assert "Plate 9 C4" in str(exc_info.value)
     assert ledger.query({}) == []
-    # Review finding F4: rows are built/validated before any registry
-    # write — a failing observation orphans no in-house aliases.
+    assert registry.count_compounds() == 0
+
+
+def test_pure_pass_runs_ledger_validate_row_before_any_write(
+    stores, seed, monkeypatch
+):
+    """Review finding G1: the pure pass runs the ledger's own write-path
+    ``validate_row`` on every built row and folds violations into a
+    ScreenValidationError naming plate/well, BEFORE any registry write.
+    Every violation class ``validate_row`` checks is pre-guarded by the
+    input models (ScreenObservation/ScreenBatch/DomainTarget), so the
+    check is exercised here by injecting a row-construction defect —
+    the pure pass must catch what construction let through, and curate
+    nothing."""
+    import bromodomain_triage.ingest.ingest as ingest_module
+
+    ledger, registry = stores
+    real_rows = ingest_module._observation_rows
+
+    def defective(batch, obs, domain, structure, run_id, mixture_size):
+        rows = real_rows(batch, obs, domain, structure, run_id, mixture_size)
+        rows[0]["units"] = None  # a construction defect validate_row must catch
+        return rows
+
+    monkeypatch.setattr(ingest_module, "_observation_rows", defective)
+    good = _observation("Plate 9 C3", FRAGMENTS[0])
+    also_failing = _observation("Plate 9 C4", FRAGMENTS[1])
+    with pytest.raises(ScreenValidationError) as exc_info:
+        ingest_screen(_batch([good, also_failing]), ledger, registry, seed)
+    message = str(exc_info.value)
+    assert "Plate 9 C3" in message  # the defective row's own well is named
+    assert "value/units" in message
+    assert ledger.query({}) == []
     assert registry.count_compounds() == 0
 
 
 # -- TSA ΔTm reads (review finding F5; design decision 2) -------------------------
-
 
 def _tsa_observation(**overrides) -> ScreenObservation:
     fields = {

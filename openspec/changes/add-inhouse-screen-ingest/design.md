@@ -110,7 +110,13 @@ capability's public input surface (design decision 1).
    re-thresholding MUST be scoped to assay_observable=`weighted CSP` — a
    cross-observable value filter is dimensional nonsense (1.138 mM is not
    ">= 0.10 ppm"). No per-row-kind "KD cutoff" exists in the input; none is
-   fabricated.
+   fabricated. Recorded requirement on later capabilities (review finding G4,
+   advisory): any downstream consumer that filters on value/threshold WITHOUT
+   scoping to assay_observable will still miscount (it would compare a
+   mM / kcal/mol/HA value against a ppm threshold). The future triage/query
+   capabilities (e.g. hit-triage-report) MUST therefore make observable-scoped
+   re-thresholding a helper/query API rather than a documented convention, and
+   their specs must exercise cross-observable filtering as a hazard case.
 5. **Confidentiality is computed from provenance, with the guard as the contract.**
    `is_confidential(compound_id)` = the compound registry holds ≥1 alias with
    source_kind=in_house for that compound. `assert_egress_allowed` (a) resolves a
@@ -149,12 +155,17 @@ capability's public input surface (design decision 1).
   deconvolution_status=pre).
 - Orphan registry aliases (review finding F4): `ingest_screen` builds and validates
   every observation's rows PURELY (standardisation computes the compound_id the
-  registry will assign) before any `curate` call, then curates the whole batch, then
-  appends once — a failing observation (row validation) cannot leave in-house
-  aliases for a screen that produced no evidence. The remaining orphan windows are
+  registry will assign, and the ledger's own write-path `validate_row` — the same
+  function `Ledger.append` re-runs — validates each built row, violations folding
+  into a `ScreenValidationError` naming plate/well) before any `curate` call, then
+  curates the whole batch, then appends once — a failing observation (row
+  validation) cannot leave in-house aliases for a screen that produced no evidence,
+  and the clean pure pass precludes a *validation* rejection at append time. The
+  remaining orphan windows are
   (a) a registry-side fail-closed rejection the pure pass cannot check (the stereo
   guard inside `curate`, which ingest deliberately does not duplicate) and (b) a
-  ledger-append failure after the registry writes. Both are acceptable-or-better
+  non-validation ledger-append failure (I/O) after the registry writes. Both are
+  acceptable-or-better
   than the alternative: the alias is then still true provenance-of-record (the
   structure WAS registered into the batch at plate/well), in-house provenance errs
   on the confidentiality side (fail-closed), and `curate` is idempotent on an

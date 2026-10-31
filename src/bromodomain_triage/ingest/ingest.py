@@ -9,8 +9,9 @@ results enter the workflow. For one campaign batch it
    ingest never trusts a caller-supplied sequence; unknown or ambiguous
    targets fail the batch before anything is registered),
 3. builds and validates every observation's rows BEFORE any registry
-   write (pure — a malformed observation fails the batch with nothing
-   registered and nothing appended, review finding F4),
+   write (pure — the ledger's own write-path ``validate_row`` runs on
+   each built row, so a malformed observation fails the batch with
+   nothing registered and nothing appended, review finding F4),
 4. curates each fragment through chemistry-curation with
    ``source_kind="in_house"`` plus library/plate/well — which both
    enforces the registry's plate/well mandate and makes the compound
@@ -65,7 +66,7 @@ from bromodomain_triage.chemistry import (
     StandardisationResult,
     standardise_structure,
 )
-from bromodomain_triage.ledger import Ledger
+from bromodomain_triage.ledger import Ledger, validate_row
 from bromodomain_triage.targets import (
     DomainTarget,
     TargetNotFoundError,
@@ -252,8 +253,9 @@ def _observation_rows(
     batch loudly naming plate/well — a binary-only row is ledger-invalid.
 
     Pure: the caller passes the standardised ``structure`` so row
-    construction can run for the whole batch before any registry or
-    ledger write (review finding F4).
+    construction (and the caller's ``validate_row`` run over the built
+    rows) can happen for the whole batch before any registry or ledger
+    write (review finding F4).
     """
     compound_id = structure.inchikey
     if obs.csp_ppm is None and obs.kd_mm is None and obs.dtm_c is None:
@@ -420,15 +422,20 @@ def ingest_screen(
     Write ordering (review finding F4, design.md risk section): every
     observation's rows are built and validated PURELY (structure
     standardisation computes the compound_id; the registry assigns the
-    identical id for the identical parent) before any ``curate`` call,
-    so a malformed screen observation — the row-validation case —
-    orphans no in-house aliases in the append-only registry. Registry
-    writes then happen for the whole batch, then one ledger append.
-    The remaining orphan windows are (a) a registry-side fail-closed
-    rejection the pure pass cannot see — the stereo guard, whose check
-    belongs to ``curate`` and is not duplicated here — and (b) a
-    ledger-append failure after the registry writes. Both are
-    acceptable and fail-closed: the alias is then still true
+    identical id for the identical parent; and the ledger's own
+    write-path ``validate_row`` runs on each built row, violations
+    folding into a :class:`ScreenValidationError` naming plate/well)
+    before any ``curate`` call, so a malformed screen observation —
+    the row-validation case — orphans no in-house aliases in the
+    append-only registry. Registry writes then happen for the whole
+    batch, then one ledger append. The remaining orphan windows are
+    (a) a registry-side fail-closed rejection the pure pass cannot see
+    — the stereo guard, whose check belongs to ``curate`` and is not
+    duplicated here — and (b) a NON-validation ledger-append failure
+    (I/O) after the registry writes: ``Ledger.append`` re-runs the same
+    ``validate_row``, so the clean pure pass already precludes a
+    validation rejection at append time. Both windows are acceptable
+    and fail-closed: the alias is then still true
     provenance-of-record (the structure WAS registered into the batch
     at plate/well), an in-house alias errs on the confidentiality side,
     and ``curate`` is idempotent on an identical provenance tuple so
@@ -445,8 +452,10 @@ def ingest_screen(
 
     sizes = _mixture_sizes(batch)
 
-    # Pure pass: standardise and build/validate every observation's rows
-    # BEFORE any registry write.
+    # Pure pass: standardise, build every observation's rows and run the
+    # ledger's own write-path validate_row on them BEFORE any registry
+    # write — violations fail the batch naming plate/well with nothing
+    # registered and nothing appended.
     prepared: list[tuple[ScreenObservation, list[dict[str, object]]]] = []
     for obs in batch.observations:
         structure = standardise_structure(obs.smiles)
@@ -454,6 +463,16 @@ def ingest_screen(
         obs_rows = _observation_rows(
             batch, obs, domain, structure, run_id, mixture_size
         )
+        violations = [
+            f"{violation} (assay_observable={row['assay_observable']!r})"
+            for row in obs_rows
+            for violation in validate_row(row)
+        ]
+        if violations:
+            raise ScreenValidationError(
+                f"{obs.well_label}: ledger row validation failed the batch"
+                " before any registry write: " + "; ".join(violations)
+            )
         prepared.append((obs, obs_rows))
 
     # Registry pass: curate every fragment (the registry resolves the

@@ -13,9 +13,12 @@ external-calling capability must call first. A structure argument is
 resolved through chemistry-curation's standardiser, so confidentiality
 follows the PARENT identity: a public-looking salt of an in-house
 fragment standardises to the same confidential parent and is still
-refused. Stereochemistry is handled the same fail-closed way (review
-finding F3, design decision 5): the guard matches confidentiality on
-the 14-char InChIKey connectivity SKELETON (the first block) — block 2
+refused. A bare 14-char InChIKey connectivity SKELETON argument (the
+first InChIKey block, exactly what ``compound_id[:14]`` yields) is
+matched directly at skeleton level — it is an id-like query, not a
+structure, so it never reaches the standardiser. Confidentiality itself
+is matched on that skeleton (review finding F3, design decision 5):
+block 2
 encodes stereochemistry, so a stereo-stripped sketch of an in-house
 chiral fragment keeps the skeleton but lands on a DIFFERENT
 compound_id, and identity-only matching would let "structures derived
@@ -30,6 +33,8 @@ confidential structures, fail-closed is correct. The guard raises
 
 from __future__ import annotations
 
+import re
+
 from bromodomain_triage.chemistry import CompoundRegistry, standardise_structure
 from bromodomain_triage.chemistry.standardise import INCHIKEY_RE
 
@@ -37,6 +42,10 @@ from .errors import EgressRefused
 
 #: The registry alias source kind that marks in-house provenance.
 IN_HOUSE_SOURCE_KIND = "in_house"
+
+#: A bare 14-char InChIKey connectivity skeleton (first block only — the
+#: id-like form ``compound_id[:14]`` takes, NOT a full InChIKey).
+_INCHIKEY_SKELETON_RE = re.compile(r"^[A-Z]{14}$")
 
 
 def is_confidential(compound_id: str, registry: CompoundRegistry) -> bool:
@@ -64,19 +73,26 @@ def assert_egress_allowed(
 ) -> str:
     """Refuse external transmission of a confidential compound.
 
-    Accepts a compound id (InChIKey) or a structure (SMILES/molblock).
+    Accepts a compound id (InChIKey), a bare 14-char connectivity
+    skeleton (the first InChIKey block, exactly what
+    ``compound_id[:14]`` yields), or a structure (SMILES/molblock).
     Structure arguments are standardised through chemistry-curation
     first, so a salt of an in-house fragment resolves to the confidential
-    parent and is refused. Confidentiality is matched on the 14-char
+    parent and is refused. A bare skeleton is matched directly at
+    skeleton level — it is an id-like query, not a structure, and is
+    never handed to the standardiser (which would fail it with a
+    chemistry error). Confidentiality is matched on the 14-char
     InChIKey skeleton (review finding F3): ANY registered compound
     sharing the resolved skeleton that carries an in-house alias makes
     the transmission confidential, so a stereo-stripped export of an
     in-house chiral fragment is refused even though its compound id is
-    unknown to the registry. Returns the resolved ``compound_id`` when
-    transmission is allowed — either because no in-house provenance
+    unknown to the registry. Returns the resolved ``compound_id`` — or
+    the skeleton itself when a bare skeleton was given — when
+    transmission is allowed: either because no in-house provenance
     shares the skeleton (public catalogues only, or unknown to the
     registry) or because ``allow_external_egress`` is explicitly true.
-    Raises :class:`EgressRefused` naming the resolved compound otherwise.
+    Raises :class:`EgressRefused` naming the resolved compound (or
+    skeleton) otherwise.
     """
     if not isinstance(structure_or_id, str) or not structure_or_id.strip():
         raise ValueError(
@@ -84,13 +100,20 @@ def assert_egress_allowed(
         )
     text = structure_or_id.strip()
     if INCHIKEY_RE.match(text):
-        compound_id = text
+        resolved = text
+        skeleton = resolved.split("-", 1)[0]
+    elif _INCHIKEY_SKELETON_RE.match(text):
+        # Bare 14-char connectivity skeleton (e.g. compound_id[:14]):
+        # refusal is decided on the skeleton directly; it is NOT a
+        # structure and must never reach the standardiser.
+        resolved = skeleton = text
     else:
-        compound_id = standardise_structure(text).inchikey
+        resolved = standardise_structure(text).inchikey
+        skeleton = resolved.split("-", 1)[0]
     # Skeleton = the 14-char connectivity hash (first InChIKey block);
     # the registry returns in-house ids on that skeleton, which includes
-    # compound_id itself whenever it is confidential by identity.
-    skeleton = compound_id.split("-", 1)[0]
+    # the resolved compound itself whenever it is confidential by
+    # identity.
     if not allow_external_egress and registry.inhouse_compound_ids_on_skeleton(skeleton):
-        raise EgressRefused(compound_id)
-    return compound_id
+        raise EgressRefused(resolved)
+    return resolved

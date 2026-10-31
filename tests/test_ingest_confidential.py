@@ -6,7 +6,7 @@ import pytest
 
 from bromodomain_triage.chemistry import CompoundRegistry
 from bromodomain_triage.chemistry import init_db as init_registry
-from bromodomain_triage.chemistry.standardise import standardise_structure
+from bromodomain_triage.chemistry.standardise import INCHIKEY_RE, standardise_structure
 from bromodomain_triage.ingest import (
     EgressRefused,
     ScreenBatch,
@@ -211,3 +211,41 @@ def test_public_compound_on_no_inhouse_skeleton_still_passes(stores, seed):
     )
     assert registry.inhouse_compound_ids_on_skeleton(compound_id[:14]) == []
     assert assert_egress_allowed(CAFFEINE_SMILES, registry) == compound_id
+
+
+def test_bare_skeleton_of_confidential_compound_is_refused(stores, seed):
+    """Review finding G3: a bare 14-char connectivity skeleton
+    (``compound_id[:14]``) is an id-like query matched directly via
+    ``inhouse_compound_ids_on_skeleton`` — it must NOT be handed to the
+    standardiser (which would fail it with a chemistry error instead of
+    a clean refusal)."""
+    ledger, registry = stores
+    compound_id = _ingest_one_hit(ledger, registry, seed)
+    skeleton = compound_id[:14]
+    # The dispatch precondition: the skeleton form does NOT match the
+    # full-InChIKey regex, so without the skeleton branch it would fall
+    # through to standardise_structure.
+    assert INCHIKEY_RE.match(compound_id)
+    assert not INCHIKEY_RE.match(skeleton)
+    with pytest.raises(EgressRefused) as exc_info:
+        assert_egress_allowed(skeleton, registry)
+    assert exc_info.value.compound_id == skeleton
+    # With explicit approval the skeleton passes through unchanged.
+    assert (
+        assert_egress_allowed(skeleton, registry, allow_external_egress=True)
+        == skeleton
+    )
+
+
+def test_bare_skeleton_of_public_only_compound_passes(stores):
+    """Review finding G3 (fail-open side): a bare skeleton carrying only
+    public provenance passes the guard and is returned unchanged."""
+    _, registry = stores
+    compound_id = registry.curate(
+        CAFFEINE_SMILES,
+        source_kind="vendor",
+        library_or_catalogue="Sigma-Aldrich catalogue",
+    )
+    skeleton = compound_id[:14]
+    assert registry.inhouse_compound_ids_on_skeleton(skeleton) == []
+    assert assert_egress_allowed(skeleton, registry) == skeleton
