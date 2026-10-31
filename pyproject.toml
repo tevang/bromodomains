@@ -23,6 +23,10 @@ packages = ["src/bromodomain_triage"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Repo root on sys.path so `from tests.<helper> import ...` resolves in
+# any environment (clean uv/CI venvs included), without restructuring
+# the test tree or adding __init__.py files.
+pythonpath = ["."]
 markers = [
     "online: tests that call external services (deselected in the offline check)",
 ]
