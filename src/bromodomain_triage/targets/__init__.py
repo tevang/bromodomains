@@ -27,7 +27,7 @@ from .constructs import (
     load_constructs,
     register_construct,
 )
-from .flags import FlagCarrier, row_flags
+from .flags import FLAG_CONFIDENCE_CAP, FlagCarrier, row_flags
 from .model import DomainTarget
 from .seed import (
     DEFAULT_SEED_PATH,
@@ -42,6 +42,7 @@ from .seed import (
 __all__ = [
     "DEFAULT_CONSTRUCTS_PATH",
     "DEFAULT_SEED_PATH",
+    "FLAG_CONFIDENCE_CAP",
     "FLAG_CONSTRUCT_DOES_NOT_SPAN_DOMAIN",
     "FLAG_DOMAIN_ATTRIBUTION_UNVERIFIED",
     "AmbiguousTargetError",

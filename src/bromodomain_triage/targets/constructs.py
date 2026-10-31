@@ -16,6 +16,8 @@ annotated domain are missing).
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -104,7 +106,13 @@ def load_constructs(path: str | Path = DEFAULT_CONSTRUCTS_PATH) -> list[Construc
 
 
 def write_constructs(constructs: list[Construct], path: str | Path) -> None:
-    """Write the registry document atomically enough for curation use."""
+    """Write the registry document atomically.
+
+    The document is serialised to a temporary file in the target directory
+    and ``os.replace``d over the target, so an interrupted write never
+    truncates the committed registry, and a failed write leaves no
+    temporary file behind (review round 1, finding F5).
+    """
     document = {
         "schema_version": CONSTRUCTS_SCHEMA_VERSION,
         "note": "assayed construct boundaries recorded separately from"
@@ -114,9 +122,20 @@ def write_constructs(constructs: list[Construct], path: str | Path) -> None:
     }
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as handle:
-        json.dump(document, handle, indent=1, sort_keys=False)
-        handle.write("\n")
+    fd, tmp_name = tempfile.mkstemp(
+        dir=path.parent, prefix=f"{path.name}.", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(document, handle, indent=1, sort_keys=False)
+            handle.write("\n")
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def register_construct(
@@ -164,9 +183,14 @@ def check_construct_span(construct: Construct, domain: DomainTarget) -> SpanChec
             f" cannot be checked against domain {domain.target_domain_id!r}"
         )
     # Missing counts are relative to the annotated domain only; a construct
-    # extending past either terminus of the domain simply has extra residues.
-    missing_before = max(0, construct.start - domain.start)
-    missing_after = max(0, domain.end - construct.end)
+    # extending past either terminus of the domain simply has extra
+    # residues. Both counts (and the reported ranges) are clipped to the
+    # domain span: a construct that does not overlap the domain at all is
+    # missing the WHOLE domain on one side, never more (review round 1,
+    # finding F4).
+    domain_length = domain.end - domain.start + 1
+    missing_before = min(max(0, construct.start - domain.start), domain_length)
+    missing_after = min(max(0, domain.end - construct.end), domain_length)
     spans = missing_before == 0 and missing_after == 0
     if spans:
         return SpanCheck(
@@ -180,13 +204,15 @@ def check_construct_span(construct: Construct, domain: DomainTarget) -> SpanChec
         )
     missing_parts: list[str] = []
     if missing_before:
+        # Clip the gap range to the domain span (finding F4): a construct
+        # starting after the domain has the whole domain missing N-terminally.
         missing_parts.append(
-            f"residues {domain.start}-{construct.start - 1}"
+            f"residues {domain.start}-{min(construct.start - 1, domain.end)}"
             f" ({missing_before} N-terminal)"
         )
     if missing_after:
         missing_parts.append(
-            f"residues {construct.end + 1}-{domain.end}"
+            f"residues {max(construct.end + 1, domain.start)}-{domain.end}"
             f" ({missing_after} C-terminal)"
         )
     confidence_text = (

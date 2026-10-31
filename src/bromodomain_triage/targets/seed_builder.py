@@ -96,20 +96,45 @@ class AnchorMismatchError(SeedBuildError):
     """
 
 
+class NoMatchError(SeedBuildError):
+    """The primary source deterministically reports "no match" (HTTP 404
+    or 204).
+
+    Unlike a transport failure this is a legitimate answer — the resource
+    (e.g. an InterPro entry↔protein association) does not exist — so
+    callers may treat it as an empty result. A transport failure must
+    NEVER be downgraded to "no match": a partial InterPro outage would
+    otherwise silently drop proteins from the authoritative seed (review
+    round 1, finding F2).
+    """
+
+
 def _fetch_json(url: str) -> dict:
-    """GET a JSON document with retries (InterPro 500s are transient)."""
+    """GET a JSON document with retries (InterPro 500s are transient).
+
+    HTTP 404 / 204 raises :class:`NoMatchError` immediately (never
+    retried — the answer is deterministic). Transport failures
+    (URLError/timeouts, 5xx after retries, malformed bodies) raise
+    :class:`SeedBuildError`.
+    """
     last: Exception | None = None
     for attempt in range(_RETRIES):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
             with urllib.request.urlopen(req, timeout=_TIMEOUT_S) as response:
+                if response.status == 204:  # No Content: a "no match" answer
+                    raise NoMatchError(f"no match at {url} (HTTP 204)")
                 body = response.read()
             if not body:
                 raise SeedBuildError(f"empty response body from {url}")
             return json.loads(body)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                raise NoMatchError(f"no match at {url} (HTTP 404)") from exc
+            last = exc  # transient 5xx: retry like any transport failure
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             last = exc
-            time.sleep(1.5 * (attempt + 1))
+        time.sleep(1.5 * (attempt + 1))
     raise SeedBuildError(f"failed to fetch {url}: {last}") from last
 
 
@@ -138,7 +163,10 @@ def fetch_uniprot_entry(accession: str) -> dict:
     description = data.get("proteinDescription", {})
     protein_name = (
         description.get("recommendedName", {}).get("fullName", {}).get("value")
-        or (description.get("submittedNames") or [{}])[0].get("fullName", {}).get("value")
+        # The UniProt REST field is "submissionNames" (review round 1,
+        # finding F3: "submittedNames" never matches, so this fallback is
+        # the only name source for TrEMBL entries such as A0AAW0VEM6).
+        or (description.get("submissionNames") or [{}])[0].get("fullName", {}).get("value")
         or data.get("uniProtkbId")
     )
     gene_names: list[str] = []
@@ -150,7 +178,11 @@ def fetch_uniprot_entry(accession: str) -> dict:
             value = synonym.get("value")
             if value and value not in gene_names:
                 gene_names.append(value)
-    reviewed = "reviewed" in data.get("entryType", "")
+    # entryType is exactly "UniProtKB reviewed (Swiss-Prot)" or "UniProtKB
+    # unreviewed (TrEMBL)"; a substring test would match "reviewed" inside
+    # "unreviewed" and misclassify every TrEMBL entry (review round 1,
+    # finding F1).
+    reviewed = data.get("entryType", "") == "UniProtKB reviewed (Swiss-Prot)"
     return {
         "accession": data["primaryAccession"],
         "protein_name": protein_name,
@@ -174,8 +206,12 @@ def fetch_ipr001487_locations(accession: str) -> list[tuple[int, int]]:
     )
     try:
         data = _fetch_json(url)
-    except SeedBuildError:
-        # Some proteins in the keyword query have no IPR001487 match.
+    except NoMatchError:
+        # A deterministic "no match" (HTTP 404/204): some proteins in the
+        # keyword query have no IPR001487 association. ONLY this answer may
+        # be read as an empty location list — transport failures propagate
+        # as SeedBuildError so an InterPro outage can never masquerade as
+        # "this protein has no bromodomain" (review round 1, finding F2).
         return []
     locations: list[tuple[int, int]] = []
     for protein in data.get("proteins", []):
@@ -350,6 +386,11 @@ def main(argv: list[str] | None = None) -> int:
     except AnchorMismatchError as exc:
         print(f"SEED BUILD HALTED\n{exc}", file=sys.stderr)
         return 2
+    except SeedBuildError as exc:
+        # Source fetch/parse failure (e.g. an InterPro outage after
+        # retries): halt without writing the seed (review round 1, F2).
+        print(f"SEED BUILD FAILED\n{exc}", file=sys.stderr)
+        return 1
     for warning in warnings:
         print(f"WARNING: {warning}", file=sys.stderr)
     output = Path(args.output)
@@ -365,6 +406,19 @@ def main(argv: list[str] | None = None) -> int:
         f" fungal {counts['fungal_proteins']}/{counts['fungal_domains']}),"
         f" retrieved {seed['retrieval_date']}"
     )
+    counts_ok = (
+        counts["human_proteins"] == EXPECTED_COUNTS["human_proteins"]
+        and counts["human_domains"] == EXPECTED_COUNTS["human_domains"]
+    )
+    if not counts_ok:
+        # The degraded table is written for review, but automation must
+        # not accept it as success (review round 1, finding F2).
+        print(
+            "SEED BUILD DEGRADED: live counts deviate from the"
+            f" proposal/task expectation {EXPECTED_COUNTS}; exit code 3",
+            file=sys.stderr,
+        )
+        return 3
     return 0
 
 

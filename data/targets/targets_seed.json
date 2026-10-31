@@ -1,6 +1,6 @@
 {
  "schema_version": 1,
- "built_at": "2026-10-31T01:18:02.316779+00:00",
+ "built_at": "2026-10-31T02:10:13.890234+00:00",
  "retrieval_date": "2026-10-31",
  "builder": "bromodomain_triage.targets.seed_builder",
  "sources": [
@@ -37,9 +37,9 @@
    "end": 241,
    "domain_sequence": "PADPIPKHQNKFALNTIKAIKRLKDAGPFLHPVDIVKLNIPFYYNFIKRPMDLSTIERKLTVNAYEDPSQIVDDFNLMVDNCIKFNGESAGISRMAKNIQAQFEKHMLNIPP",
    "organism": "Candidozyma auris",
-   "protein_name": "A0AAW0VEM6_CANAR",
+   "protein_name": "Uncharacterized protein",
    "interpro_match_id": "IPR001487",
-   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb unreviewed (TrEMBL) entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
    "retrieved_at": "2026-10-31",
    "gene_names": []
   },
@@ -49,9 +49,9 @@
    "end": 410,
    "domain_sequence": "KKYAAELRFCNQVLKELTSKKLYSINFPFLQPVDPVALNIPHYFDVVKNPMDLGTIQSNLANNKYENADDVERDVRLVFSNCYLFNPEGTDVNTMGHRLESVFDKKWAQKPV",
    "organism": "Candidozyma auris",
-   "protein_name": "A0AAW0VEM6_CANAR",
+   "protein_name": "Uncharacterized protein",
    "interpro_match_id": "IPR001487",
-   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb unreviewed (TrEMBL) entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
    "retrieved_at": "2026-10-31",
    "gene_names": []
   },

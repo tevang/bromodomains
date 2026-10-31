@@ -63,7 +63,9 @@ Only public reference data is fetched; no confidential structure ever leaves the
    `infra_note` field and (b) explicit text in `confidence_reason`, because the ledger
    validates rows against the fixed canonical vocabulary. Writers get a helper
    `row_flags(record) -> dict` returning the exact field values to merge into a ledger row;
-   they do not invent their own encoding.
+   they do not invent their own encoding. When any flag fires the helper also emits
+   `confidence_value` capped at 0.5 (the spec requires the confidence to be *set
+   accordingly* at write time), so a flagged row can never silently keep a high confidence.
 5. **Multi-domain counting is InterPro/Pfam-based.** "Multi-domain protein" for the
    attribution flag means the curated target has more than one annotated domain occurrence
    in the seed (for bromodomains) or the source record indicates additional annotated

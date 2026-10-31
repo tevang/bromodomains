@@ -70,6 +70,43 @@ def test_c_truncated_construct_is_flagged(cabdf1_domains):
     assert "301-317" in check.confidence_text
 
 
+def test_disjoint_n_terminal_construct_misses_the_whole_domain(cabdf1_domains):
+    # Review round 1 / finding F4: missing counts and ranges are clipped to
+    # the domain — a construct ending before the domain misses ALL of the
+    # domain, not domain.end - construct.end residues.
+    domain = next(r for r in cabdf1_domains if r.start == 206 and r.end == 317)
+    construct = Construct(
+        construct_id="disjoint-n:Q5A4W8-1-200",
+        accession="Q5A4W8",
+        start=1,
+        end=200,
+        source="review finding F4",
+    )
+    check = check_construct_span(construct, domain)
+    assert check.flag == FLAG_CONSTRUCT_DOES_NOT_SPAN_DOMAIN
+    assert check.missing_before == 0
+    assert check.missing_after == domain.end - domain.start + 1 == 112
+    assert "residues 206-317" in check.confidence_text
+
+
+def test_disjoint_c_terminal_construct_misses_the_whole_domain(cabdf1_domains):
+    # Review round 1 / finding F4: symmetric case for a construct starting
+    # after the domain — the whole domain is missing N-terminal of it.
+    domain = next(r for r in cabdf1_domains if r.start == 206 and r.end == 317)
+    construct = Construct(
+        construct_id="disjoint-c:Q5A4W8-400-500",
+        accession="Q5A4W8",
+        start=400,
+        end=500,
+        source="review finding F4",
+    )
+    check = check_construct_span(construct, domain)
+    assert check.flag == FLAG_CONSTRUCT_DOES_NOT_SPAN_DOMAIN
+    assert check.missing_before == domain.end - domain.start + 1 == 112
+    assert check.missing_after == 0
+    assert "residues 206-317" in check.confidence_text
+
+
 def test_accession_mismatch_is_rejected(cabdf1_domains):
     construct = Construct(
         construct_id="bad", accession="P35817", start=1, end=200, source="test"
@@ -108,3 +145,22 @@ def test_registry_round_trip(tmp_path):
     assert loaded == construct
     with pytest.raises(ValueError, match="already registered"):
         register_construct(construct, path)
+
+
+def test_interrupted_write_leaves_existing_registry_intact(tmp_path, monkeypatch):
+    # Review round 1 / finding F5: the registry write is atomic (temp file +
+    # os.replace), so a mid-write failure must neither truncate the existing
+    # registry nor leave a temporary file behind.
+    path = tmp_path / "constructs.json"
+    write_constructs([], path)
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("simulated interruption")
+
+    monkeypatch.setattr(
+        "bromodomain_triage.targets.constructs.json.dump", boom
+    )
+    with pytest.raises(RuntimeError, match="simulated interruption"):
+        write_constructs([], path)
+    assert load_constructs(path) == []
+    assert [p.name for p in tmp_path.iterdir()] == ["constructs.json"]

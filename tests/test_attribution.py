@@ -6,6 +6,7 @@ import pytest
 
 from bromodomain_triage.ledger import validate_row
 from bromodomain_triage.targets import (
+    FLAG_CONFIDENCE_CAP,
     FLAG_DOMAIN_ATTRIBUTION_UNVERIFIED,
     Construct,
     check_attribution,
@@ -129,3 +130,30 @@ def test_row_flags_combines_carriers_and_keeps_base_reason(seed, make_row):
         **flags,
     )
     assert validate_row(merged) == []
+
+
+def test_flagged_row_gets_the_confidence_cap(seed, make_row):
+    # Spec: a flagged record's confidence SHALL be set accordingly at write
+    # time (review round 1 / finding F6). row_flags emits the canonical
+    # confidence_value cap so a merged row can never keep a high confidence.
+    verdict = check_attribution(_domains(seed, "O60885"), AMBIGUOUS_ASSAY)
+    flags = row_flags(verdict)
+    assert flags["confidence_value"] == pytest.approx(FLAG_CONFIDENCE_CAP)
+    # Merging overrides a writer-supplied high confidence with the cap.
+    merged = dict(make_row(confidence_value=0.95), **flags)
+    assert merged["confidence_value"] == pytest.approx(FLAG_CONFIDENCE_CAP)
+    assert validate_row(merged) == []
+
+
+def test_confidence_cap_only_lowers(seed):
+    # The cap never RAISES a lower writer-assessed confidence.
+    verdict = check_attribution(_domains(seed, "O60885"), AMBIGUOUS_ASSAY)
+    flags = row_flags(verdict, current_confidence_value=0.2)
+    assert flags["confidence_value"] == pytest.approx(0.2)
+    flags = row_flags(verdict, current_confidence_value=0.95)
+    assert flags["confidence_value"] == pytest.approx(FLAG_CONFIDENCE_CAP)
+
+
+def test_unflagged_row_emits_no_confidence_value(seed):
+    verdict = check_attribution(_domains(seed, "O60885"), NAMED_ASSAY)
+    assert "confidence_value" not in row_flags(verdict)
