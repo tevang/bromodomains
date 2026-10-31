@@ -1,0 +1,1049 @@
+{
+ "schema_version": 1,
+ "built_at": "2026-10-31T01:18:02.316779+00:00",
+ "retrieval_date": "2026-10-31",
+ "builder": "bromodomain_triage.targets.seed_builder",
+ "sources": [
+  {
+   "name": "UniProt REST API",
+   "url": "https://rest.uniprot.org/uniprotkb",
+   "accessed": "2026-10-31",
+   "queries": [
+    "(organism_id:9606) AND (reviewed:true) AND (xref:interpro-IPR001487)",
+    "(organism_id:9606) AND (reviewed:true) AND (keyword:\"Bromodomain\")",
+    "entry {Q5A4W8, A0AAW0VEM6, P35817}"
+   ],
+   "note": "reviewed human bromodomain proteins plus fungal targets; identity, names, organism, sequences"
+  },
+  {
+   "name": "InterPro API",
+   "url": "https://www.ebi.ac.uk/interpro/api/entry/interpro/IPR001487/protein/uniprot/{accession}",
+   "accessed": "2026-10-31",
+   "note": "bromodomain boundaries (IPR001487, integrating Pfam PF00439); one fragment per domain occurrence"
+  }
+ ],
+ "counts": {
+  "human_proteins": 43,
+  "human_domains": 59,
+  "fungal_proteins": 3,
+  "fungal_domains": 6,
+  "total_proteins": 46,
+  "total_domains": 65
+ },
+ "records": [
+  {
+   "accession": "A0AAW0VEM6",
+   "start": 130,
+   "end": 241,
+   "domain_sequence": "PADPIPKHQNKFALNTIKAIKRLKDAGPFLHPVDIVKLNIPFYYNFIKRPMDLSTIERKLTVNAYEDPSQIVDDFNLMVDNCIKFNGESAGISRMAKNIQAQFEKHMLNIPP",
+   "organism": "Candidozyma auris",
+   "protein_name": "A0AAW0VEM6_CANAR",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": []
+  },
+  {
+   "accession": "A0AAW0VEM6",
+   "start": 299,
+   "end": 410,
+   "domain_sequence": "KKYAAELRFCNQVLKELTSKKLYSINFPFLQPVDPVALNIPHYFDVVKNPMDLGTIQSNLANNKYENADDVERDVRLVFSNCYLFNPEGTDVNTMGHRLESVFDKKWAQKPV",
+   "organism": "Candidozyma auris",
+   "protein_name": "A0AAW0VEM6_CANAR",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": []
+  },
+  {
+   "accession": "O15016",
+   "start": 1176,
+   "end": 1284,
+   "domain_sequence": "GLSMYDQKKCEKLVLSLCCNNLSLPFHEPVSPLARHYYQIIKRPMDLSIIRRKLQKKDPAHYTTPEEVVSDVRLMFWNCAKFNYPDSEVAEAGRCLEVFFEGWLKEIYP",
+   "organism": "Homo sapiens",
+   "protein_name": "Tripartite motif-containing protein 66",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "TRIM66",
+    "C11orf29",
+    "KIAA0298"
+   ]
+  },
+  {
+   "accession": "O15164",
+   "start": 899,
+   "end": 1006,
+   "domain_sequence": "KLTPIDKRKCERLLLFLYCHEMSLAFQDPVPLTVPDYYKIIKNPMDLSTIKKRLQEDYSMYSKPEDFVADFRLIFQNCAEFNEPDSEVANAGIKLENYFEELLKNLYP",
+   "organism": "Homo sapiens",
+   "protein_name": "Transcription intermediary factor 1-alpha",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "TRIM24",
+    "RNF82",
+    "TIF1",
+    "TIF1A"
+   ]
+  },
+  {
+   "accession": "O60885",
+   "start": 56,
+   "end": 166,
+   "domain_sequence": "PKRQTNQLQYLLRVVLKTLWKHQFAWPFQQPVDAVKLNLPDYYKIIKTPMDMGTIKKRLENNYYWNAQECIQDFNTMFTNCYIYNKPGDDIVLMAEALEKLFLQKINELPT",
+   "organism": "Homo sapiens",
+   "protein_name": "Bromodomain-containing protein 4",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BRD4",
+    "HUNK1"
+   ]
+  },
+  {
+   "accession": "O60885",
+   "start": 348,
+   "end": 459,
+   "domain_sequence": "SKVSEQLKCCSGILKEMFAKKHAAYAWPFYKPVDVEALGLHDYCDIIKHPMDMSTIKSKLEAREYRDAQEFGADVRLMFSNCYKYNPPDHEVVAMARKLQDVFEMRFAKMPD",
+   "organism": "Homo sapiens",
+   "protein_name": "Bromodomain-containing protein 4",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BRD4",
+    "HUNK1"
+   ]
+  },
+  {
+   "accession": "O95696",
+   "start": 560,
+   "end": 668,
+   "domain_sequence": "MELRLTPLTVLLRSVLDQLQDKDPARIFAQPVSLKEVPDYLDHIKHPMDFATMRKRLEAQGYKNLHEFEEDFDLIIDNCMKYNARDTVFYRAAVRLRDQGGVVLRQARR",
+   "organism": "Homo sapiens",
+   "protein_name": "Bromodomain-containing protein 1",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BRD1",
+    "BRL",
+    "BRPF2"
+   ]
+  },
+  {
+   "accession": "P21675",
+   "start": 1397,
+   "end": 1507,
+   "domain_sequence": "RRRTDPMVTLSSILESIINDMRDLPNTYPFHTPVNAKVVKDYYKIITRPMDLQTLRENVRKRLYPSREEFREHLELIVKNSATYNGPKHSLTQISQSMLDLCDEKLKEKED",
+   "organism": "Homo sapiens",
+   "protein_name": "Transcription initiation factor TFIID subunit 1",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "TAF1",
+    "BA2R",
+    "CCG1",
+    "CCGS",
+    "TAF2A"
+   ]
+  },
+  {
+   "accession": "P21675",
+   "start": 1519,
+   "end": 1630,
+   "domain_sequence": "LLDDDDQVAFSFILDNIVTQKMMAVPDSWPFHHPVNKKFVPDYYKVIVNPMDLETIRKNISKHKYQSRESFLDDVNLILANSVKYNGPESQYTKTAQEIVNVCYQTLTEYDE",
+   "organism": "Homo sapiens",
+   "protein_name": "Transcription initiation factor TFIID subunit 1",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "TAF1",
+    "BA2R",
+    "CCG1",
+    "CCGS",
+    "TAF2A"
+   ]
+  },
+  {
+   "accession": "P25440",
+   "start": 72,
+   "end": 182,
+   "domain_sequence": "PGRVTNQLQYLHKVVMKALWKHQFAWPFRQPVDAVKLGLPDYHKIIKQPMDMGTIKRRLENNYYWAASECMQDFNTMFTNCYIYNKPTDDIVLMAQTLEKIFLQKVASMPQ",
+   "organism": "Homo sapiens",
+   "protein_name": "Bromodomain-containing protein 2",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BRD2",
+    "KIAA9001",
+    "RING3"
+   ]
+  },
+  {
+   "accession": "P25440",
+   "start": 344,
+   "end": 455,
+   "domain_sequence": "GKLSEQLKHCNGILKELLSKKHAAYAWPFYKPVDASALGLHDYHDIIKHPMDLSTVKRKMENRDYRDAQEFAADVRLMFSNCYKYNPPDHDVVAMARKLQDVFEFRYAKMPD",
+   "organism": "Homo sapiens",
+   "protein_name": "Bromodomain-containing protein 2",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BRD2",
+    "KIAA9001",
+    "RING3"
+   ]
+  },
+  {
+   "accession": "P35817",
+   "start": 145,
+   "end": 256,
+   "domain_sequence": "PQNPIPKHQQKHALLAIKAVKRLKDARPFLQPVDPVKLDIPFYFNYIKRPMDLSTIERKLNVGAYEVPEQITEDFNLMVNNSIKFNGPNAGISQMARNIQASFEKHMLNMPA",
+   "organism": "Saccharomyces cerevisiae (strain ATCC 204508 / S288c)",
+   "protein_name": "Bromodomain-containing factor 1",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BDF1"
+   ]
+  },
+  {
+   "accession": "P35817",
+   "start": 312,
+   "end": 423,
+   "domain_sequence": "KRLQQAMKFCQSVLKELMAKKHASYNYPFLEPVDPVSMNLPTYFDYVKEPMDLGTIAKKLNDWQYQTMEDFERDVRLVFKNCYTFNPDGTIVNMMGHRLEEVFNSKWADRPN",
+   "organism": "Saccharomyces cerevisiae (strain ATCC 204508 / S288c)",
+   "protein_name": "Bromodomain-containing factor 1",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BDF1"
+   ]
+  },
+  {
+   "accession": "P51531",
+   "start": 1378,
+   "end": 1508,
+   "domain_sequence": "PNPPKLTKQMNAIIDTVINYKDRCNVEKVPSNSQLEIEGNSSGRQLSEVFIQLPSRKELPEYYELIRKPVDFKKIKERIRNHKYRSLGDLEKDVMLLCHNAQTFNLEGSQIYEDSIVLQSVFKSARQKIAK",
+   "organism": "Homo sapiens",
+   "protein_name": "SWI/SNF-related matrix-associated actin-dependent regulator of chromatin subfamily A member 2",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "SMARCA2",
+    "BAF190B",
+    "BRM",
+    "SNF2A",
+    "SNF2L2"
+   ]
+  },
+  {
+   "accession": "P51532",
+   "start": 1453,
+   "end": 1566,
+   "domain_sequence": "PNPPNLTKKMKKIVDAVIKYKDSSSGRQLSEVFIQLPSRKELPEYYELIRKPVDFKKIKERIRNHKYRSLNDLEKDVMLLCQNAQTFNLEGSLIYEDSIVLQSVFTSVRQKIEK",
+   "organism": "Homo sapiens",
+   "protein_name": "SWI/SNF-related matrix-associated actin-dependent regulator of chromatin subfamily A member 4",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "SMARCA4",
+    "BAF190A",
+    "BRG1",
+    "SNF2B",
+    "SNF2L4"
+   ]
+  },
+  {
+   "accession": "P55201",
+   "start": 362,
+   "end": 375,
+   "domain_sequence": "FANTVFLEPIDSIE",
+   "organism": "Homo sapiens",
+   "protein_name": "Peregrin",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BRPF1",
+    "BR140"
+   ]
+  },
+  {
+   "accession": "P55201",
+   "start": 626,
+   "end": 734,
+   "domain_sequence": "MEMQLTPFLILLRKTLEQLQEKDTGNIFSEPVPLSEVPDYLDHIKKPMDFFTMKQNLEAYRYLNFDDFEEDFNLIVSNCLKYNAKDTIFYRAAVRLREQGGAVLRQARR",
+   "organism": "Homo sapiens",
+   "protein_name": "Peregrin",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BRPF1",
+    "BR140"
+   ]
+  },
+  {
+   "accession": "Q03164",
+   "start": 1633,
+   "end": 1767,
+   "domain_sequence": "RLALEKELQISLKQVLTALLNSRTTSHLLRYRQAAKPPDLNPETEESIPSRSSPEGPDPPVLTEVSKQDDQQPLDLEGVKRKMDQGNYTSVLEFSDDIVKIIQAAINSDGGQPEIKKANSMVKSFFIRQMERVFP",
+   "organism": "Homo sapiens",
+   "protein_name": "Histone-lysine N-methyltransferase 2A",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "KMT2A",
+    "ALL1",
+    "CXXC7",
+    "HRX",
+    "HTRX",
+    "MLL",
+    "MLL1",
+    "TRX1"
+   ]
+  },
+  {
+   "accession": "Q09472",
+   "start": 1048,
+   "end": 1158,
+   "domain_sequence": "IFKPEELRQALMPTLEALYRQDPESLPFRQPVDPQLLGIPDYFDIVKSPMDLSTIKRKLDTGQYQEPWQYVDDIWLMFNNAWLYNRKTSRVYKYCSKLSEVFEQEIDPVMQ",
+   "organism": "Homo sapiens",
+   "protein_name": "Histone acetyltransferase p300",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "EP300",
+    "P300"
+   ]
+  },
+  {
+   "accession": "Q12830",
+   "start": 2925,
+   "end": 3033,
+   "domain_sequence": "LTPLTEKDYEGLKRVLRSLQAHKMAWPFLEPVDPNDAPDYYGVIKEPMDLATMEERVQRRYYEKLTEFVADMTKIFDNCRYYNPSDSPFYQCAEVLESFFVQKLKGFKA",
+   "organism": "Homo sapiens",
+   "protein_name": "Nucleosome-remodeling factor subunit BPTF",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BPTF",
+    "FAC1",
+    "FALZ"
+   ]
+  },
+  {
+   "accession": "Q13263",
+   "start": 695,
+   "end": 801,
+   "domain_sequence": "KLSPANQRKCERVLLALFCHEPCRPLHQLATDSTFSLDQPGGTLDLTLIRARLQEKLSPPYSSPQEFAQDVGRMFKQFNKLTEDKADVQSIIGLQRFFETRMNEAFG",
+   "organism": "Homo sapiens",
+   "protein_name": "Transcription intermediary factor 1-beta",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "TRIM28",
+    "KAP1",
+    "RNF96",
+    "TIF1B"
+   ]
+  },
+  {
+   "accession": "Q13342",
+   "start": 754,
+   "end": 859,
+   "domain_sequence": "QMCPEEQLKCEFLLLKVYCCSESSFFAKIPYYYYIREACQGLKEPMWLDKIKKRLNEHGYPQVEGFVQDMRLIFQNHRASYKYKDFGQMGFRLEAEFEKNFKEVFA",
+   "organism": "Homo sapiens",
+   "protein_name": "Nuclear body protein SP140",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "SP140",
+    "LYSP100"
+   ]
+  },
+  {
+   "accession": "Q15059",
+   "start": 32,
+   "end": 142,
+   "domain_sequence": "PGRKTNQLQYMQNVVVKTLWKHQFAWPFYQPVDAIKLNLPDYHKIIKNPMDMGTIKKRLENNYYWSASECMQDFNTMFTNCYIYNKPTDDIVLMAQALEKIFLQKVAQMPQ",
+   "organism": "Homo sapiens",
+   "protein_name": "Bromodomain-containing protein 3",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BRD3",
+    "KIAA0043",
+    "RING3L"
+   ]
+  },
+  {
+   "accession": "Q15059",
+   "start": 306,
+   "end": 417,
+   "domain_sequence": "GKLSEHLRYCDSILREMLSKKHAAYAWPFYKPVDAEALELHDYHDIIKHPMDLSTVKRKMDGREYPDAQGFAADVRLMFSNCYKYNPPDHEVVAMARKLQDVFEMRFAKMPD",
+   "organism": "Homo sapiens",
+   "protein_name": "Bromodomain-containing protein 3",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BRD3",
+    "KIAA0043",
+    "RING3L"
+   ]
+  },
+  {
+   "accession": "Q15326",
+   "start": 149,
+   "end": 257,
+   "domain_sequence": "KKKNTNKQEMGTYLRFIVSRMKERAIDLNKKGKDNKHPMYRRLVHSAVDVPTIQEKVNEGKYRSYEEFKADAQLLLHNTVIFYGADSEQADIARMLYKDTCHELDELQL",
+   "organism": "Homo sapiens",
+   "protein_name": "Zinc finger MYND domain-containing protein 11",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "ZMYND11",
+    "BRAM1",
+    "BS69"
+   ]
+  },
+  {
+   "accession": "Q58F21",
+   "start": 25,
+   "end": 135,
+   "domain_sequence": "NGRLTNQLQYLQKVVLKDLWKHSFSWPFQRPVDAVKLQLPDYYTIIKNPMDLNTIKKRLENKYYAKASECIEDFNTMFSNCYLYNKPGDDIVLMAQALEKLFMQKLSQMPQ",
+   "organism": "Homo sapiens",
+   "protein_name": "Bromodomain testis-specific protein",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BRDT"
+   ]
+  },
+  {
+   "accession": "Q58F21",
+   "start": 267,
+   "end": 378,
+   "domain_sequence": "VKVTEQLRHCSEILKEMLAKKHFSYAWPFYNPVDVNALGLHNYYDVVKNPMDLGTIKEKMDNQEYKDAYKFAADVRLMFMNCYKYNPPDHEVVTMARMLQDVFETHFSKIPI",
+   "organism": "Homo sapiens",
+   "protein_name": "Bromodomain testis-specific protein",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BRDT"
+   ]
+  },
+  {
+   "accession": "Q5A4W8",
+   "start": 206,
+   "end": 317,
+   "domain_sequence": "PENPIPQHQAKFVLNTIKAVKRNREAVPFLHPVDTVKLNVPFYYNYIPRPMDLSTIERKINLKAYEDVSQVVDDFNLMVKNCKKFNGEAAGISKMATNIQAQFEKLMVKVPP",
+   "organism": "Candida albicans (strain SC5314 / ATCC MYA-2876)",
+   "protein_name": "Bromodomain-containing factor 1",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BDF1"
+   ]
+  },
+  {
+   "accession": "Q5A4W8",
+   "start": 383,
+   "end": 494,
+   "domain_sequence": "KKVAAELRFCNQTIKELMSKKHYNYNFPFLAPVDTVALNIPNYNEIVKQPMDLGTIQSKLANNEYENADDFEKDVRLVFKNCYLFNPEGTDVNMMGHRLEAVFDKKWANKPV",
+   "organism": "Candida albicans (strain SC5314 / ATCC MYA-2876)",
+   "protein_name": "Bromodomain-containing factor 1",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BDF1"
+   ]
+  },
+  {
+   "accession": "Q5HYC2",
+   "start": 77,
+   "end": 196,
+   "domain_sequence": "YELQQGYRILGEFLQEKHRGLTAPFLQPLGGVATAEEEVAEGPRSGGRGGRAFPQQPGQGMCLLQMEEKFASGQYGGITEFVADFRLMLETCYRLHGVDHWISKQGQKLEMMLEQKLALL",
+   "organism": "Homo sapiens",
+   "protein_name": "Uncharacterized bromodomain-containing protein 10",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BRD10",
+    "KIAA2026"
+   ]
+  },
+  {
+   "accession": "Q6PL18",
+   "start": 980,
+   "end": 1094,
+   "domain_sequence": "EQEEDTFRELRIFLRNVTHRLAIDKRFRVFTKPVDPDEVPDYVTVIKQPMDLSSVISKIDLHKYLTVKDYLRDIDLICSNALEYNPDRDPGDRLIRHRACALRDTAYAIIKEELD",
+   "organism": "Homo sapiens",
+   "protein_name": "ATPase family AAA domain-containing protein 2",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "ATAD2"
+   ]
+  },
+  {
+   "accession": "Q6RI45",
+   "start": 1138,
+   "end": 1247,
+   "domain_sequence": "WGAHSRDEECERVIQGINHLLSLDFASPFAVPVDLSAYPLYCTVVAYPTDLNTIRRRLENRFYRRISALMWEVRYIEHNARTFNEPDSPIVKAAKIVTDVLLRFIGDQSC",
+   "organism": "Homo sapiens",
+   "protein_name": "Bromodomain and WD repeat-containing protein 3",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BRWD3"
+   ]
+  },
+  {
+   "accession": "Q6RI45",
+   "start": 1300,
+   "end": 1432,
+   "domain_sequence": "CNPDAWKKQCKELLSLIYEREDSEPFRQPADLLSYPGHQEQEGESSESVVPERQQDSSLSEDYQDVIDTPVDFSTVKETLEAGNYGSPLEFYKDVRQIFNNSKAYTSNKKSRIYSMMLRLSALFESHIKNIIS",
+   "organism": "Homo sapiens",
+   "protein_name": "Bromodomain and WD repeat-containing protein 3",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BRWD3"
+   ]
+  },
+  {
+   "accession": "Q86U86",
+   "start": 41,
+   "end": 153,
+   "domain_sequence": "LPTVDPIAVCHELYNTIRDYKDEQGRLLCELFIRAPKRRNQPDYYEVVSQPIDLMKIQQKLKMEEYDDVNLLTADFQLLFNNAKSYYKPDSPEYKAACKLWDLYLRTRNEFVQ",
+   "organism": "Homo sapiens",
+   "protein_name": "Protein polybromo-1",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "PBRM1",
+    "BAF180",
+    "PB1"
+   ]
+  },
+  {
+   "accession": "Q86U86",
+   "start": 175,
+   "end": 289,
+   "domain_sequence": "EGSSPAYLKEILEQLLEAIVVATNPSGRLISELFQKLPSKVQYPDYYAIIKEPIDLKTIAQRIQNGSYKSIHAMAKDIDLLAKNAKTYNEPGSQVFKDANSIKKIFYMKKAEIEH",
+   "organism": "Homo sapiens",
+   "protein_name": "Protein polybromo-1",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "PBRM1",
+    "BAF180",
+    "PB1"
+   ]
+  },
+  {
+   "accession": "Q86U86",
+   "start": 379,
+   "end": 489,
+   "domain_sequence": "FMDVSNPFYQLYDTVRSCRNNQGQLIAEPFYHLPSKKKYPDYYQQIKMPISLQQIRTKLKNQEYETLDHLECDLNLMFENAKRYNVPNSAIYKRVLKLQQVMQAKKKELAR",
+   "organism": "Homo sapiens",
+   "protein_name": "Protein polybromo-1",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "PBRM1",
+    "BAF180",
+    "PB1"
+   ]
+  },
+  {
+   "accession": "Q86U86",
+   "start": 516,
+   "end": 627,
+   "domain_sequence": "KNIRKQRMKILFNVVLEAREPGSGRRLCDLFMVKPSKKDYPDYYKIILEPMDLKIIEHNIRNDKYAGEEGMIEDMKLMFRNARHYNEEGSQVYNDAHILEKLLKEKRKELGP",
+   "organism": "Homo sapiens",
+   "protein_name": "Protein polybromo-1",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "PBRM1",
+    "BAF180",
+    "PB1"
+   ]
+  },
+  {
+   "accession": "Q86U86",
+   "start": 651,
+   "end": 765,
+   "domain_sequence": "KSKYMTPMQQKLNEVYEAVKNYTDKRGRRLSAIFLRLPSRSELPDYYLTIKKPMDMEKIRSHMMANKYQDIDSMVEDFVMMFNNACTYNEPESLIYKDALVLHKVLLETRRDLEG",
+   "organism": "Homo sapiens",
+   "protein_name": "Protein polybromo-1",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "PBRM1",
+    "BAF180",
+    "PB1"
+   ]
+  },
+  {
+   "accession": "Q86U86",
+   "start": 769,
+   "end": 881,
+   "domain_sequence": "SHVPNVTLLIQELIHNLFVSVMSHQDDEGRCYSDSLAEIPAVDPNFPNKPPLTFDIIRKNVENNRYRRLDLFQEHMFEVLERARRMNRTDSEIYEDAVELQQFFIKIRDELCK",
+   "organism": "Homo sapiens",
+   "protein_name": "Protein polybromo-1",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "PBRM1",
+    "BAF180",
+    "PB1"
+   ]
+  },
+  {
+   "accession": "Q8IZX4",
+   "start": 1395,
+   "end": 1505,
+   "domain_sequence": "RRRTDPMVTLSSILESIINDMRDLPNTHPFHTPVNAKVVKDYYKIITRPMDLQTLRENVRKCLYPSREEFREHLELIVKNSATYNGPKHSLTQISQSMLDLCDEKLKEKED",
+   "organism": "Homo sapiens",
+   "protein_name": "Transcription initiation factor TFIID subunit 1-like",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "TAF1L"
+   ]
+  },
+  {
+   "accession": "Q8IZX4",
+   "start": 1517,
+   "end": 1628,
+   "domain_sequence": "LLDDDDQVAFSFILDNIVTQKMMAVPDSWPFHHPVNKKFVPDYYKMIVNPVDLETIRKNISKHKYQSRESFLDDVNLILANSVKYNGPESQYTKTAQEIVNICYQTITEYDE",
+   "organism": "Homo sapiens",
+   "protein_name": "Transcription initiation factor TFIID subunit 1-like",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "TAF1L"
+   ]
+  },
+  {
+   "accession": "Q8WWQ0",
+   "start": 1156,
+   "end": 1263,
+   "domain_sequence": "WGTNPRDEECERIVAGINQLMTLDIASAFVAPVDLQAYPMYCTVVAYPTDLSTIKQRLENRFYRRVSSLMWEVRYIEHNTRTFNEPGSPIVKSAKFVTDLLLHFIKDQ",
+   "organism": "Homo sapiens",
+   "protein_name": "PH-interacting protein",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "PHIP",
+    "DCAF14",
+    "WDR11"
+   ]
+  },
+  {
+   "accession": "Q8WWQ0",
+   "start": 1316,
+   "end": 1423,
+   "domain_sequence": "YDIQAWKKQCEELLNLIFQCEDSEPFRQPVDLLEYPDYRDIIDTPMDFATVRETLEAGNYESPMELCKDVRLIFSNSKAYTPSKRSRIYSMSLRLSAFFEEHISSVLS",
+   "organism": "Homo sapiens",
+   "protein_name": "PH-interacting protein",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "PHIP",
+    "DCAF14",
+    "WDR11"
+   ]
+  },
+  {
+   "accession": "Q92793",
+   "start": 1084,
+   "end": 1194,
+   "domain_sequence": "IFKPEELRQALMPTLEALYRQDPESLPFRQPVDPQLLGIPDYFDIVKNPMDLSTIKRKLDTGQYQEPWQYVDDVWLMFNNAWLYNRKTSRVYKFCSKLAEVFEQEIDPVMQ",
+   "organism": "Homo sapiens",
+   "protein_name": "CREB-binding protein",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "CREBBP",
+    "CBP"
+   ]
+  },
+  {
+   "accession": "Q92830",
+   "start": 726,
+   "end": 834,
+   "domain_sequence": "ELKDPDQLYTTLKNLLAQIKSHPSAWPFMEPVKKSEAPDYYEVIRFPIDLKTMTERLRSRYYVTRKLFVADLQRVIANCREYNPPDSEYCRCASALEKFFYFKLKEGGL",
+   "organism": "Homo sapiens",
+   "protein_name": "Histone acetyltransferase KAT2A",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "KAT2A",
+    "GCN5",
+    "GCN5L2"
+   ]
+  },
+  {
+   "accession": "Q92831",
+   "start": 721,
+   "end": 829,
+   "domain_sequence": "EPRDPDQLYSTLKSILQQVKSHQSAWPFMEPVKRTEAPGYYEVIRFPMDLKTMSERLKNRYYVSKKLFMADLQRVFTNCKEYNPPESEYYKCANILEKFFFSKIKEAGL",
+   "organism": "Homo sapiens",
+   "protein_name": "Histone acetyltransferase KAT2B",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "KAT2B",
+    "PCAF"
+   ]
+  },
+  {
+   "accession": "Q9BXF3",
+   "start": 434,
+   "end": 540,
+   "domain_sequence": "FELDDDFTAMYKVLDVVKAHKDSWPFLEPVDESYAPNYYQIIKAPMDISSMEKKLNGGLYCTKEEFVNDMKTMFRNCRKYNGESSEYTKMSDNLERCFHRAMMKHFP",
+   "organism": "Homo sapiens",
+   "protein_name": "Chromatin remodeling regulator CECR2",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "CECR2",
+    "KIAA1740"
+   ]
+  },
+  {
+   "accession": "Q9H0E9",
+   "start": 705,
+   "end": 813,
+   "domain_sequence": "AIQAQKIWKKAIMLVWRAAANHRYANVFLQPVTDDIAPGYHSIVQRPMDLSTIKKNIENGLIRSTAEFQRDIMLMFQNAVMYNSSDHDVYHMAVEMQRDVLEQIQQFLA",
+   "organism": "Homo sapiens",
+   "protein_name": "Bromodomain-containing protein 8",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BRD8",
+    "SMAP",
+    "SMAP2"
+   ]
+  },
+  {
+   "accession": "Q9H0E9",
+   "start": 1099,
+   "end": 1209,
+   "domain_sequence": "DDPVQDHLLFKKTLLPVWKMIASHRFSSPFLKPVSERQAPGYKDVVKRPMDLTSLKRNLSKGRIRTMAQFLRDLMLMFQNAVMYNDSDHHVYHMAVEMRQEVLEQIQVLNI",
+   "organism": "Homo sapiens",
+   "protein_name": "Bromodomain-containing protein 8",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BRD8",
+    "SMAP",
+    "SMAP2"
+   ]
+  },
+  {
+   "accession": "Q9H8M2",
+   "start": 134,
+   "end": 242,
+   "domain_sequence": "AENESTPIQQLLEHFLRQLQRKDPHGFFAFPVTDAIAPGYSMIIKHPMDFGTMKDKIVANEYKSVTEFKADFKLMCDNAMTYNRPDTVYYKLAKKILHAGFKMMSKQAA",
+   "organism": "Homo sapiens",
+   "protein_name": "Bromodomain-containing protein 9",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BRD9"
+   ]
+  },
+  {
+   "accession": "Q9H930",
+   "start": 467,
+   "end": 572,
+   "domain_sequence": "QMCPEEQLKCEFLLLKVYCCSESSFFAKIPYYYYIREACQGLKEPMWLDKIKKRLNEHGYPQVEGFVQDMRLIFQNHRASYKYKDFGQMGLRLEAEFEKDFKEVFA",
+   "organism": "Homo sapiens",
+   "protein_name": "Nuclear body protein SP140-like protein",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "SP140L"
+   ]
+  },
+  {
+   "accession": "Q9HB58",
+   "start": 581,
+   "end": 676,
+   "domain_sequence": "RSSGSQQCHHVSKTLERQMQPQDQLIRDYGEPFQEAMWLDLVKERLITEMYTVAWFVRDMRLMFRNHKTFYKASDFGQVGLDLEAEFEKDLKDVLG",
+   "organism": "Homo sapiens",
+   "protein_name": "Sp110 nuclear body protein",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "SP110"
+   ]
+  },
+  {
+   "accession": "Q9NPI1",
+   "start": 129,
+   "end": 237,
+   "domain_sequence": "EEVEQTPLQEALNQLMRQLQRKDPSAFFSFPVTDFIAPGYSMIIKHPMDFSTMKEKIKNNDYQSIEELKDNFKLMCTNAMIYNKPETIYYKAAKKLLHSGMKILSQERI",
+   "organism": "Homo sapiens",
+   "protein_name": "Bromodomain-containing protein 7",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BRD7",
+    "BP75",
+    "CELTIX1"
+   ]
+  },
+  {
+   "accession": "Q9NR48",
+   "start": 2442,
+   "end": 2552,
+   "domain_sequence": "AARLAQIFKEICDGIISYKDSSRQALAAPLLNLPPKKKNADYYEKISDPLDLITIEKQILTGYYKTVEAFDADMLKVFRNAEKYYGRKSPVGRDVCRLRKAYYNARHEASA",
+   "organism": "Homo sapiens",
+   "protein_name": "Histone-lysine N-methyltransferase ASH1L",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "ASH1L",
+    "KIAA1420",
+    "KMT2H"
+   ]
+  },
+  {
+   "accession": "Q9NRL2",
+   "start": 1427,
+   "end": 1535,
+   "domain_sequence": "GRQGGVHELSAFEQLVVELVRHDDSWPFLKLVSKIQVPDYYDIIKKPIALNIIREKVNKCEYKLASEFIDDIELMFSNCFEYNPRNTSEAKAGTRLQAFFHIQAQKLGL",
+   "organism": "Homo sapiens",
+   "protein_name": "Bromodomain adjacent to zinc finger domain protein 1A",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BAZ1A",
+    "ACF1",
+    "WCRF180"
+   ]
+  },
+  {
+   "accession": "Q9NSI6",
+   "start": 1155,
+   "end": 1267,
+   "domain_sequence": "GEWGQKSRDEECDRIISGIDQLLNLDIAAAFAGPVDLCTYPKYCTVVAYPTDLYTIRMRLVNRFYRRLSALVWEVRYIEHNARTFNEPESVIARSAKKITDQLLKFIKNQHCT",
+   "organism": "Homo sapiens",
+   "protein_name": "Bromodomain and WD repeat-containing protein 1",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BRWD1",
+    "C21orf107",
+    "WDR9"
+   ]
+  },
+  {
+   "accession": "Q9NSI6",
+   "start": 1313,
+   "end": 1420,
+   "domain_sequence": "YVESNWKKQCKELVNLIFQCEDSEPFRQPVDLVEYPDYRDIIDTPMDFGTVRETLDAGNYDSPLEFCKDIRLIFSNAKAYTPNKRSKIYSMTLRLSALFEEKMKKISS",
+   "organism": "Homo sapiens",
+   "protein_name": "Bromodomain and WD repeat-containing protein 1",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BRWD1",
+    "C21orf107",
+    "WDR9"
+   ]
+  },
+  {
+   "accession": "Q9UIF8",
+   "start": 2058,
+   "end": 2166,
+   "domain_sequence": "PKRDDSKDLALCSMILTEMETHEDAWPFLLPVNLKLVPGYKKVIKKPMDFSTIREKLSSGQYPNLETFALDVRLVFDNCETFNEDDSDIGRAGHNMRKYFEKKWTDTFK",
+   "organism": "Homo sapiens",
+   "protein_name": "Bromodomain adjacent to zinc finger domain protein 2B",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BAZ2B",
+    "KIAA1476"
+   ]
+  },
+  {
+   "accession": "Q9UIF9",
+   "start": 1791,
+   "end": 1899,
+   "domain_sequence": "SMRNHHSDLTFCEIILMEMESHDAAWPFLEPVNPRLVSGYRRIIKNPMDFSTMRERLLRGGYTSSEEFAADALLVFDNCQTFNEDDSEVGKAGHIMRRFFESRWEEFYQ",
+   "organism": "Homo sapiens",
+   "protein_name": "Bromodomain adjacent to zinc finger domain protein 2A",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BAZ2A",
+    "KIAA0314",
+    "TIP5"
+   ]
+  },
+  {
+   "accession": "Q9UIG0",
+   "start": 1337,
+   "end": 1445,
+   "domain_sequence": "SSRRQSLELQKCEEILHKIVKYRFSWPFREPVTRDEAEDYYDVITHPMDFQTVQNKCSCGSYRSVQEFLTDMKQVFTNAEVYNCRGSHVLSCMVKTEQCLVALLHKHLP",
+   "organism": "Homo sapiens",
+   "protein_name": "Tyrosine-protein kinase BAZ1B",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BAZ1B",
+    "WBSC10",
+    "WBSCR10",
+    "WBSCR9",
+    "WSTF"
+   ]
+  },
+  {
+   "accession": "Q9ULD4",
+   "start": 587,
+   "end": 695,
+   "domain_sequence": "MELELMPFNVLLRTTLDLLQEKDPAHIFAEPVNLSEVPDYLEFISKPMDFSTMRRKLESHLYRTLEEFEEDFNLIVTNCMKYNAKDTIFHRAAVRLRDLGGAILRHARR",
+   "organism": "Homo sapiens",
+   "protein_name": "Bromodomain and PHD finger-containing protein 3",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "BRPF3",
+    "KIAA1286"
+   ]
+  },
+  {
+   "accession": "Q9ULI0",
+   "start": 951,
+   "end": 1068,
+   "domain_sequence": "RMEDQEENTLRELRLFLRDVTKRLATDKRFNIFSKPVDIEEVSDYLEVIKEPMDLSTVITKIDKHNYLTAKDFLKDIDLICSNALEYNPDKDPGDKIIRHRACTLKDTAHAIIAAELD",
+   "organism": "Homo sapiens",
+   "protein_name": "ATPase family AAA domain-containing protein 2B",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "ATAD2B",
+    "KIAA1240"
+   ]
+  },
+  {
+   "accession": "Q9ULU4",
+   "start": 145,
+   "end": 254,
+   "domain_sequence": "AMTMLTIEQLSYLLKFAIQKMKQPGTDAFQKPVPLEQHPDYAEYIFHPMDLCTLEKNAKKKMYGCTEAFLADAKWILHNCIIYNGGNHKLTQIAKVVIKICEHEMNEIEV",
+   "organism": "Homo sapiens",
+   "protein_name": "MYND-type zinc finger-containing chromatin reader ZMYND8",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "ZMYND8",
+    "KIAA1125",
+    "PRKCBP1",
+    "RACK7"
+   ]
+  },
+  {
+   "accession": "Q9UMN6",
+   "start": 1404,
+   "end": 1504,
+   "domain_sequence": "ALSGALQGGLRQVLQGLLSSKVVGPLLLCTQCGPDGKQLHPGPCGLQAVSQRFEDGHYKSVHSFMEDMVGILMRHSEEGETPDRRAGGQMKGLLLKLLESA",
+   "organism": "Homo sapiens",
+   "protein_name": "Histone-lysine N-methyltransferase 2B",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "KMT2B",
+    "HRX2",
+    "KIAA0304",
+    "MLL2",
+    "MLL4",
+    "TRX2",
+    "WBP7"
+   ]
+  },
+  {
+   "accession": "Q9UPN9",
+   "start": 957,
+   "end": 1082,
+   "domain_sequence": "GLSPVDQRKCERLLLYLYCHELSIEFQEPVPASIPNYYKIIKKPMDLSTVKKKLQKKHSQHYQIPDDFVADVRLIFKNCERFNEMMKVVQVYADTQEINLKADSEVAQAGKAVALYFEDKLTEIYS",
+   "organism": "Homo sapiens",
+   "protein_name": "E3 ubiquitin-protein ligase TRIM33",
+   "interpro_match_id": "IPR001487",
+   "source": "UniProt REST https://rest.uniprot.org/uniprotkb reviewed entry (accession, names, organism, sequence); boundaries from InterPro API entry IPR001487 (integrates Pfam PF00439)",
+   "retrieved_at": "2026-10-31",
+   "gene_names": [
+    "TRIM33",
+    "KIAA1113",
+    "RFG7",
+    "TIF1G"
+   ]
+  }
+ ]
+}

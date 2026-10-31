@@ -1,0 +1,372 @@
+"""Online seed builder for the curated bromodomain target table.
+
+This module is the ONLY network-touching entry point of the
+``target-curation`` capability (design decision 1). It regenerates
+``data/targets/targets_seed.json`` from the primary sources named in the
+spec — UniProt REST (reviewed entries; identity, sequence, gene names) and
+the InterPro API (entry IPR001487, integrating Pfam PF00439; domain
+boundaries) — and records per-record provenance (source databases +
+retrieval date). All normal operations read the committed seed offline;
+refreshing it is an explicit, reviewable event.
+
+Run::
+
+    python -m bromodomain_triage.targets.seed_builder \
+        --output data/targets/targets_seed.json
+
+Critical rule (design decision 2): the spec scenario anchors are
+owner-supplied acceptance values — Q5A4W8 (CaBdf1) MUST yield boundaries
+206-317 and 383-494 from the primary sources. If live data contradicts an
+anchor the builder raises :class:`AnchorMismatchError` and does NOT write
+the seed file; the mismatch must be reported, not silently edited away.
+
+Seed contents (proposal/tasks): the 43 reviewed human bromodomain proteins
+(59 domain occurrences), plus the fungal targets Q5A4W8 (CaBdf1,
+*C. albicans*), A0AAW0VEM6 (*C. auris* orthologue) and P35817
+(*S. cerevisiae* Bdf1). Observed primary-source state at first build
+(2026-10-31): 43 human proteins / 59 domains (UniProt keyword+IPR-xref
+union; KMT2B Q9UMN6 matches IPR001487 but lacks the UniProt xref), fungal
+records Q5A4W8 2, A0AAW0VEM6 2, P35817 2 → 65 records total.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+from .model import DomainTarget
+from .seed import DEFAULT_SEED_PATH, SEED_SCHEMA_VERSION
+
+UNIPROT_REST = "https://rest.uniprot.org/uniprotkb"
+INTERPRO_API = "https://www.ebi.ac.uk/interpro/api"
+
+#: InterPro bromodomain entry; integrates the Pfam PF00439 bromodomain
+#: signature (the two sources the spec names for boundary annotation).
+INTERPRO_BROMODOMAIN = "IPR001487"
+PFAM_BROMODOMAIN = "PF00439"
+
+HUMAN_TAXID = 9606
+
+#: Reviewed human bromodomain proteins. The UniProt InterPro-xref index
+#: misses at least one IPR001487-matched reviewed entry (KMT2B/Q9UMN6 at
+#: 2026-10-31), so the protein list is the UNION of both queries; domain
+#: boundaries always come from the InterPro side.
+_UNIPROT_HUMAN_QUERIES = (
+    "(organism_id:{taxid}) AND (reviewed:true) AND (xref:interpro-{ipr})",
+    '(organism_id:{taxid}) AND (reviewed:true) AND (keyword:"Bromodomain")',
+)
+
+#: Fungal targets seeded in addition to the human panel (proposal).
+FUNGAL_ACCESSIONS = (
+    "Q5A4W8",      # CaBdf1, Candida albicans
+    "A0AAW0VEM6",  # Candidozyma (Candida) auris orthologue
+    "P35817",      # Bdf1p, Saccharomyces cerevisiae
+)
+
+#: Spec scenario anchors (normative acceptance values; design decision 2).
+SCENARIO_ANCHORS: dict[str, list[tuple[int, int]]] = {
+    "Q5A4W8": [(206, 317), (383, 494)],
+}
+
+#: Expectations from proposal/tasks; deviations are reported, never edited.
+EXPECTED_COUNTS = {"human_proteins": 43, "human_domains": 59}
+
+_USER_AGENT = "bromodomain-triage-target-curation/0.1"
+_TIMEOUT_S = 60
+_RETRIES = 4
+
+
+class SeedBuildError(RuntimeError):
+    """A primary source could not be fetched or parsed as expected."""
+
+
+class AnchorMismatchError(SeedBuildError):
+    """Live primary-source data contradicts a spec scenario anchor.
+
+    This HALTS the build: the mismatch (accession, expected vs observed
+    values, source endpoint, retrieval date) must be reported, and neither
+    the spec nor the data may be silently edited (design decision 2).
+    """
+
+
+def _fetch_json(url: str) -> dict:
+    """GET a JSON document with retries (InterPro 500s are transient)."""
+    last: Exception | None = None
+    for attempt in range(_RETRIES):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
+            with urllib.request.urlopen(req, timeout=_TIMEOUT_S) as response:
+                body = response.read()
+            if not body:
+                raise SeedBuildError(f"empty response body from {url}")
+            return json.loads(body)
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+            last = exc
+            time.sleep(1.5 * (attempt + 1))
+    raise SeedBuildError(f"failed to fetch {url}: {last}") from last
+
+
+def fetch_human_accessions() -> list[str]:
+    """Primary-source list of reviewed human bromodomain proteins.
+
+    Union of the UniProt reviewed-human queries for the InterPro
+    IPR001487 cross-reference and the "Bromodomain" keyword (the xref
+    index alone misses reviewed IPR001487-matched entries).
+    """
+    accessions: set[str] = set()
+    for template in _UNIPROT_HUMAN_QUERIES:
+        query = template.format(taxid=HUMAN_TAXID, ipr=INTERPRO_BROMODOMAIN)
+        url = (
+            f"{UNIPROT_REST}/search?query={urllib.parse.quote(query)}"
+            "&format=json&size=500"
+        )
+        data = _fetch_json(url)
+        accessions.update(entry["primaryAccession"] for entry in data.get("results", []))
+    return sorted(accessions)
+
+
+def fetch_uniprot_entry(accession: str) -> dict:
+    """Identity fields for one UniProt entry (name, genes, organism, seq)."""
+    data = _fetch_json(f"{UNIPROT_REST}/{accession}.json")
+    description = data.get("proteinDescription", {})
+    protein_name = (
+        description.get("recommendedName", {}).get("fullName", {}).get("value")
+        or (description.get("submittedNames") or [{}])[0].get("fullName", {}).get("value")
+        or data.get("uniProtkbId")
+    )
+    gene_names: list[str] = []
+    for gene in data.get("genes", []):
+        name = (gene.get("geneName") or {}).get("value")
+        if name and name not in gene_names:
+            gene_names.append(name)
+        for synonym in gene.get("synonyms", []):
+            value = synonym.get("value")
+            if value and value not in gene_names:
+                gene_names.append(value)
+    reviewed = "reviewed" in data.get("entryType", "")
+    return {
+        "accession": data["primaryAccession"],
+        "protein_name": protein_name,
+        "gene_names": gene_names,
+        "organism": data["organism"]["scientificName"],
+        "sequence": data["sequence"]["value"],
+        "reviewed": reviewed,
+    }
+
+
+def fetch_ipr001487_locations(accession: str) -> list[tuple[int, int]]:
+    """Bromodomain boundaries from the InterPro IPR001487 entry.
+
+    Boundaries are the IPR001487 ``entry_protein_locations`` fragments of
+    the integrated InterPro entry (which integrates Pfam PF00439); each
+    fragment must be a single CONTINUOUS segment.
+    """
+    url = (
+        f"{INTERPRO_API}/entry/interpro/{INTERPRO_BROMODOMAIN}"
+        f"/protein/uniprot/{accession}"
+    )
+    try:
+        data = _fetch_json(url)
+    except SeedBuildError:
+        # Some proteins in the keyword query have no IPR001487 match.
+        return []
+    locations: list[tuple[int, int]] = []
+    for protein in data.get("proteins", []):
+        for location in protein.get("entry_protein_locations", []):
+            fragments = location.get("fragments", [])
+            for fragment in fragments:
+                if fragment.get("dc-status") != "CONTINUOUS":
+                    raise SeedBuildError(
+                        f"{accession}: non-continuous {INTERPRO_BROMODOMAIN}"
+                        f" fragment {fragment!r}; discontinuous bromodomains"
+                        " are out of scope"
+                    )
+                locations.append((int(fragment["start"]), int(fragment["end"])))
+    return sorted(set(locations))
+
+
+def _build_records(
+    accessions: list[str], retrieval_date: str
+) -> tuple[list[DomainTarget], list[str]]:
+    """Build (and validate) one DomainTarget per annotated domain occurrence."""
+    records: list[DomainTarget] = []
+    warnings: list[str] = []
+    for accession in accessions:
+        entry = fetch_uniprot_entry(accession)
+        locations = fetch_ipr001487_locations(accession)
+        if not locations:
+            warnings.append(
+                f"{accession} ({entry['protein_name']}): no {INTERPRO_BROMODOMAIN}"
+                " locations — excluded from the seed"
+            )
+            continue
+        sequence = entry["sequence"]
+        review_state = "reviewed" if entry["reviewed"] else "unreviewed (TrEMBL)"
+        source = (
+            f"UniProt REST {UNIPROT_REST} {review_state} entry (accession,"
+            " names, organism, sequence); boundaries from InterPro API entry"
+            f" {INTERPRO_BROMODOMAIN} (integrates Pfam {PFAM_BROMODOMAIN})"
+        )
+        for start, end in locations:
+            domain_sequence = sequence[start - 1 : end]
+            record = DomainTarget(
+                accession=accession,
+                start=start,
+                end=end,
+                domain_sequence=domain_sequence,
+                organism=entry["organism"],
+                protein_name=entry["protein_name"],
+                interpro_match_id=INTERPRO_BROMODOMAIN,
+                source=source,
+                retrieved_at=retrieval_date,
+                gene_names=tuple(entry["gene_names"]),
+            )
+            records.append(record)
+        time.sleep(0.15)  # politeness toward the public APIs
+    records.sort(key=lambda r: (r.accession, r.start, r.end))
+    return records, warnings
+
+
+def verify_scenario_anchors(
+    records: list[DomainTarget], retrieval_date: str
+) -> None:
+    """Halt the build if live data contradicts a spec scenario anchor."""
+    problems: list[str] = []
+    for accession, expected in SCENARIO_ANCHORS.items():
+        observed = sorted(
+            (r.start, r.end) for r in records if r.accession == accession
+        )
+        if observed != sorted(expected):
+            problems.append(
+                f"- {accession}: expected domains "
+                + ", ".join(f"{s}-{e}" for s, e in sorted(expected))
+                + "; observed "
+                + (", ".join(f"{s}-{e}" for s, e in observed) or "no records")
+                + f" (InterPro API entry/interpro/{INTERPRO_BROMODOMAIN}/"
+                f"protein/uniprot/{accession}, retrieved {retrieval_date})"
+            )
+    if problems:
+        lines = "\n".join(problems)
+        raise AnchorMismatchError(
+            "Live primary-source data contradicts a spec scenario anchor"
+            " (design decision 2 — HALT and report; do not edit the spec or"
+            f" the data):\n{lines}"
+        )
+
+
+def build_seed(retrieval_date: str | None = None) -> tuple[dict, list[str]]:
+    """Fetch and assemble the seed document (online).
+
+    Returns ``(seed_document, warnings)``. Raises
+    :class:`AnchorMismatchError` — without producing a document — if a spec
+    scenario anchor is contradicted by live data.
+    """
+    retrieval_date = retrieval_date or date.today().isoformat()
+    built_at = datetime.now(timezone.utc).isoformat()
+
+    human_accessions = fetch_human_accessions()
+    all_accessions = sorted(set(human_accessions) | set(FUNGAL_ACCESSIONS))
+    records, warnings = _build_records(all_accessions, retrieval_date)
+
+    verify_scenario_anchors(records, retrieval_date)
+
+    human_records = [
+        r for r in records if r.accession in set(human_accessions)
+    ]
+    fungal_records = [
+        r for r in records if r.accession in set(FUNGAL_ACCESSIONS)
+    ]
+    human_proteins = len({r.accession for r in human_records})
+    counts = {
+        "human_proteins": human_proteins,
+        "human_domains": len(human_records),
+        "fungal_proteins": len({r.accession for r in fungal_records}),
+        "fungal_domains": len(fungal_records),
+        "total_proteins": len({r.accession for r in records}),
+        "total_domains": len(records),
+    }
+    if (
+        counts["human_proteins"] != EXPECTED_COUNTS["human_proteins"]
+        or counts["human_domains"] != EXPECTED_COUNTS["human_domains"]
+    ):
+        warnings.append(
+            "live counts differ from the proposal/task expectation"
+            f" ({EXPECTED_COUNTS['human_proteins']} reviewed human proteins /"
+            f" {EXPECTED_COUNTS['human_domains']} human domains): observed"
+            f" {counts['human_proteins']} / {counts['human_domains']} on"
+            f" {retrieval_date} — annotation drift; report this deviation"
+        )
+
+    seed = {
+        "schema_version": SEED_SCHEMA_VERSION,
+        "built_at": built_at,
+        "retrieval_date": retrieval_date,
+        "builder": "bromodomain_triage.targets.seed_builder",
+        "sources": [
+            {
+                "name": "UniProt REST API",
+                "url": UNIPROT_REST,
+                "accessed": retrieval_date,
+                "queries": [
+                    q.format(taxid=HUMAN_TAXID, ipr=INTERPRO_BROMODOMAIN)
+                    for q in _UNIPROT_HUMAN_QUERIES
+                ]
+                + [f"entry {{{', '.join(FUNGAL_ACCESSIONS)}}}"],
+                "note": "reviewed human bromodomain proteins plus fungal"
+                " targets; identity, names, organism, sequences",
+            },
+            {
+                "name": "InterPro API",
+                "url": f"{INTERPRO_API}/entry/interpro/{INTERPRO_BROMODOMAIN}"
+                "/protein/uniprot/{accession}",
+                "accessed": retrieval_date,
+                "note": "bromodomain boundaries (IPR001487, integrating Pfam"
+                f" {PFAM_BROMODOMAIN}); one fragment per domain occurrence",
+            },
+        ],
+        "counts": counts,
+        "records": [record.to_dict() for record in records],
+    }
+    return seed, warnings
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--output",
+        default=str(DEFAULT_SEED_PATH),
+        help="seed JSON path (default: data/targets/targets_seed.json)",
+    )
+    args = parser.parse_args(argv)
+    try:
+        seed, warnings = build_seed()
+    except AnchorMismatchError as exc:
+        print(f"SEED BUILD HALTED\n{exc}", file=sys.stderr)
+        return 2
+    for warning in warnings:
+        print(f"WARNING: {warning}", file=sys.stderr)
+    output = Path(args.output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("w", encoding="utf-8") as handle:
+        json.dump(seed, handle, indent=1, sort_keys=False)
+        handle.write("\n")
+    counts = seed["counts"]
+    print(
+        f"seed written to {output}: {counts['total_proteins']} proteins,"
+        f" {counts['total_domains']} domain records"
+        f" (human {counts['human_proteins']}/{counts['human_domains']},"
+        f" fungal {counts['fungal_proteins']}/{counts['fungal_domains']}),"
+        f" retrieved {seed['retrieval_date']}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

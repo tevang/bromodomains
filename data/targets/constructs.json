@@ -1,0 +1,5 @@
+{
+ "schema_version": 1,
+ "note": "assayed construct boundaries recorded separately from annotated domain boundaries, linked by accession; span checks are computed against the curated seed at curation time",
+ "constructs": []
+}
