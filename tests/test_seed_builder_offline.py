@@ -8,12 +8,17 @@ classification), F3 (submissionNames name fallback) and F2 (deterministic
 traceability: H1 (atomic seed writes; a degraded build is written to a
 side path and never overwrites the authoritative seed) and H2 (the exact
 exit-code contract through main(): 0 success, 1 source failure, 2 anchor
-mismatch halt, 3 degraded counts).
+mismatch halt, 3 degraded counts). Round-4 traceability: J1 (the counts
+gate compares the fungal expectations too — a fungal accession dropped
+after a 404/204 "no match" leaves the human counts unchanged and must
+still degrade to exit 3) and J2 (written files are chmodded 0644 so a
+refresh never leaves a 0600 file unreadable to other uids).
 """
 
 from __future__ import annotations
 
 import json
+import stat
 import time
 import urllib.error
 import urllib.request
@@ -142,7 +147,12 @@ def test_transport_failure_is_retried_then_propagates(monkeypatch):
     assert len(calls) == seed_builder._RETRIES
 
 
-def _seed_document(human_proteins: int, human_domains: int) -> dict:
+def _seed_document(
+    human_proteins: int,
+    human_domains: int,
+    fungal_proteins: int = 3,
+    fungal_domains: int = 6,
+) -> dict:
     return {
         "schema_version": 1,
         "built_at": "2026-10-31T00:00:00+00:00",
@@ -152,10 +162,10 @@ def _seed_document(human_proteins: int, human_domains: int) -> dict:
         "counts": {
             "human_proteins": human_proteins,
             "human_domains": human_domains,
-            "fungal_proteins": 3,
-            "fungal_domains": 6,
-            "total_proteins": human_proteins + 3,
-            "total_domains": human_domains + 6,
+            "fungal_proteins": fungal_proteins,
+            "fungal_domains": fungal_domains,
+            "total_proteins": human_proteins + fungal_proteins,
+            "total_domains": human_domains + fungal_domains,
         },
         "records": [],
     }
@@ -168,6 +178,10 @@ def test_main_returns_zero_when_counts_match(monkeypatch, tmp_path):
     output = tmp_path / "seed.json"
     assert seed_builder.main(["--output", str(output)]) == 0
     assert output.exists()
+    # Round-4 J2: the refreshed file keeps the committed file's
+    # world-readable mode (tempfile.mkstemp creates it 0600 and
+    # os.replace preserves the mode; the writer chmods 0644 first).
+    assert stat.S_IMODE(output.stat().st_mode) == 0o644
     # A successful build produces no degraded side document.
     assert not (tmp_path / "seed.degraded.json").exists()
     # Atomic write (round-3 H1): no temporary files are left behind.
@@ -197,6 +211,50 @@ def test_main_returns_3_when_counts_deviate(monkeypatch, tmp_path):
     document = json.loads(degraded.read_text(encoding="utf-8"))
     assert document["counts"]["human_proteins"] == 42
     assert document["counts"]["human_domains"] == 58
+    # Atomic write (round-3 H1): exactly the two documents, no temp files.
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "seed.degraded.json",
+        "seed.json",
+    ]
+
+
+def test_main_returns_3_when_a_fungal_accession_is_dropped(monkeypatch, tmp_path):
+    # Round-4 J1 (major): _build_records excludes an accession whose
+    # IPR001487 lookup answers 404/204 (deterministic "no match", finding
+    # F2 — warning + continue). Losing fungal accession P35817 that way
+    # leaves the human counts at the expected 43/59, so a human-only
+    # counts gate would have written the lossy document over the
+    # committed seed and returned 0. The fungal counts (3 proteins /
+    # 6 domains, proposal-mandated) gate too: the run is degraded, the
+    # exit code is exactly 3, and the committed seed is untouched.
+    monkeypatch.setattr(
+        seed_builder,
+        "build_seed",
+        lambda: (
+            _seed_document(43, 59, fungal_proteins=2, fungal_domains=4),
+            [
+                "P35817 (Bromodomain-containing protein 1): no"
+                f" {seed_builder.INTERPRO_BROMODOMAIN} locations —"
+                " excluded from the seed"
+            ],
+        ),
+    )
+    committed = tmp_path / "seed.json"
+    committed.write_text('{"authoritative": true}\n', encoding="utf-8")
+    assert seed_builder.main(["--output", str(committed)]) == 3
+    # The pre-existing (committed) seed is untouched …
+    assert json.loads(committed.read_text(encoding="utf-8")) == {
+        "authoritative": True
+    }
+    # … and the lossy document sits at the side path for review, carrying
+    # the deviation: human counts on expectation, fungal counts short.
+    degraded = tmp_path / "seed.degraded.json"
+    assert degraded.exists()
+    document = json.loads(degraded.read_text(encoding="utf-8"))
+    assert document["counts"]["human_proteins"] == 43
+    assert document["counts"]["human_domains"] == 59
+    assert document["counts"]["fungal_proteins"] == 2
+    assert document["counts"]["fungal_domains"] == 4
     # Atomic write (round-3 H1): exactly the two documents, no temp files.
     assert sorted(p.name for p in tmp_path.iterdir()) == [
         "seed.degraded.json",

@@ -111,7 +111,11 @@ def write_constructs(constructs: list[Construct], path: str | Path) -> None:
     The document is serialised to a temporary file in the target directory
     and ``os.replace``d over the target, so an interrupted write never
     truncates the committed registry, and a failed write leaves no
-    temporary file behind (review round 1, finding F5).
+    temporary file behind (review round 1, finding F5). The temporary
+    file (created 0600 by ``tempfile.mkstemp``) is normalised to 0644 —
+    the committed file's mode in git — before replacing, so a write never
+    leaves the registry unreadable to other uids (review round 4,
+    finding J2).
     """
     document = {
         "schema_version": CONSTRUCTS_SCHEMA_VERSION,
@@ -129,6 +133,9 @@ def write_constructs(constructs: list[Construct], path: str | Path) -> None:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(document, handle, indent=1, sort_keys=False)
             handle.write("\n")
+        # mkstemp creates the file 0600 and os.replace preserves the
+        # mode; chmod before replacing (review round 4, finding J2).
+        os.chmod(tmp_name, 0o644)
         os.replace(tmp_name, path)
     except BaseException:
         try:

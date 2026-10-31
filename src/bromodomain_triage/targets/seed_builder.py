@@ -87,8 +87,20 @@ SCENARIO_ANCHORS: dict[str, list[tuple[int, int]]] = {
     "Q5A4W8": [(206, 317), (383, 494)],
 }
 
-#: Expectations from proposal/tasks; deviations are reported, never edited.
-EXPECTED_COUNTS = {"human_proteins": 43, "human_domains": 59}
+#: Expectations from the proposal/tasks — 43 reviewed human proteins / 59
+#: human domains, plus the proposal-mandated fungal targets Q5A4W8,
+#: A0AAW0VEM6 and P35817 (3 proteins, two domain occurrences each at the
+#: 2026-10-31 first build); deviations are reported, never edited. The
+#: fungal counts MUST be part of the gate: a fungal accession dropped
+#: after a deterministic 404/204 "no match" answer leaves the human
+#: counts unchanged, so a human-only gate would let a lossy seed replace
+#: the authoritative one with exit code 0 (review round 4, finding J1).
+EXPECTED_COUNTS = {
+    "human_proteins": 43,
+    "human_domains": 59,
+    "fungal_proteins": 3,
+    "fungal_domains": 6,
+}
 
 _USER_AGENT = "bromodomain-triage-target-curation/0.1"
 _TIMEOUT_S = 60
@@ -340,16 +352,17 @@ def build_seed(retrieval_date: str | None = None) -> tuple[dict, list[str]]:
         "total_proteins": len({r.accession for r in records}),
         "total_domains": len(records),
     }
-    if (
-        counts["human_proteins"] != EXPECTED_COUNTS["human_proteins"]
-        or counts["human_domains"] != EXPECTED_COUNTS["human_domains"]
-    ):
+    deviations = [
+        f"{key} {counts[key]} (expected {expected})"
+        for key, expected in EXPECTED_COUNTS.items()
+        if counts[key] != expected
+    ]
+    if deviations:
         warnings.append(
-            "live counts differ from the proposal/task expectation"
-            f" ({EXPECTED_COUNTS['human_proteins']} reviewed human proteins /"
-            f" {EXPECTED_COUNTS['human_domains']} human domains): observed"
-            f" {counts['human_proteins']} / {counts['human_domains']} on"
-            f" {retrieval_date} — annotation drift; report this deviation"
+            "live counts differ from the proposal/task expectation: "
+            + "; ".join(deviations)
+            + f" on {retrieval_date} — annotation drift; report this"
+            " deviation"
         )
 
     seed = {
@@ -403,7 +416,11 @@ def _write_seed_document(seed: dict, path: Path) -> None:
     :func:`bromodomain_triage.targets.constructs.write_constructs`), so
     an interrupted or disk-full write never truncates the committed,
     versioned seed, and a failed write leaves no temporary file behind
-    (review round 3, finding H1).
+    (review round 3, finding H1). The temporary file (created 0600 by
+    ``tempfile.mkstemp``) is normalised to 0644 — the committed file's
+    mode in git — before replacing, so a refresh never leaves the seed
+    unreadable to other uids (CI, shared checkout, service users; review
+    round 4, finding J2).
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(
@@ -413,6 +430,9 @@ def _write_seed_document(seed: dict, path: Path) -> None:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(seed, handle, indent=1, sort_keys=False)
             handle.write("\n")
+        # mkstemp creates the file 0600 and os.replace preserves the
+        # mode; chmod before replacing (review round 4, finding J2).
+        os.chmod(tmp_name, 0o644)
         os.replace(tmp_name, path)
     except BaseException:
         try:
@@ -444,9 +464,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"WARNING: {warning}", file=sys.stderr)
     output = Path(args.output)
     counts = seed["counts"]
-    counts_ok = (
-        counts["human_proteins"] == EXPECTED_COUNTS["human_proteins"]
-        and counts["human_domains"] == EXPECTED_COUNTS["human_domains"]
+    # Every expected count gates — human AND fungal (review round 4,
+    # finding J1): a fungal accession dropped after a 404/204 "no match"
+    # leaves the human counts unchanged, but the run is still degraded.
+    counts_ok = all(
+        counts[key] == expected for key, expected in EXPECTED_COUNTS.items()
     )
     # A degraded table (live counts deviate from the proposal/task
     # expectation) is preserved for review at a SIDE path only — the

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import stat
+
 import pytest
 
 from bromodomain_triage.targets import (
@@ -133,6 +135,10 @@ def test_committed_registry_loads():
 def test_registry_round_trip(tmp_path):
     path = tmp_path / "constructs.json"
     write_constructs([], path)
+    # Review round 4 / finding J2: writes keep the committed file's
+    # world-readable mode (tempfile.mkstemp creates 0600 and os.replace
+    # preserves the mode; the writer chmods 0644 first).
+    assert stat.S_IMODE(path.stat().st_mode) == 0o644
     construct = Construct(
         construct_id="CHEMBL123:Q5A4W8-220-400",
         accession="Q5A4W8",
