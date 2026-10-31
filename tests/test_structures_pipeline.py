@@ -447,8 +447,11 @@ def test_stale_shard_with_failed_remine_never_compiles(tmp_path, fake_client):
         concurrency=1,
         entry_ids=["8XXX", "9ZZZ"],
     )
-    # Named in failed_entries (re-mine error recorded; guard enforces it)…
-    assert "8XXX" in report.failed_entries
+    # Named in failed_entries with BOTH messages recorded (DS-A/DS-B):
+    # the re-mine failure AND the guard's own compile-exclusion text —
+    # the two failure modes are distinguishable in the report artefact.
+    assert "transient fetch failure" in report.failed_entries["8XXX"]
+    assert "stale miner rules" in report.failed_entries["8XXX"]
     # …and ABSENT from the compiled store — no old-rule records survive.
     from bromodomain_triage.structures.store import read_records
 

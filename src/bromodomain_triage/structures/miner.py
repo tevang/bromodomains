@@ -509,10 +509,16 @@ def mine_pf00439_dataset(
         # round 3, H1; docstring contract "leaves the entry out of THIS
         # compile").
         if shard_records and not _shard_rule_is_current(shard_records):
-            report.failed_entries.setdefault(
-                pdb_id,
+            # Record BOTH a prior re-mine error and the guard rejection —
+            # the report must distinguish "re-mine failed" from "stale
+            # shard refused at compile" (review round 4, DS-A).
+            message = (
                 "shard mined under stale miner rules (fingerprint"
-                " mismatch) excluded from compile",
+                " mismatch) excluded from compile"
+            )
+            prior = report.failed_entries.get(pdb_id)
+            report.failed_entries[pdb_id] = (
+                f"{prior} ; {message}" if prior else message
             )
             continue
         records.extend(shard_records)
