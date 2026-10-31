@@ -60,11 +60,14 @@ logic in this change.
 - `run(id TEXT PK, agent TEXT, started_at TEXT, config_hash TEXT, code_version TEXT)`
 - `evidence_row(id TEXT PK, run_id FK, compound_id TEXT, target_domain_id TEXT,
   target_sequence TEXT, assay_method TEXT, assay_observable TEXT, outcome TEXT,
-  value REAL, units TEXT, measured_on TEXT, transfer_distance TEXT,
+  value REAL, units TEXT, threshold_value REAL NULL, threshold_comparator TEXT NULL,
+  measured_on TEXT, transfer_distance TEXT,
   evidence_type TEXT, confidence_reason TEXT, confidence_value REAL NULL,
   provenance_kind TEXT, provenance_ref TEXT, infra_note TEXT NULL,
   superseded_by TEXT NULL FK->evidence_row.id, created_at TEXT)`
-- `target_domain_id` format `<UniProt>:<start>-<end>` enforced by validation.
+- `target_domain_id` format `<UniProt>:<start>-<end>` enforced by validation;
+  `measured_on` (the domain actually assayed) uses the same identity format so
+  measurement-side provenance joins back on the same key.
 - Indexes: `(compound_id, target_domain_id)`, `evidence_type`, `superseded_by`.
 
 ## Risks
