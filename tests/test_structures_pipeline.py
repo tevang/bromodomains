@@ -395,3 +395,63 @@ def test_dataset_report_skip_reason_census(tmp_path, fake_client):
     assert report.skip_reasons.get("unseeded_uniprot") == 1
     assert report.skip_reasons.get("insertion_coded_chain") == 1
     assert report.skip_reasons.get("no_uniprot_mapping") == 1
+
+
+def test_stale_shard_with_failed_remine_never_compiles(tmp_path, fake_client):
+    """F6/H1 invariant (review round 3, H1): a shard left over from OLD
+    rules whose re-mine FAILS must not contribute its stale records to
+    the committed store — the compile loop refuses the shard and the
+    entry is named in failed_entries."""
+
+    class Flaky8XXX(fake_client.__class__):
+        def download_mmcif(self, pdb_id, *, request=None):
+            if pdb_id == "8XXX":
+                raise RcsbError("transient fetch failure")
+            return super().download_mmcif(pdb_id, request=request)
+
+    work = tmp_path / "work"
+    shard_dir = work / "shards"
+    shard_dir.mkdir(parents=True)
+
+    # A stale shard: valid-shaped records (so they WOULD compile without
+    # the guard) carrying an old-rule miner token.
+    import json as _json
+
+    real_records = mine_entry(
+        "9ZZZ",
+        seed=make_seed(),
+        fetch_mmcif=lambda pdb_id: read_fixture("mini_9ZZZ.cif"),
+        fetch_ccd_smiles=lambda comp_id: "CCO",
+        retrieval_date="2026-10-31",
+        retrieved_at="2026-10-31T00:00:00+00:00",
+    )
+    stale = [
+        {
+            **_json.loads(_json.dumps(rec)),
+            "pdb_id": "8XXX",
+            "miner": "bromodomain_triage.structures.miner v1 (stale rules)",
+        }
+        for rec in real_records
+    ]
+    (shard_dir / "8XXX.jsonl").write_text(
+        "".join(_json.dumps(r, sort_keys=True) + "\n" for r in stale),
+        encoding="utf-8",
+    )
+
+    store = tmp_path / "store.jsonl"
+    report = mine_pf00439_dataset(
+        store_path=store,
+        work_dir=work,
+        seed=make_seed(),
+        client=Flaky8XXX(),
+        concurrency=1,
+        entry_ids=["8XXX", "9ZZZ"],
+    )
+    # Named in failed_entries (re-mine error recorded; guard enforces it)…
+    assert "8XXX" in report.failed_entries
+    # …and ABSENT from the compiled store — no old-rule records survive.
+    from bromodomain_triage.structures.store import read_records
+
+    compiled = read_records(store)
+    assert compiled, "9ZZZ records must have compiled"
+    assert all(r["pdb_id"] != "8XXX" for r in compiled)

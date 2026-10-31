@@ -77,3 +77,52 @@ def test_committed_cache_b5_anchor_labels():
     for entry in NEGATIVE_ENTRIES:
         assert labels.get(entry) == "non-bromodomain", labels
     assert "allow_external_egress=true" in lookup["egress"]
+
+
+# --- no_domain_contact mechanism regressions (review round 3, G1) ---------
+#
+# Diagnosed 2026-10-31 against LIVE RCSB mmCIFs (see design.md decision 4):
+#  - 5IGM entity-1 chains A/B carry struct_ref_seq segments mapping label
+#    3-123 onto Q9H8M2 UNIPROT 14-134 — the mapped span ENDS exactly at the
+#    seeded BRD9 bromodomain start (Q9H8M2:134-242; overlap 1 residue), and
+#    every bromosporine (BMF) contact lands at UniProt 43-106, i.e. OUTSIDE
+#    the seeded span -> no_domain_contact. Sibling BRD9 entry 4UIV (db
+#    134-238) resolves normally, so this is the deposit's own numbering,
+#    not an accession-resolution failure.
+#  - 4CUP chain A maps onto Q9UIF8 UNIPROT 1858-1972 — zero overlap with
+#    the seeded BAZ2B bromodomain (2058-2166); the ZYB contacts (UniProt
+#    1893-1950) sit N-terminal of the bromodomain as deposited ->
+#    no_domain_contact. Sibling BAZ2B entries (e.g. 5CQ5, db 1954-2068)
+#    resolve normally.
+# These are the documented "never guess the mapping" fallbacks: records
+# retained, contacts emptied, skip_reason recorded — assertions below lock
+# the mechanism so any FUTURE engine change that re-maps or fabricates
+# these contacts trips the anchor suite.
+
+
+def test_5igm_bromosporine_contacts_stay_outside_seeded_domain():
+    records = read_records(STORE)
+    bmf = [
+        r for r in records
+        if r["pdb_id"] == "5IGM" and r["ccd"] == "BMF" and r["retained"]
+    ]
+    assert len(bmf) == 2, "both 5IGM bromosporine instances stay in the store"
+    for r in bmf:
+        assert r["skip_reason"] == "no_domain_contact"
+        assert r["contact_count"] == 0
+        assert r["domain_chain"] is None
+        assert r["uniprot_accession"] is None
+
+
+def test_4cup_zyb_contacts_stay_outside_seeded_domain():
+    records = read_records(STORE)
+    zyb = [
+        r for r in records
+        if r["pdb_id"] == "4CUP" and r["ccd"] == "ZYB" and r["retained"]
+    ]
+    assert len(zyb) == 1, "the 4CUP ZYB instance stays in the store"
+    r = zyb[0]
+    assert r["skip_reason"] == "no_domain_contact"
+    assert r["contact_count"] == 0
+    assert r["domain_chain"] is None
+    assert r["uniprot_accession"] is None

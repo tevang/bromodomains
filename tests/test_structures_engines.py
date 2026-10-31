@@ -133,11 +133,17 @@ def test_segments_resolved_via_auth_strand_id():
 def test_fully_alt_modelled_ligand_instance_kept():
     """An instance with ONLY alternate-conformer atoms still yields one
     record with its own alt atoms (review round 1, F7); primary-alt
-    atoms still win when present."""
+    atoms still win when present. With TWO alternate conformers modelled
+    (B: 6 atoms, C: 3 atoms in the fixture), exactly ONE set is kept —
+    the sorted-first non-empty alt id, never the non-physical union
+    (review round 3, H3)."""
     parsed = parse_mmcif("9ZZY", read_fixture("mini_9ZZY.cif"))
     by_ccd = {lig.comp_id: lig for lig in parsed.ligands}
     assert "ALT" in by_ccd
-    assert by_ccd["ALT"].heavy_atom_count == 6
+    alt = by_ccd["ALT"]
+    assert alt.heavy_atom_count == 6  # conformer B only; the union is 9
+    assert alt.atoms[0] == (95.0, 95.0, 95.0)  # B coordinates, not C
+    assert all(x < 100.0 for x, _y, _z in alt.atoms)
     assert by_ccd["LG2"].heavy_atom_count == 6
 
 
@@ -181,18 +187,46 @@ def test_kac_asn_detector_seeded_cabdf1_domains():
 
 def test_kac_asn_detector_specificity_kept():
     """Window widening must admit no additional seeded-domain YN decoy
-    (F3): the domains whose ONLY YN dipeptides sit at frac < 0.30 or
-    > 0.80 must remain undetected."""
+    (F3/H2): every non-BC-loop YN below the bound sits at frac 0.277 or
+    less, and the one above at 0.839 — all reproducible from the seed.
+    """
     from bromodomain_triage.targets.seed import load_seed
 
     seed = load_seed()
     domains = {d.target_domain_id: d for d in seed.records}
-    # CECR2 BD1 — the only YN sits at frac 0.232 (outside the window).
+    # S. cerevisiae Bdf1 BD2 — the only YN sits at frac 0.232 (outside
+    # the widened window): detection correctly stays off for this domain.
     idx, basis = locate_kac_asn(domains["P35817:312-423"].domain_sequence)
     assert idx is None and basis == KAC_ASN_BASIS_UNDETECTED
-    # TRIM24 BD2 — a YN at frac 0.839 must NOT widen the window.
+    # PBRM1 BD4 — YN at frac 0.768 (detected) with a second YN at 0.839
+    # that stays above the upper bound (no ambiguity).
     idx, basis = locate_kac_asn(domains["Q86U86:516-627"].domain_sequence)
     assert (idx, basis) == (85, KAC_ASN_BASIS_HEURISTIC)
+    # BRDT BD2 — the 0.277 decoy (the closest seeded decoy to the 0.30
+    # bound, 0.023 below it) stays outside; the true BC-loop YN at 0.768
+    # is detected unambiguously.
+    idx, basis = locate_kac_asn(domains["Q58F21:267-378"].domain_sequence)
+    assert (idx, basis) == (85, KAC_ASN_BASIS_HEURISTIC)
+
+
+@pytest.mark.parametrize("tyr_index, detected", [
+    (27, False),  # frac 0.29 — just below the 0.30 effective bound
+    (28, True),   # frac 0.30 — lower bound is INCLUSIVE
+    (78, True),   # frac 0.80 — upper bound is INCLUSIVE
+    (79, False),  # frac 0.81 — just above the 0.80 effective bound
+])
+def test_kac_asn_window_bounds_are_locked(tyr_index, detected):
+    """Near-boundary lock on the widened window (H2): the effective
+    bounds 0.30/0.80 (window 0.35-0.75, tolerance 0.05, inclusive) are
+    pinned by synthetic 100-residue sequences so the 0.02 margin above
+    the BRDT-BD2 0.277 decoy can never silently erode."""
+    seq = ["A"] * 100
+    seq[tyr_index:tyr_index + 2] = ["Y", "N"]
+    idx, basis = locate_kac_asn("".join(seq))
+    if detected:
+        assert (idx, basis) == (tyr_index + 1, KAC_ASN_BASIS_HEURISTIC)
+    else:
+        assert idx is None and basis == KAC_ASN_BASIS_UNDETECTED
 
 
 # --- RCSB client parsing layer (offline, recorded payloads) --------------

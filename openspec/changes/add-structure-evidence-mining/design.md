@@ -80,6 +80,20 @@ host. The equivalent public RCSB services are used directly over HTTPS:
    `pdbx_auth_seq_align` mappings (the same source convention InterPro boundaries use).
    A chain that cannot be mapped to a seeded target domain gets `target_domain_id=null`,
    a recorded `skip_reason`, and no ledger row (but its store record persists).
+   Two verified cases of the never-guess `no_domain_contact` fallback (live RCSB
+   diagnosis 2026-10-31, review round 3, G1) are locked by store-level regression
+   tests in `tests/test_structures_anchors_offline.py`:
+   - **5IGM (BRD9 bromosporine, BMF):** the deposit's own `struct_ref_seq` maps the
+     contacting chains to Q9H8M2 UniProt 14-134 — a span ENDING exactly at the seeded
+     BRD9 bromodomain start (Q9H8M2:134-242; 1-residue overlap). Every ligand contact
+     lands at UniProt 43-106, outside the seeded span, so the ligand records stay in
+     the store with `no_domain_contact` and null domain fields. Sibling BRD9 entry
+     4UIV (db 134-238) resolves normally — this is the deposit's own numbering, not
+     an accession-resolution failure, and the contacts are never re-mapped by guess.
+   - **4CUP (BAZ2B fragment, ZYB):** the contacting chain maps to Q9UIF8 UniProt
+     1858-1972 — zero overlap with the seeded BAZ2B bromodomain (2058-2166); its
+     contacts (UniProt 1893-1950) sit N-terminal of the bromodomain as deposited.
+     Sibling BAZ2B entries (e.g. 5CQ5, db 1954-2068) resolve normally.
 5. **Additive list = versioned constant set.** Canonical CCD ids grouped by class
    (ions, buffers, cryoprotectants/small organics like GOL/EDO/DMSO, PEG polymers by
    pattern family, common detergents, cofactors like PLP/FAD/NAD/HEME/ATP-class) plus a

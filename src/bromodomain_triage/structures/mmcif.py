@@ -22,8 +22,10 @@ What is extracted per entry:
 
 Only the FIRST model (``pdbx_PDB_model_num``) is used; for polymer
 residues only the primary (unset / ``A`` / ``1``) alt id is kept, while a
-ligand instance with NO primary-alt atoms at all keeps its own alternate
-conformer atoms (one record per instance, decision 2).
+ligand instance with NO primary-alt atoms at all keeps exactly one of its
+own alternate conformer sets (the sorted-first non-empty alt id — never a
+union of mutually exclusive conformers, review round 3 H3), so each
+instance still yields one record (decision 2).
 
 Contact engine: per ligand instance, heavy-atom distances to every polymer
 chain residue; a residue contacts the ligand when the minimum heavy-atom
@@ -208,11 +210,14 @@ def parse_mmcif(pdb_id: str, text: str) -> ParsedEntry:
         raise MmcifParseError(f"{pdb_id}: no atom_site category in mmCIF")
     tags = {t.split(".")[1]: i for i, t in enumerate(atom_table.tags)}
     chains: dict[str, PolymerChain] = {}
-    # Ligand atoms per instance, split into primary-alt (unset/A/1) and
-    # alternate-conformer buckets. The alt-loc filter is applied PER
-    # INSTANCE: an instance fully modelled in an alternate conformer (no
-    # primary atoms at all) keeps its own alt atoms so the instance still
-    # yields exactly one record (decision 2) instead of vanishing.
+    # Ligand atoms per instance, bucketed by conformer: ``""`` collects
+    # the primary alt (unset/A/1), every other key is one alternate
+    # conformer id. The alt-loc filter is applied PER INSTANCE: an
+    # instance fully modelled in alternate conformers (no primary atoms
+    # at all) keeps exactly ONE of its alt sets — the sorted-first
+    # non-empty alt id — so the instance still yields exactly one record
+    # (decision 2) but never a non-physical UNION of mutually exclusive
+    # conformers (review round 3, H3).
     ligand_atoms: dict[
         tuple[str, str, str, str, str],
         dict[str, list[tuple[float, float, float]]],
@@ -261,9 +266,22 @@ def parse_mmcif(pdb_id: str, text: str) -> ParsedEntry:
                 _cell(row, tags, "label_comp_id"),
                 entity_id,
             )
-            bucket = ligand_atoms.setdefault(key, {"primary": [], "alt": []})
-            bucket["primary" if primary else "alt"].append(xyz)
+            bucket = ligand_atoms.setdefault(key, {})
+            bucket.setdefault("" if primary else alt, []).append(xyz)
         # waters (entity type 'water') and branched entities are not ligands
+
+    def _instance_atoms(
+        buckets: dict[str, list[tuple[float, float, float]]],
+    ) -> tuple[tuple[float, float, float], ...]:
+        """One conformer per ligand instance (H3): the primary alt when
+        present, otherwise the sorted-first non-empty alternate id —
+        deterministic, and never a union of exclusive conformers."""
+        if buckets.get(""):
+            return tuple(buckets[""])
+        for alt_id in sorted(k for k in buckets if k):
+            if buckets[alt_id]:
+                return tuple(buckets[alt_id])
+        return ()
 
     ligands = [
         LigandInstance(
@@ -272,9 +290,9 @@ def parse_mmcif(pdb_id: str, text: str) -> ParsedEntry:
             auth_seq=auth_seq,
             comp_id=comp,
             entity_id=entity_id,
-            # No primary-alt atoms → fall back to the instance's own alt
-            # set (fully alt-modelled instances are still one record).
-            atoms=tuple(buckets["primary"] or buckets["alt"]),
+            # No primary-alt atoms → ONE of the instance's own alt sets
+            # (fully alt-modelled instances are still one record).
+            atoms=_instance_atoms(buckets),
         )
         for (label_asym, auth_asym, auth_seq, comp, entity_id), buckets in sorted(
             ligand_atoms.items()

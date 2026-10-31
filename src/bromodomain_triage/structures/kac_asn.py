@@ -10,9 +10,12 @@ fraction of the domain by sequence position as stated in design decision
 6 — is widened by ``KAC_ASN_TOLERANCE`` so the canonical BET-family Asn
 at 0.774 is covered (the bounds and this motivation are the documented
 rule bounds; window 0.35-0.75, tolerance 0.05, effective 0.30-0.80 — the
-lower bound sits between the fungal Asn at ~0.39-0.40 and the known
-non-BC-loop YN dipeptides of the seeded domains at 0.28 and below, e.g.
-CECR2-BD2's 0.277, so specificity is preserved).
+lower bound sits between the fungal Asn at ~0.39-0.40 and the non-BC-loop
+YN dipeptides actually observed in the seeded domains at 0.277 and below
+(BRDT BD2 Q58F21:267-378 second YN at 0.277; S. cerevisiae Bdf1 BD2
+P35817:312-423 sole YN at 0.232; CaBdf1 BD2 Q5A4W8:383-494 decoys at
+0.214/0.232; PBRM1 BD1 Q86U86:41-153 sole YN at 0.133 — all reproducible
+from data/targets/targets_seed.json), so specificity is preserved).
 
 Detection is anchored on the spec scenario: 5R4Z GWA contacts nine domain
 residues including Asn1064 — the anchor is a NORMATIVE acceptance test and
@@ -30,16 +33,20 @@ from __future__ import annotations
 #: Core window: the Asn's fractional position ((i+2)/len over the domain
 #: sequence) must lie inside it — the middle fraction of the domain by
 #: sequence position (design decision 6). Lower bound 0.35: just below
-#: the seeded fungal CaBdf1 YN asparagines (0.393-0.402) yet above the
-#: known NON-BC-loop YN dipeptides of the seeded domains (0.277 CECR2
-#: BD2, 0.23, 0.21, 0.13); upper bound 0.75 covers the ATAD2 anchor Asn
+#: the seeded fungal CaBdf1 YN asparagines (0.393-0.402) yet above every
+#: NON-BC-loop YN dipeptide observed in the seeded domains (BRDT BD2
+#: Q58F21:267-378 second YN at 0.277, S. cerevisiae Bdf1 BD2
+#: P35817:312-423 at 0.232, CaBdf1 BD2 Q5A4W8:383-494 at 0.214/0.232;
+#: bounds inclusive). Upper bound 0.75 covers the ATAD2 anchor Asn
 #: (0.739) inside the core window.
 KAC_ASN_WINDOW = (0.35, 0.75)
 
 #: Explicit tolerance widening the window (design decision 6): covers the
 #: canonical BET-family Asn observed at 0.766-0.774 at first build
-#: (effective window 0.30-0.80). CECR2-BD2's second YN at 0.277 stays
-#: outside, keeping that domain's detection unambiguous.
+#: (effective window 0.30-0.80, inclusive). Every seeded-domain YN below
+#: the bound sits at 0.277 or lower (BRDT BD2), and PBRM1 BD4's second YN
+#: at 0.839 stays above the upper bound, keeping those detections
+#: unambiguous.
 KAC_ASN_TOLERANCE = 0.05
 
 #: ``kac_asn_basis`` recorded when the detector assigns a position

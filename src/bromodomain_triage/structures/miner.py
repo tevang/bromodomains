@@ -72,6 +72,7 @@ MINER_RULE_FINGERPRINT = (
     f"|kac_{KAC_ASN_WINDOW[0]}-{KAC_ASN_WINDOW[1]}+-{KAC_ASN_TOLERANCE}"
     f"|cutoff_{CONTACT_CUTOFF_A}"
     f"|struct_ref_auth-strand"
+    f"|altloc_single"  # review round 3, H3: one conformer per instance
 )
 
 
@@ -427,7 +428,9 @@ def mine_pf00439_dataset(
     The committed store is compiled from the shards and replaced
     atomically ONLY after the 5R4Z/GWA anchor verifies (decision 6);
     per-entry failures are recorded in the report, never silently dropped
-    (they leave the entry out of THIS compile).
+    (they leave the entry out of THIS compile — the compile loop refuses
+    any shard whose records carry a stale miner rule fingerprint, so a
+    failed re-mine never contributes old-rule records, review round 3 H1).
     """
     seed = seed or load_seed()
     work_dir = Path(work_dir)
@@ -495,9 +498,24 @@ def mine_pf00439_dataset(
         if not shard.exists():
             continue
         with open(shard, encoding="utf-8") as handle:
-            records.extend(
+            shard_records = [
                 json.loads(line) for line in handle if line.strip()
+            ]
+        # F6/H1 invariant: the committed store NEVER contains records
+        # mined under stale rules. A shard outliving a failed re-mine
+        # (or any other residue of an older engine) is excluded from the
+        # compile and the entry is NAMED in failed_entries — old-rule
+        # records must not silently survive into the store (review
+        # round 3, H1; docstring contract "leaves the entry out of THIS
+        # compile").
+        if shard_records and not _shard_rule_is_current(shard_records):
+            report.failed_entries.setdefault(
+                pdb_id,
+                "shard mined under stale miner rules (fingerprint"
+                " mismatch) excluded from compile",
             )
+            continue
+        records.extend(shard_records)
 
     verify_5r4z_anchor(
         records, retrieval_date=retrieval_date
