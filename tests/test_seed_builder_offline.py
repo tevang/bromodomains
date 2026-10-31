@@ -4,11 +4,16 @@ Every network call is monkeypatched; per design decision 1 the live-API
 tests live in test_seed_builder_online.py (marked ``online``). Each test
 here traces to a review round-1 finding: F1 (reviewed/unreviewed
 classification), F3 (submissionNames name fallback) and F2 (deterministic
-"no match" vs transport failure, and degraded-build exit codes).
+"no match" vs transport failure, and degraded-build exit codes). Round-3
+traceability: H1 (atomic seed writes; a degraded build is written to a
+side path and never overwrites the authoritative seed) and H2 (the exact
+exit-code contract through main(): 0 success, 1 source failure, 2 anchor
+mismatch halt, 3 degraded counts).
 """
 
 from __future__ import annotations
 
+import json
 import time
 import urllib.error
 import urllib.request
@@ -163,28 +168,69 @@ def test_main_returns_zero_when_counts_match(monkeypatch, tmp_path):
     output = tmp_path / "seed.json"
     assert seed_builder.main(["--output", str(output)]) == 0
     assert output.exists()
+    # A successful build produces no degraded side document.
+    assert not (tmp_path / "seed.degraded.json").exists()
+    # Atomic write (round-3 H1): no temporary files are left behind.
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["seed.json"]
 
 
-def test_main_returns_nonzero_when_counts_deviate(monkeypatch, tmp_path):
-    # Finding F2: the degraded table is still written (for review), but the
-    # exit code must be non-zero so automation cannot accept it.
+def test_main_returns_3_when_counts_deviate(monkeypatch, tmp_path):
+    # Finding F2 / round-3 H2: the exit code must be exactly 3 so
+    # automation cannot accept a degraded run as success. Round-3 H1: the
+    # degraded table is written for review at a SIDE path only — the
+    # committed output path must never be overwritten by a degraded run.
     monkeypatch.setattr(
         seed_builder,
         "build_seed",
         lambda: (_seed_document(42, 58), ["live counts differ"]),
     )
-    output = tmp_path / "seed.json"
-    assert seed_builder.main(["--output", str(output)]) != 0
-    assert output.exists()
+    committed = tmp_path / "seed.json"
+    committed.write_text('{"authoritative": true}\n', encoding="utf-8")
+    assert seed_builder.main(["--output", str(committed)]) == 3
+    # The pre-existing (committed) seed is untouched …
+    assert json.loads(committed.read_text(encoding="utf-8")) == {
+        "authoritative": True
+    }
+    # … and the degraded document sits beside it for review.
+    degraded = tmp_path / "seed.degraded.json"
+    assert degraded.exists()
+    document = json.loads(degraded.read_text(encoding="utf-8"))
+    assert document["counts"]["human_proteins"] == 42
+    assert document["counts"]["human_domains"] == 58
+    # Atomic write (round-3 H1): exactly the two documents, no temp files.
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "seed.degraded.json",
+        "seed.json",
+    ]
 
 
-def test_main_returns_nonzero_on_source_failure(monkeypatch, tmp_path):
-    # Finding F2: a source failure (e.g. InterPro outage after retries)
-    # halts the build cleanly with a non-zero exit, writing nothing.
+def test_main_returns_1_on_source_failure(monkeypatch, tmp_path):
+    # Finding F2 / round-3 H2: a source failure (e.g. InterPro outage
+    # after retries) halts the build cleanly with exit code exactly 1,
+    # writing nothing.
     def _boom():
         raise seed_builder.SeedBuildError("failed to fetch interpro")
 
     monkeypatch.setattr(seed_builder, "build_seed", _boom)
     output = tmp_path / "seed.json"
-    assert seed_builder.main(["--output", str(output)]) != 0
+    assert seed_builder.main(["--output", str(output)]) == 1
     assert not output.exists()
+    assert not (tmp_path / "seed.degraded.json").exists()
+
+
+def test_main_returns_2_on_anchor_mismatch(monkeypatch, tmp_path):
+    # Design decision 2 / round-3 H2: when live primary-source data
+    # contradicts a spec scenario anchor the entry point halts with exit
+    # code exactly 2 and writes NOTHING — no seed and no degraded side
+    # document (previously only covered by a direct verify_scenario_
+    # anchors call in the online test).
+    def _boom():
+        raise seed_builder.AnchorMismatchError(
+            "Q5A4W8: expected domains 206-317, 383-494; observed none"
+        )
+
+    monkeypatch.setattr(seed_builder, "build_seed", _boom)
+    output = tmp_path / "seed.json"
+    assert seed_builder.main(["--output", str(output)]) == 2
+    assert not output.exists()
+    assert not (tmp_path / "seed.degraded.json").exists()

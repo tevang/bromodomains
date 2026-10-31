@@ -20,6 +20,16 @@ owner-supplied acceptance values — Q5A4W8 (CaBdf1) MUST yield boundaries
 anchor the builder raises :class:`AnchorMismatchError` and does NOT write
 the seed file; the mismatch must be reported, not silently edited away.
 
+Write safety (review round 3, finding H1): every seed write is atomic
+(temporary file in the output directory + ``os.replace``, the same
+pattern as :func:`bromodomain_triage.targets.constructs.write_constructs`),
+so an interrupted or disk-full write never truncates the committed,
+versioned seed. If live counts deviate from the proposal/task expectation
+the run is DEGRADED: the document is written to a side path only
+(``targets_seed.degraded.json`` — the output path with ``.degraded``
+inserted before the suffix) and the exit code is 3, so a degraded run can
+never silently replace the authoritative seed.
+
 Seed contents (proposal/tasks): the 43 reviewed human bromodomain proteins
 (59 domain occurrences), plus the fungal targets Q5A4W8 (CaBdf1,
 *C. albicans*), A0AAW0VEM6 (*C. auris* orthologue) and P35817
@@ -33,7 +43,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -373,6 +385,43 @@ def build_seed(retrieval_date: str | None = None) -> tuple[dict, list[str]]:
     return seed, warnings
 
 
+def _degraded_path(output: Path) -> Path:
+    """Side path for a degraded seed document: ``seed.json`` →
+    ``seed.degraded.json``.
+
+    The degraded table is preserved for review BESIDE the authoritative
+    seed, never over it (review round 3, finding H1).
+    """
+    return output.with_stem(f"{output.stem}.degraded")
+
+
+def _write_seed_document(seed: dict, path: Path) -> None:
+    """Serialise a seed document to ``path`` atomically.
+
+    The document is written to a temporary file in the target directory
+    and ``os.replace``d over the target (the same pattern as
+    :func:`bromodomain_triage.targets.constructs.write_constructs`), so
+    an interrupted or disk-full write never truncates the committed,
+    versioned seed, and a failed write leaves no temporary file behind
+    (review round 3, finding H1).
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=path.parent, prefix=f"{path.name}.", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(seed, handle, indent=1, sort_keys=False)
+            handle.write("\n")
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -394,28 +443,32 @@ def main(argv: list[str] | None = None) -> int:
     for warning in warnings:
         print(f"WARNING: {warning}", file=sys.stderr)
     output = Path(args.output)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with output.open("w", encoding="utf-8") as handle:
-        json.dump(seed, handle, indent=1, sort_keys=False)
-        handle.write("\n")
     counts = seed["counts"]
+    counts_ok = (
+        counts["human_proteins"] == EXPECTED_COUNTS["human_proteins"]
+        and counts["human_domains"] == EXPECTED_COUNTS["human_domains"]
+    )
+    # A degraded table (live counts deviate from the proposal/task
+    # expectation) is preserved for review at a SIDE path only — the
+    # committed authoritative seed is never overwritten by a degraded
+    # run (review round 3, finding H1).
+    target = output if counts_ok else _degraded_path(output)
+    _write_seed_document(seed, target)
     print(
-        f"seed written to {output}: {counts['total_proteins']} proteins,"
+        f"seed written to {target}: {counts['total_proteins']} proteins,"
         f" {counts['total_domains']} domain records"
         f" (human {counts['human_proteins']}/{counts['human_domains']},"
         f" fungal {counts['fungal_proteins']}/{counts['fungal_domains']}),"
         f" retrieved {seed['retrieval_date']}"
-    )
-    counts_ok = (
-        counts["human_proteins"] == EXPECTED_COUNTS["human_proteins"]
-        and counts["human_domains"] == EXPECTED_COUNTS["human_domains"]
     )
     if not counts_ok:
         # The degraded table is written for review, but automation must
         # not accept it as success (review round 1, finding F2).
         print(
             "SEED BUILD DEGRADED: live counts deviate from the"
-            f" proposal/task expectation {EXPECTED_COUNTS}; exit code 3",
+            f" proposal/task expectation {EXPECTED_COUNTS}; exit code 3"
+            f" (degraded document written to {target}; the seed at"
+            f" {output} was NOT modified)",
             file=sys.stderr,
         )
         return 3
