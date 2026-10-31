@@ -147,6 +147,21 @@ def test_ledger_rejects_uninitialized_or_missing_file(tmp_path):
         Ledger(empty)
 
 
+def test_ledger_rejects_corrupt_or_unreadable_file(tmp_path):
+    """A path that exists but is not a valid SQLite database must surface
+    as LedgerError (the constructor's documented contract), never a raw
+    sqlite3 error."""
+    corrupt = tmp_path / "corrupt.sqlite"
+    corrupt.write_bytes(b"this is not a sqlite database at all")
+    with pytest.raises(LedgerError, match="not a valid SQLite database"):
+        Ledger(corrupt)
+
+    directory = tmp_path / "a-directory"
+    directory.mkdir()
+    with pytest.raises(LedgerError, match="not a valid SQLite database"):
+        Ledger(directory)
+
+
 def test_ledger_package_has_no_rdkit_dependency():
     """Design decision #1: the ledger must not require RDKit."""
     import re

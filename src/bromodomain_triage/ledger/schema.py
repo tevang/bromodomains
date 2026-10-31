@@ -98,11 +98,21 @@ MIGRATIONS: tuple[tuple[int, str], ...] = ((1, _MIGRATION_0001),)
 
 
 def connect(path: str | Path) -> sqlite3.Connection:
-    """Open (creating if needed) the ledger file in WAL mode with FK enforcement."""
+    """Open (creating if needed) the ledger file in WAL mode with FK enforcement.
+
+    If the file exists but is not a valid SQLite database the PRAGMA raises
+    ``sqlite3.Error``; the half-open connection is closed again before the
+    error propagates so no handle leaks (the ``Ledger`` constructor turns
+    this into a ``LedgerError``).
+    """
     conn = sqlite3.connect(str(path))
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode = WAL")
-    conn.execute("PRAGMA foreign_keys = ON")
+    try:
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.execute("PRAGMA foreign_keys = ON")
+    except sqlite3.Error:
+        conn.close()
+        raise
     return conn
 
 

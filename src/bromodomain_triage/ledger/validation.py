@@ -19,7 +19,9 @@ Validation enforces:
 - enum vocabularies for ``outcome``, ``evidence_type``, ``provenance_kind``
   and ``threshold_comparator``;
 - ``target_domain_id`` format ``<UniProt>:<start>-<end>`` with
-  ``1 <= start <= end``;
+  ``1 <= start <= end``; ``measured_on`` (the domain actually assayed) uses
+  the same identity format so measurement-side provenance joins back on
+  the same key (project.md target identity; spec scenario);
 - InChIKey format of ``compound_id`` by fixed format check only — never by
   RDKit (design decision #1);
 - continuous-observable preservation: ``value`` and ``units`` are a pair,
@@ -162,6 +164,26 @@ def validate_row(row: Mapping[str, object]) -> list[str]:
         elif not (1 <= int(match.group("start")) <= int(match.group("end"))):
             violations.append(
                 f"target_domain_id: invalid boundaries {target_domain_id!r}"
+                " (expected 1 <= start <= end)"
+            )
+
+    # measured_on: the domain actually assayed — a target-domain identity on
+    # the same <UniProt>:<start>-<end> key as target_domain_id (project.md
+    # target identity), so measurement-side provenance and queries join back
+    # on the same key (spec scenario: "measured_on names the CaBdf1-BD2
+    # domain", stored as Q59UU0:361-471).
+    measured_on = row.get("measured_on")
+    if _is_nonempty_str(measured_on):
+        match = TARGET_DOMAIN_ID_RE.match(measured_on)
+        if match is None:
+            violations.append(
+                f"measured_on: invalid format {measured_on!r}"
+                " (expected <UniProt>:<start>-<end>, the same identity format"
+                " as target_domain_id)"
+            )
+        elif not (1 <= int(match.group("start")) <= int(match.group("end"))):
+            violations.append(
+                f"measured_on: invalid boundaries {measured_on!r}"
                 " (expected 1 <= start <= end)"
             )
 

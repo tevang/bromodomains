@@ -19,7 +19,8 @@ from __future__ import annotations
 
 import sqlite3
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 
 from .errors import LedgerError, LedgerValidationError
@@ -98,9 +99,9 @@ class Ledger:
     """Append-only evidence ledger bound to an initialized SQLite file.
 
     Open with :func:`~bromodomain_triage.ledger.schema.init_db` first; the
-    constructor raises :class:`LedgerError` on a missing or un-migrated
-    file so initialization is always explicit (design.md). Usable as a
-    context manager.
+    constructor raises :class:`LedgerError` on a missing, unreadable, or
+    un-migrated file (never a raw ``sqlite3`` error) so initialization is
+    always explicit (design.md). Usable as a context manager.
     """
 
     def __init__(self, path: str | Path = DEFAULT_LEDGER_PATH) -> None:
@@ -110,7 +111,13 @@ class Ledger:
                 f"ledger file {path} does not exist; call init_db(path) first"
             )
         self._path = path
-        self._conn = connect(path)
+        try:
+            self._conn = connect(path)
+        except sqlite3.Error as exc:
+            raise LedgerError(
+                f"ledger file {path} is not a valid SQLite database"
+                " (or is unreadable); call init_db(path) first"
+            ) from exc
         try:
             applied = {
                 row[0] for row in self._conn.execute("SELECT version FROM schema_migrations")
@@ -153,6 +160,9 @@ class Ledger:
         A row may reference an existing ``run_id`` to keep appending to the
         same run, but the ``agent`` must match the recorded one; rows are
         otherwise immutable once stored (append-only).
+
+        Raises :class:`LedgerError` (never a raw ``sqlite3`` error) if the
+        underlying write fails.
         """
         if isinstance(rows, Mapping):
             rows = [rows]
@@ -167,12 +177,15 @@ class Ledger:
             raise LedgerValidationError(_format_violations("append", violations))
 
         runs, run_violations = self._merge_run_records(rows)
-        violations = run_violations + self._check_runs_against_db(runs)
-        if violations:
-            raise LedgerValidationError(_format_violations("append", violations))
 
         ids: list[str] = []
-        with self._conn:
+        with self._write_tx():
+            # The run-agent check shares the write transaction with the
+            # inserts so a second Ledger handle cannot interleave a
+            # conflicting run record between check and insert.
+            violations = run_violations + self._check_runs_against_db(runs)
+            if violations:
+                raise LedgerValidationError(_format_violations("append", violations))
             self._insert_run_records(runs)
             for row in rows:
                 row_id = uuid.uuid4().hex
@@ -180,39 +193,73 @@ class Ledger:
                 ids.append(row_id)
         return ids
 
-    def supersede(self, row_id: str, new_row: Mapping[str, object]) -> str:
+    def supersede(
+        self,
+        row_id: str,
+        new_row: Mapping[str, object],
+        *,
+        allow_key_change: bool = False,
+    ) -> str:
         """Append ``new_row`` as the replacement for ``row_id``.
 
         Atomically inserts the new row and marks the old one with a
         ``superseded_by`` pointer to it; the old row remains retrievable
         (append-only history, design decision #3). Returns the new row id.
 
+        The replacement must be better evidence of the *same* assertion
+        (spec): ``compound_id`` and ``target_domain_id`` must match the
+        superseded row, otherwise the default current-best view would
+        silently lose an unrelated assertion while the audit trail records
+        a conflict that never existed. Pass ``allow_key_change=True`` only
+        for the rare correction that must itself fix a mis-typed key.
+
         Raises :class:`LedgerValidationError` if ``new_row`` is invalid, and
-        :class:`LedgerError` if ``row_id`` does not exist or is already
-        superseded.
+        :class:`LedgerError` if ``row_id`` does not exist, is already
+        superseded, or names a different compound/domain than ``new_row``
+        without ``allow_key_change``. Raw ``sqlite3`` errors are wrapped as
+        :class:`LedgerError`, never leaked.
         """
         violations = [f"new_row: {v}" for v in validate_row(new_row)]
         if violations:
             raise LedgerValidationError(_format_violations("supersede", violations))
 
-        existing = self._conn.execute(
-            "SELECT id, superseded_by FROM evidence_row WHERE id = ?", (row_id,)
-        ).fetchone()
-        if existing is None:
-            raise LedgerError(f"supersede: row not found: {row_id!r}")
-        if existing["superseded_by"] is not None:
-            raise LedgerError(
-                f"supersede: row {row_id!r} is already superseded by"
-                f" {existing['superseded_by']!r}"
-            )
-
         runs, run_violations = self._merge_run_records([new_row])
-        violations = run_violations + self._check_runs_against_db(runs)
-        if violations:
-            raise LedgerValidationError(_format_violations("supersede", violations))
 
         new_id = uuid.uuid4().hex
-        with self._conn:
+        with self._write_tx():
+            # Existence and identity checks run inside the write transaction
+            # so a second handle cannot supersede the row in between.
+            existing = self._conn.execute(
+                "SELECT id, compound_id, target_domain_id, superseded_by"
+                " FROM evidence_row WHERE id = ?",
+                (row_id,),
+            ).fetchone()
+            if existing is None:
+                raise LedgerError(f"supersede: row not found: {row_id!r}")
+            if existing["superseded_by"] is not None:
+                raise LedgerError(
+                    f"supersede: row {row_id!r} is already superseded by"
+                    f" {existing['superseded_by']!r}"
+                )
+            if not allow_key_change:
+                mismatched = [
+                    f"{field} {new_row[field]!r} != superseded row's"
+                    f" {existing[field]!r}"
+                    for field in ("compound_id", "target_domain_id")
+                    if new_row[field] != existing[field]
+                ]
+                if mismatched:
+                    raise LedgerError(
+                        "supersede: the replacement must assert about the same"
+                        " compound and target domain as the row it supersedes"
+                        f" ({'; '.join(mismatched)}); pass allow_key_change=True"
+                        " to explicitly correct a mis-typed key"
+                    )
+            violations = run_violations + self._check_runs_against_db(runs)
+            if violations:
+                raise LedgerValidationError(
+                    _format_violations("supersede", violations)
+                )
             self._insert_run_records(runs)
             self._insert_row(new_id, new_row)
             self._conn.execute(
@@ -304,6 +351,29 @@ class Ledger:
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
         return where, params
 
+    @contextmanager
+    def _write_tx(self) -> Iterator[None]:
+        """One serialized write transaction (``BEGIN IMMEDIATE`` … ``COMMIT``).
+
+        Checks dependent on current table state (run-agent match,
+        supersession target) and the inserts share a single transaction
+        taken under WAL's write lock, so a second :class:`Ledger` handle on
+        the same file cannot interleave writes between check and insert
+        (append-only audit invariant). Begun explicitly because sqlite3's
+        implicit transactions are deferred — a bare ``SELECT``-then-
+        ``INSERT`` would race. Raw ``sqlite3`` errors are wrapped as
+        :class:`LedgerError` so the storage exception type never leaks
+        across the API boundary; ledger errors pass through unchanged.
+        """
+        try:
+            self._conn.execute("BEGIN IMMEDIATE")
+            with self._conn:
+                yield
+        except LedgerError:
+            raise
+        except sqlite3.Error as exc:
+            raise LedgerError(f"write transaction failed: {exc}") from exc
+
     def _insert_row(self, row_id: str, row: Mapping[str, object]) -> None:
         self._conn.execute(
             _INSERT_SQL,
@@ -342,7 +412,11 @@ class Ledger:
         return merged, violations
 
     def _check_runs_against_db(self, runs: Mapping[str, Mapping[str, object]]) -> list[str]:
-        """Reject rows whose run_id already belongs to a different agent."""
+        """Reject rows whose run_id already belongs to a different agent.
+
+        Called inside :meth:`_write_tx` so the check and the subsequent
+        insert are serialized under WAL's write lock.
+        """
         violations: list[str] = []
         for run_id, record in runs.items():
             existing = self._conn.execute(

@@ -6,9 +6,17 @@ continuous observable, separate inactive buckets, supersession chain
 visibility, and provenance rejection.
 """
 
+import sqlite3
+import threading
+
 import pytest
 
-from bromodomain_triage.ledger import LedgerError, LedgerValidationError
+from bromodomain_triage.ledger import (
+    Ledger,
+    LedgerError,
+    LedgerValidationError,
+    init_db,
+)
 from conftest import (
     ASPIRIN_INCHIKEY,
     ATAD2_BD,
@@ -76,6 +84,53 @@ def test_append_to_existing_run_by_same_agent_is_allowed(ledger, make_row):
     ledger.append([make_row(run_id="run-X", agent="agent-a")])
     ledger.append([make_row(run_id="run-X", agent="agent-a")])
     assert len(ledger.query()) == 2
+
+
+def test_concurrent_appends_never_attach_rows_to_another_agents_run(
+    tmp_path, make_row
+):
+    """Two Ledger handles racing on one run_id: the run-agent check and the
+    insert share one serialized write transaction (WAL write lock), so rows
+    can never be silently attached to another agent's run record."""
+    db_path = tmp_path / "ledger.sqlite"
+    init_db(db_path)
+    results: list[str] = []
+
+    def work(agent: str) -> None:
+        with Ledger(db_path) as handle:
+            try:
+                handle.append([make_row(run_id="run-shared", agent=agent)])
+            except LedgerError:
+                results.append("rejected")
+            else:
+                results.append("ok")
+
+    threads = [threading.Thread(target=work, args=(f"agent-{i}",)) for i in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert sorted(results) == ["ok", "rejected"]
+    with Ledger(db_path) as handle:
+        assert len(handle.query()) == 1  # only the winning agent's rows
+
+
+def test_write_errors_become_ledger_error_and_roll_back(ledger, make_row, monkeypatch):
+    """Raw sqlite3 errors from the write path are wrapped as LedgerError
+    and the whole batch rolls back (documented error contract)."""
+
+    def boom(*_args: object, **_kwargs: object) -> None:
+        raise sqlite3.IntegrityError("simulated constraint failure")
+
+    monkeypatch.setattr(ledger, "_insert_run_records", boom)
+    with pytest.raises(LedgerError, match="write transaction failed"):
+        ledger.append([make_row()])
+    # Rolled back atomically, and the handle still works afterwards.
+    assert ledger.query() == []
+    monkeypatch.undo()
+    ledger.append([make_row()])
+    assert len(ledger.query()) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -233,6 +288,39 @@ def test_supersede_rejects_already_superseded_row(ledger, make_row):
 def test_supersede_rejects_missing_row(ledger, make_row):
     with pytest.raises(LedgerError, match="row not found"):
         ledger.supersede("no-such-id", make_row())
+
+
+def test_supersede_rejects_replacement_for_a_different_assertion(ledger, make_row):
+    """Supersession corrects a call on the *same* assertion: a replacement
+    naming a different compound or domain would silently remove an
+    unrelated assertion from the current-best view and write a false
+    "conflict existed" pointer into the audit trail."""
+    (old_id,) = ledger.append([make_row()])
+    for field, value in (
+        ("compound_id", CAFFEINE_INCHIKEY),
+        ("target_domain_id", CABDF1_BD2),
+    ):
+        with pytest.raises(LedgerError, match="same compound and target domain"):
+            ledger.supersede(old_id, make_row(**{field: value}))
+    # Untouched: the old row is still in the current-best view, unmarked.
+    assert [r["id"] for r in ledger.query()] == [old_id]
+    assert ledger.query()[0]["superseded_by"] is None
+
+
+def test_supersede_allow_key_change_escape_hatch(ledger, make_row):
+    """The explicit escape hatch exists for corrections that must fix a
+    mis-typed compound/domain key (and still writes an auditable
+    supersession pointer rather than mutating in place)."""
+    (old_id,) = ledger.append([make_row()])
+    new_id = ledger.supersede(
+        old_id,
+        make_row(compound_id=CAFFEINE_INCHIKEY),
+        allow_key_change=True,
+    )
+    history = {r["id"]: r for r in ledger.query(include_superseded=True)}
+    assert history[new_id]["compound_id"] == CAFFEINE_INCHIKEY
+    assert history[old_id]["superseded_by"] == new_id
+    assert old_id not in {r["id"] for r in ledger.query()}
 
 
 def test_supersede_validates_new_row_atomically(ledger, make_row):

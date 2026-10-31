@@ -91,6 +91,27 @@ def test_bad_target_domain_id_is_rejected(make_row, bad):
 @pytest.mark.parametrize(
     "bad",
     [
+        "CaBdf1-BD2",  # a name, not a <UniProt>:<start>-<end> identity
+        "Q59UU0",  # no boundaries
+        "Q59UU0:361-",  # no end
+        "q59uu0:361-471",  # lowercase accession
+        "Q59UU0:471-361",  # start > end
+        "Q59UU0:0-471",  # start < 1
+    ],
+)
+def test_bad_measured_on_is_rejected(make_row, bad):
+    """measured_on names the domain actually assayed — a target-domain
+    identity on the same <UniProt>:<start>-<end> key as target_domain_id,
+    so measurement-side provenance joins back on the same key (spec
+    scenario, project.md target identity)."""
+    violations = validate_row(make_row(measured_on=bad))
+    assert len(violations) == 1
+    assert "measured_on" in violations[0]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
         "BSYNRYMUTXBXSQ-UHFFFAOYSA",  # too short (no flag letter)
         "BSYNRYMUTXBXSQUHFFFAOYSA-N",  # missing hyphen
         "bsynrymutxbxsq-uhfffaoysa-n",  # lowercase

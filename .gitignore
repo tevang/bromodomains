@@ -7,3 +7,6 @@ __pycache__/
 .opencode/worktrees/
 dist/
 *.egg-info/
+# Ledger database files hold confidential in-house screening evidence
+# (project.md); never commit them or their -wal/-shm sidecars.
+data/*.sqlite*
