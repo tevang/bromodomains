@@ -8,7 +8,8 @@ bookkeeping row. Unlike the ledger, this package is allowed to import
 RDKit (project substrate), so compound identity is computed here rather
 than only format-checked.
 
-Tables (migration 0001, tasks.md §3.1):
+Tables (migration 0001, tasks.md §3.1; migration 0002 widens alias
+uniqueness, see below):
 
 - ``compound`` — one row per standardised parent: ``compound_id`` (InChIKey
   PK), parent SMILES, average molecular weight (Da), and the
@@ -16,7 +17,12 @@ Tables (migration 0001, tasks.md §3.1):
   standardisation.
 - ``alias`` — append-only provenance: every submitted source form is
   retained with source kind, library/catalogue, and plate/well for
-  in-house compounds. ``source_form`` is UNIQUE so re-submission is
+  in-house compounds. Migration 0002 (review finding D1) replaces the
+  ``UNIQUE(source_form)`` column constraint with a composite unique index
+  on ``(source_form, source_kind, library_or_catalogue, plate, well)``
+  (NULL plate/well normalised via ``IFNULL``): the same SMILES arriving
+  from a second source is appended as a second alias row so no provenance
+  is ever discarded, while resubmitting the identical provenance stays
   idempotent.
 - ``alert`` — advisory structural-alert flags per compound, naming the
   catalogue and the matched filter. There is deliberately no deletion or
@@ -29,7 +35,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 #: Default on-disk location (configurable; the ``.gitignore`` rule
 #: ``data/*.sqlite*`` already covers it and its WAL sidecars).
@@ -79,8 +85,45 @@ CREATE TABLE alert (
 );
 """
 
+# Migration 0002 (review finding D1): widen alias uniqueness from
+# ``source_form`` alone to the full provenance tuple so the identical
+# SMILES submitted by a second source is kept as a second alias row
+# instead of being silently discarded. SQLite cannot alter or drop the
+# column-level UNIQUE constraint from 0001, so the table is rebuilt and
+# rows copied; existing data always satisfies the wider constraint.
+_MIGRATION_0002 = """
+CREATE TABLE alias_v2 (
+    id TEXT PRIMARY KEY,
+    compound_id TEXT NOT NULL REFERENCES compound (compound_id),
+    source_form TEXT NOT NULL,
+    source_kind TEXT NOT NULL CHECK (source_kind IN (
+        'in_house', 'vendor', 'pdb', 'literature', 'other'
+    )),
+    library_or_catalogue TEXT NOT NULL,
+    plate TEXT,
+    well TEXT,
+    note TEXT,
+    registered_at TEXT NOT NULL
+);
+
+INSERT INTO alias_v2 (id, compound_id, source_form, source_kind,
+    library_or_catalogue, plate, well, note, registered_at)
+SELECT id, compound_id, source_form, source_kind,
+    library_or_catalogue, plate, well, note, registered_at FROM alias;
+
+DROP TABLE alias;
+ALTER TABLE alias_v2 RENAME TO alias;
+
+CREATE INDEX idx_alias_compound ON alias (compound_id);
+
+CREATE UNIQUE INDEX uq_alias_provenance ON alias (
+    source_form, source_kind, library_or_catalogue,
+    IFNULL(plate, ''), IFNULL(well, '')
+);
+"""
+
 #: Ordered ``(version, sql)`` migrations, each applied at most once.
-MIGRATIONS: tuple[tuple[int, str], ...] = ((1, _MIGRATION_0001),)
+MIGRATIONS: tuple[tuple[int, str], ...] = ((1, _MIGRATION_0001), (2, _MIGRATION_0002))
 
 
 def connect(path: str | Path) -> sqlite3.Connection:

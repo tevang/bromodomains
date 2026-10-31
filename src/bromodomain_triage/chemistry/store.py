@@ -12,16 +12,35 @@ point through which every structure entering the project passes is
 3. applies the stereo guard fail-closed: if the assigned-stereocentre
    count after the pipeline is below the count before, registration
    raises :class:`StereoLossError` naming the input and the counts and
-   NOTHING is stored (spec: "Stereochemistry is never silently lost");
+   NOTHING is stored (spec: "Stereochemistry is never silently lost").
+   The guard protects the *parent's* stereochemistry: "before" is counted
+   on the pre-tautomerisation parent (after salt stripping and
+   uncharging), so both counts describe the same retained species and a
+   stripped counterion's stereocentres — legitimately removed by the
+   spec-mandated salt stripping — never trip the guard (review finding
+   D2);
 4. in one atomic transaction writes the compound record (or reuses the
    existing one — a new source form for the same parent never creates a
    second compound), the alias row, and the advisory alert flags
    (``alerts.match_alerts``);
 5. returns the parent's ``compound_id`` (RDKit default InChIKey).
 
-Re-submitting an already-registered ``source_form`` is idempotent
-(``UNIQUE`` constraint + check inside the write transaction): it returns
-the existing ``compound_id`` without writing anything.
+Re-submitting an already-registered ``source_form`` is idempotent when
+the provenance tuple ``(source_kind, library_or_catalogue, plate, well)``
+matches a stored row (composite unique index, migration 0002 +
+check inside the write transaction): it returns the existing
+``compound_id`` without writing anything. The same source form arriving
+with *different* provenance — e.g. an in-house plate/well submission
+after a vendor registration of the identical string (review finding D1)
+— is appended as a SECOND alias row for the same compound: aliases are
+append-only provenance records and no provenance is ever discarded.
+(``note`` is not part of the provenance identity; a resubmission
+differing only in note stays idempotent on the first record.) If any
+stored alias for the source form names a ``compound_id`` inconsistent
+with the freshly computed standardisation (e.g. after an RDKit/medchem
+bump), :class:`StandardisationDriftError` is raised naming both keys and
+NOTHING is written (review finding D3) — drift must never silently
+return a stale id.
 
 Alerts are advisory only: this module exposes no deletion or exclusion
 API (design decision #5), and ``compound.mol_weight`` is stored so
@@ -39,7 +58,12 @@ from pathlib import Path
 from rdkit.Chem import Descriptors
 
 from .alerts import match_alerts
-from .errors import ChemistryError, RegistryValidationError, StereoLossError
+from .errors import (
+    ChemistryError,
+    RegistryValidationError,
+    StandardisationDriftError,
+    StereoLossError,
+)
 from .schema import (
     DEFAULT_REGISTRY_PATH,
     SCHEMA_VERSION,
@@ -47,7 +71,7 @@ from .schema import (
     _utcnow,
     connect,
 )
-from .standardise import _parse_structure, stereo_counts, standardise_structure
+from .standardise import stereo_counts, standardise_structure
 
 __all__ = [
     "CompoundRegistry",
@@ -96,6 +120,18 @@ def validate_alias(alias: Mapping[str, object]) -> list[str]:
         if value is not None and not isinstance(value, str):
             violations.append(f"{field} must be a string, got {value!r}")
     return violations
+
+
+def _provenance_key(value: object) -> str:
+    """Normalise one provenance field for the alias-identity comparison.
+
+    The alias uniqueness index (migration 0002) uses ``IFNULL(x, '')``;
+    this mirrors it: ``None`` maps to ``""`` so an omitted plate/well and
+    an empty string identify the same provenance. ``note`` is deliberately
+    not part of the provenance identity — re-submitting identical
+    provenance with a new note stays idempotent.
+    """
+    return "" if value is None else str(value)
 
 
 class CompoundRegistry:
@@ -164,9 +200,13 @@ class CompoundRegistry:
         """Standardise ``source_form`` and register it; return compound_id.
 
         The single write path for structures (design goal #1). Idempotent
-        for re-submitted source forms; collapses salt/tautomer/protonation
+        for re-submitted source forms with identical provenance; the same
+        source form with different provenance is appended as a second
+        alias row (append-only, D1); collapses salt/tautomer/protonation
         variants of one parent to one compound; fails closed on
-        stereochemistry loss and on provenance violations; alert flags are
+        stereochemistry loss (guard compares the pre-tautomerisation
+        parent, D2), on provenance violations, and on standardisation
+        drift of an already-registered source form (D3); alert flags are
         advisory annotation, never a removal.
         """
         alias = {
@@ -186,8 +226,12 @@ class CompoundRegistry:
 
         # --- standardise exactly once, then the stereo guard (all before the
         # write transaction, so a failure here cannot leave anything stored)
-        before = stereo_counts(self._parse_only(source_form))
         result = standardise_structure(source_form)
+        # "Before" is the pre-tautomerisation parent (Cleanup → largest
+        # fragment → uncharge): both counts describe the same retained
+        # species, and a counterion's stereocentres removed by the
+        # spec-mandated salt stripping do not count as a stereo loss (D2).
+        before = stereo_counts(result.pre_tautomer_mol)
         after = stereo_counts(result.parent_mol)
         if after.assigned < before.assigned:
             raise StereoLossError(
@@ -202,11 +246,41 @@ class CompoundRegistry:
 
         with self._write_tx():
             existing = self._conn.execute(
-                "SELECT compound_id FROM alias WHERE source_form = ?",
+                "SELECT compound_id, source_kind, library_or_catalogue,"
+                " plate, well FROM alias WHERE source_form = ?",
                 (source_form,),
-            ).fetchone()
-            if existing is not None:
-                return existing["compound_id"]
+            ).fetchall()
+            if existing:
+                # D3: a stored alias whose compound_id differs from the
+                # freshly computed standardisation id means the pipeline
+                # drifted (e.g. an RDKit/medchem bump changed the canonical
+                # tautomer). Surface that loudly instead of returning an
+                # id inconsistent with the current standardisation;
+                # nothing is stored.
+                stored_ids = {row["compound_id"] for row in existing}
+                if stored_ids != {result.inchikey}:
+                    raise StandardisationDriftError(
+                        f"source form {source_form!r} is registered as"
+                        f" compound {sorted(stored_ids)}, but the current"
+                        f" standardisation yields {result.inchikey};"
+                        " nothing stored"
+                    )
+                # D1 (design decision #3): the provenance identity is
+                # (source_form, source_kind, library_or_catalogue, plate,
+                # well). Re-submitting the identical provenance is
+                # idempotent; the same source form with any provenance
+                # field differing falls through and is appended as a
+                # second alias row for the same compound.
+                if any(
+                    row["source_kind"] == source_kind
+                    and row["library_or_catalogue"] == library_or_catalogue
+                    and _provenance_key(row["plate"])
+                    == _provenance_key(plate)
+                    and _provenance_key(row["well"])
+                    == _provenance_key(well)
+                    for row in existing
+                ):
+                    return result.inchikey
             self._conn.execute(
                 "INSERT OR IGNORE INTO compound (compound_id, parent_smiles,"
                 " mol_weight, stereo_assigned_before, stereo_unassigned_before,"
@@ -276,16 +350,6 @@ class CompoundRegistry:
         return self._conn.execute("SELECT COUNT(*) FROM compound").fetchone()[0]
 
     # -- internals ---------------------------------------------------------
-
-    @staticmethod
-    def _parse_only(source_form: str):
-        """Parse the source form for the pre-standardisation stereo count.
-
-        Reuses the standardiser's parser so unparseable input raises
-        :class:`~.errors.StandardisationError` identically on either code
-        path.
-        """
-        return _parse_structure(source_form)
 
     @contextmanager
     def _write_tx(self) -> Iterator[None]:

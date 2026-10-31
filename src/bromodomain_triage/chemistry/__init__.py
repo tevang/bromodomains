@@ -24,6 +24,7 @@ from .alerts import ALERT_CATALOGUES, match_alerts
 from .errors import (
     ChemistryError,
     RegistryValidationError,
+    StandardisationDriftError,
     StandardisationError,
     StereoLossError,
 )
@@ -51,6 +52,7 @@ __all__ = [
     "RegistryValidationError",
     "SCHEMA_VERSION",
     "SOURCE_KINDS",
+    "StandardisationDriftError",
     "StandardisationError",
     "StandardisationResult",
     "StereoCounts",

@@ -16,6 +16,7 @@ import pytest
 from bromodomain_triage.chemistry import (
     CompoundRegistry,
     RegistryValidationError,
+    StandardisationDriftError,
     StereoLossError,
     init_db,
     standardise_structure,
@@ -31,6 +32,16 @@ BENZYLIDENE_RHODANINE = r"O=C1NC(=S)S/C1=C\c1ccccc1"
 #: tautomer is the aromatic hydroxypyrrole in which the centre is sp2 —
 #: a real tautomer-driven stereochemistry loss, so the guard fires.
 STEREO_LOSS_FIXTURE = r"CC1=C[C@H](C)C(=O)N1"
+
+#: (S)-N-benzyl-1-phenylethanamine as its tartrate salt (review finding
+#: D2): the amine fragment (16 heavy atoms) is the largest fragment, so
+#: the chiral tartrate counterion (10 heavy atoms, 2 assigned centres) is
+#: stripped by the spec-mandated salt stripping. The guard must compare
+#: the parent's counts, not the salt's: this must register with the
+#: parent's single stereocentre intact.
+CHIRAL_AMINE_TARTRATE_SALT = (
+    r"C[C@H](NCc1ccccc1)c1ccccc1.O=C(O)[C@H](O)[C@@H](O)C(=O)O"
+)
 
 
 @pytest.fixture
@@ -94,26 +105,171 @@ class TestOneCompoundAcrossSources:
         assert registry.count_compounds() == 1
         assert len(registry.get_aliases(base_id)) == 2
 
+    def test_same_source_form_new_provenance_appends_alias(self, registry):
+        # Review finding D1: the same SMILES legitimately arriving from a
+        # second source (in-house P7/E6 after a vendor registration of the
+        # identical string) must be kept as a SECOND alias row — the
+        # registry then exposes the in-house library/plate/well for the
+        # compound ("Provenance makes a non-hit interpretable"); aliases
+        # are append-only provenance records.
+        vendor_id = registry.curate(
+            "CN1CCNCC1",
+            source_kind="vendor",
+            library_or_catalogue="Enamine building blocks",
+        )
+        inhouse_id = registry.curate(
+            "CN1CCNCC1",
+            source_kind="in_house",
+            library_or_catalogue="in-house DSI-poised library",
+            plate="P7",
+            well="E6",
+        )
+        assert inhouse_id == vendor_id
+        assert registry.count_compounds() == 1
+        aliases = registry.get_aliases(vendor_id)
+        assert len(aliases) == 2
+        inhouse = [a for a in aliases if a["source_kind"] == "in_house"]
+        assert len(inhouse) == 1
+        assert inhouse[0]["library_or_catalogue"] == (
+            "in-house DSI-poised library"
+        )
+        assert inhouse[0]["plate"] == "P7"
+        assert inhouse[0]["well"] == "E6"
+
+    def test_identical_provenance_resubmission_still_idempotent(
+        self, registry
+    ):
+        # D1 boundary: same source form + same provenance (even with a new
+        # note) must NOT create duplicate alias rows.
+        first = registry.curate(
+            "CN1CCNCC1",
+            source_kind="vendor",
+            library_or_catalogue="Enamine building blocks",
+        )
+        second = registry.curate(
+            "CN1CCNCC1",
+            source_kind="vendor",
+            library_or_catalogue="Enamine building blocks",
+            note="re-import of the same catalogue row",
+        )
+        assert second == first
+        assert len(registry.get_aliases(first)) == 1
+
+    def test_standardisation_drift_raises_and_stores_nothing(
+        self, registry
+    ):
+        # Review finding D3: re-submitting a known source form must not
+        # silently return an id inconsistent with the current
+        # standardisation (e.g. after an RDKit/medchem bump). Simulated by
+        # seeding an alias whose stored compound_id is stale.
+        fresh_id = standardise_structure("CN1CCNCC1").inchikey
+        stale_id = "AAAAAAAAAAAAAA-BBBBBBBBBB-A"  # not the current id
+        assert stale_id != fresh_id
+        with registry._conn:
+            registry._conn.execute(
+                "INSERT INTO compound (compound_id, parent_smiles, mol_weight,"
+                " stereo_assigned_before, stereo_unassigned_before,"
+                " stereo_assigned_after, stereo_unassigned_after, registered_at)"
+                " VALUES (?, 'CN1CCNCC1', 100.21, 0, 0, 0, 0,"
+                " '2026-01-01T00:00:00+00:00')",
+                (stale_id,),
+            )
+            registry._conn.execute(
+                "INSERT INTO alias (id, compound_id, source_form, source_kind,"
+                " library_or_catalogue, plate, well, note, registered_at)"
+                " VALUES ('a0', ?, 'CN1CCNCC1', 'vendor', 'legacy catalogue',"
+                " NULL, NULL, NULL, '2026-01-01T00:00:00+00:00')",
+                (stale_id,),
+            )
+        with pytest.raises(StandardisationDriftError) as excinfo:
+            registry.curate(
+                "CN1CCNCC1",
+                source_kind="pdb",
+                library_or_catalogue="PDB ligands",
+            )
+        message = str(excinfo.value)
+        assert stale_id in message
+        assert fresh_id in message
+        # Nothing was stored: the seeded rows are untouched and no new
+        # alias/compound/alert rows appeared.
+        assert registry.count_compounds() == 1
+        assert len(registry.get_aliases(stale_id)) == 1
+        assert registry.get_compound(fresh_id) is None
+        assert registry.get_alerts(stale_id) == []
+
 
 class TestStereoGuard:
     def test_dropped_stereocentre_fails_and_stores_nothing(self, registry):
+        # The parent itself loses an assigned centre in tautomerisation —
+        # the guard's fail-closed side (also review finding D2's required
+        # "must still fail" fixture).
+        self._assert_dropped_stereo_fails_and_stores_nothing(
+            registry, STEREO_LOSS_FIXTURE
+        )
+
+    def test_consumed_ez_bond_still_fails_closed(self, registry):
+        # Review finding F2 (consumed side): (E)-prop-1-en-1-ol
+        # canonicalises to propanal; the E/Z assignment is genuinely
+        # consumed, so the guard fires regardless of
+        # SetRemoveBondStereo(False) — before=1, after=0.
+        self._assert_dropped_stereo_fails_and_stores_nothing(
+            registry, r"C/C=C/O"
+        )
+
+    def _assert_dropped_stereo_fails_and_stores_nothing(
+        self, registry, source_form
+    ):
         with pytest.raises(StereoLossError) as excinfo:
             registry.curate(
-                STEREO_LOSS_FIXTURE,
+                source_form,
                 source_kind="vendor",
                 library_or_catalogue="Enamine building blocks",
             )
         message = str(excinfo.value)
         # Error names the input and the before/after counts (spec scenario).
-        assert STEREO_LOSS_FIXTURE in message
+        assert source_form in message
         assert "before=1" in message
         assert "after=0" in message
         # Nothing was stored — not the compound, no alias, no alerts.
-        inchikey = standardise_structure(STEREO_LOSS_FIXTURE).inchikey
+        inchikey = standardise_structure(source_form).inchikey
         assert registry.get_compound(inchikey) is None
         assert registry.get_aliases(inchikey) == []
         assert registry.get_alerts(inchikey) == []
         assert registry.count_compounds() == 0
+
+    def test_surviving_ez_bond_registration_keeps_counts(self, registry):
+        # Review finding F2 (surviving side): the alpha,beta C=C of
+        # (E)-pent-3-en-2-one participates in tautomerism but survives as
+        # a double bond in the canonical tautomer; with the default
+        # removeBondStereo=True its assignment was stripped and the guard
+        # rejected registration — the bond-level L-alanine problem.
+        compound_id = registry.curate(
+            r"C/C=C/C(C)=O",
+            source_kind="vendor",
+            library_or_catalogue="Enamine building blocks",
+        )
+        compound = registry.get_compound(compound_id)
+        assert compound is not None
+        assert compound["stereo_assigned_before"] == 1
+        assert compound["stereo_assigned_after"] == 1
+        assert compound["parent_smiles"] == r"C/C=C/C(C)=O"
+
+    def test_chiral_counterion_salt_still_registers(self, registry):
+        # Review finding D2 (register side): a chiral tartrate counterion
+        # is stripped by the spec-mandated largest-fragment selection and
+        # must NOT trip the guard; the parent's assigned centre survives.
+        compound_id = registry.curate(
+            CHIRAL_AMINE_TARTRATE_SALT,
+            source_kind="vendor",
+            library_or_catalogue="Enamine building blocks",
+        )
+        compound = registry.get_compound(compound_id)
+        assert compound is not None
+        # Counts describe the retained parent only (1 assigned centre);
+        # the tartrate's 2 assigned centres never enter the comparison.
+        assert compound["stereo_assigned_before"] == 1
+        assert compound["stereo_assigned_after"] == 1
+        assert "@" in compound["parent_smiles"]
 
     def test_preserved_stereochemistry_counts_stored(self, registry):
         compound_id = registry.curate(
@@ -128,6 +284,106 @@ class TestStereoGuard:
         assert compound["stereo_assigned_after"] == 1
         assert compound["stereo_unassigned_after"] == 0
         assert "@" in compound["parent_smiles"]
+
+    def test_unassigned_centre_count_recomputed_after_standardisation(
+        self, registry
+    ):
+        # Review finding F1 (GLM; contested by DeepSeek — resolved
+        # empirically): stereo_unassigned_after must be RE-DERIVED on the
+        # post-pipeline mol. TautomerEnumerator's pickCanonical ends with
+        # MolOps::assignStereochemistry(res, cleanIt=true, force=true), which
+        # clears every _ChiralityPossible flag; stereo_counts then has to
+        # re-derive them with flagPossibleStereoCenters=True (this RDKit
+        # build's AssignStereochemistry defaults it to False), or the stored
+        # unassigned count collapses to 0 on a surviving unassigned centre.
+        compound_id = registry.curate(
+            "CC(O)CC",  # 2-butanol: one potential-but-unassigned centre
+            source_kind="vendor",
+            library_or_catalogue="Enamine building blocks",
+        )
+        compound = registry.get_compound(compound_id)
+        assert compound is not None
+        # Assigned counts unchanged by the unassigned-count fix.
+        assert compound["stereo_assigned_before"] == 0
+        assert compound["stereo_assigned_after"] == 0
+        # Unassigned centre survives the pipeline and is recorded.
+        assert compound["stereo_unassigned_before"] == 1
+        assert compound["stereo_unassigned_after"] == 1
+
+
+class TestMigration0002:
+    def test_upgrade_from_version_1_preserves_data(self, tmp_path):
+        # D1 schema evolution: a registry created at migration 0001
+        # (UNIQUE on source_form alone) upgrades cleanly to 0002 — all
+        # rows preserved — and afterwards accepts a second provenance row
+        # for the same source form.
+        from bromodomain_triage.chemistry.schema import (
+            _MIGRATION_0001,
+            connect,
+        )
+
+        db_path = tmp_path / "compounds.sqlite"
+        conn = connect(db_path)
+        try:
+            conn.execute(
+                "CREATE TABLE schema_migrations ("
+                " version INTEGER PRIMARY KEY,"
+                " applied_at TEXT NOT NULL)"
+            )
+            conn.executescript(
+                "BEGIN IMMEDIATE;\n"
+                + _MIGRATION_0001
+                + "\nINSERT INTO schema_migrations (version, applied_at)"
+                " VALUES (1, '2026-01-01T00:00:00+00:00');\nCOMMIT;"
+            )
+            compound_id = standardise_structure("CN1CCNCC1").inchikey
+            conn.execute(
+                "INSERT INTO compound (compound_id, parent_smiles, mol_weight,"
+                " stereo_assigned_before, stereo_unassigned_before,"
+                " stereo_assigned_after, stereo_unassigned_after, registered_at)"
+                " VALUES (?, 'CN1CCNCC1', 100.21, 0, 0, 0, 0,"
+                " '2026-01-01T00:00:00+00:00')",
+                (compound_id,),
+            )
+            conn.execute(
+                "INSERT INTO alias (id, compound_id, source_form, source_kind,"
+                " library_or_catalogue, plate, well, note, registered_at)"
+                " VALUES ('a0', ?, 'CN1CCNCC1', 'vendor',"
+                " 'Enamine building blocks', NULL, NULL, NULL,"
+                " '2026-01-01T00:00:00+00:00')",
+                (compound_id,),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        # init_db applies 0002; the registry currently requires SCHEMA_VERSION
+        # 2, so this also proves the migration ran.
+        init_db(db_path)
+        with CompoundRegistry(db_path) as reg:
+            assert reg.count_compounds() == 1
+            assert len(reg.get_aliases(compound_id)) == 1
+            # Same source form, new in-house provenance: appended, and the
+            # stored id matches the current standardisation (no drift).
+            second = reg.curate(
+                "CN1CCNCC1",
+                source_kind="in_house",
+                library_or_catalogue="in-house DSI-poised library",
+                plate="P7",
+                well="E6",
+            )
+            assert second == compound_id
+            assert len(reg.get_aliases(compound_id)) == 2
+            # Identical provenance again: still idempotent, no third row.
+            assert (
+                reg.curate(
+                    "CN1CCNCC1",
+                    source_kind="vendor",
+                    library_or_catalogue="Enamine building blocks",
+                )
+                == compound_id
+            )
+            assert len(reg.get_aliases(compound_id)) == 2
 
 
 class TestProvenanceValidation:

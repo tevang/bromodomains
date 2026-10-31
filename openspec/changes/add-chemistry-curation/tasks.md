@@ -4,7 +4,7 @@
 
 - [x] 1.1 Add `medchem` (Apache-2.0) to `pyproject.toml` dependencies and refresh `uv.lock`
       (`medchem` pulls `datamol`; `rdkit` already a dependency — pin via lockfile)
-- [ ] 1.2 Vendor a pinned copy of `K-Dense-AI/drug-discovery-agent-skills` (MIT) under
+- [x] 1.2 Vendor a pinned copy of `K-Dense-AI/drug-discovery-agent-skills` (MIT) under
       `third_party/` (record upstream repo + commit hash + retrieval date in
       `third_party/VENDORED.md`, include its LICENSE file); one-time online step, recorded
       in the final report; nothing at runtime reads it

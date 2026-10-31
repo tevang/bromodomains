@@ -25,3 +25,14 @@ class RegistryValidationError(ChemistryError):
     The message lists every violation found; nothing was stored (mirrors
     the ledger's ``LedgerValidationError`` batch semantics).
     """
+
+
+class StandardisationDriftError(ChemistryError):
+    """A stored alias no longer matches its freshly standardised parent.
+
+    Raised when a re-submitted ``source_form`` is found in the registry
+    but its stored ``compound_id`` differs from the just-computed
+    standardisation result (e.g. an RDKit/medchem bump changed the
+    canonical tautomer). The drift surfaces loudly naming both keys;
+    NOTHING is written (review finding D3).
+    """

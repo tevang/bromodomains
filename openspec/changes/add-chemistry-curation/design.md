@@ -58,7 +58,13 @@ on the skills layer; the dependency that matters is the pinned package set.
    neutralisation and tautomerization, the conventional datamol order) is recorded here so
    reviewers can check it. The prompt's ordering is a list of required operations, not a
    temporal prescription; if the implementer has evidence a different order is standard,
-   they record the deviation in Notes.
+   they record the deviation in Notes. Enumerator parameter deviations (same note): on
+   RDKit 2026.9.x the defaults `removeSp3Stereo=True` / `removeBondStereo=True` strip
+   stereo tags from atoms/bonds *involved in the tautomerisation* even when the centre or
+   double bond survives chemically in the canonical tautomer (verified: L-alanine →
+   achiral; (E)-pent-3-en-2-one → `CC=CC(C)=O`). The enumerator is therefore configured
+   `SetRemoveSp3Stereo(False)` + `SetRemoveBondStereo(False)` (review findings F2/F3);
+   genuine losses are still caught by decision 4's fail-closed guard.
 2. **Compound identity is InChIKey of the standardised parent only.** Stereochemistry IS
    encoded in standard InChIKey: two enantiomers get different ids. This is intended —
    stereoisomers are different compounds for screening purposes; *salt/tautomer/protonation*
@@ -67,12 +73,34 @@ on the skills layer; the dependency that matters is the pinned package set.
    source_form, source_kind (in_house|vendor|pdb|literature|other), library_or_catalogue,
    plate, well, note, registered_at)`. Validation: in-house rows REQUIRE plate AND well;
    every row requires a non-empty `library_or_catalogue` (spec: library provenance is
-   mandatory). Same source form re-submitted is idempotent (UNIQUE constraint), returning
-   the existing compound.
+   mandatory). The provenance identity of an alias is `(source_form, source_kind,
+   library_or_catalogue, plate, well)` (`note` deliberately excluded; NULL plate/well
+   normalised to `''` via `IFNULL` in the unique index). Re-submitting the identical
+   identity is idempotent, returning the existing compound. The **same source form
+   arriving with different provenance is appended as a second alias row for the same
+   compound** (migration 0002 widens the old `UNIQUE(source_form)`; chosen over rejecting
+   the conflicting submission in review finding D1, because only appending satisfies BOTH
+   append-only provenance AND the spec scenario "Provenance makes a non-hit
+   interpretable": e.g. an in-house P7/E6 submission of an identical SMILES after a
+   vendor/PDB registration must leave the registry exposing the in-house
+   library/plate/well, not discard it and not fail.) Additionally, a stored alias whose
+   `compound_id` disagrees with the freshly computed standardisation raises
+   `StandardisationDriftError` naming both ids, storing nothing (review finding D3 —
+   drift must surface loudly, never return a stale id).
 4. **Stereo accounting function is pure and separately testable.** Input: RDKit mol before
-   and after pipeline. Counts: assigned tetrahedral (CHI_TETRAHEDRAL_CW/CCW) + assigned
-   double-bond stereo (STEREOE/STEREOZ); unassigned = potential-but-unassigned centres.
-   Fail registration (raise, roll back, store nothing) iff `assigned_after <
+   and after pipeline. "Before" is counted on the **pre-tautomerisation parent** (the
+   Cleanup → largest-fragment → uncharge output exposed as
+   `StandardisationResult.pre_tautomer_mol`), so both counts describe the same retained
+   species: the guard protects the *parent's* stereochemistry, since salt stripping —
+   mandated by the same requirement set — legitimately removes counterion stereo (review
+   finding D2; a chiral tartrate/lactate counterion must not fail registration, while a
+   parent that genuinely loses an assigned centre still fails). Counts: assigned
+   tetrahedral (CHI_TETRAHEDRAL_CW/CCW) + assigned double-bond stereo (STEREOE/STEREOZ);
+   unassigned = potential-but-unassigned centres (re-derived with
+   `flagPossibleStereoCenters=True`, review finding F1 — the enumerator's canonical pick
+   clears `_ChiralityPossible`, and on this RDKit build `AssignStereochemistry` defaults
+   the flag to False, so without it the stored after-count collapses to 0). Fail
+   registration (raise, roll back, store nothing) iff `assigned_after <
    assigned_before`. Counts stored on the compound record. Acritical edge: input SMILES
    must be parsed with `sanitize` + `AssignStereochemistryFrom3D` N/A — 2D inputs only;
    perceived-but-unassigned centres are "unassigned", never an error.
@@ -100,4 +128,6 @@ on the skills layer; the dependency that matters is the pinned package set.
   rather than corrupting identity.
 - FilterCatalog matches depend on pattern definitions that evolve with RDKit versions —
   mitigated by pinned `rdkit` + `medchem` versions in the lockfile; a version bump is a
-  reviewable event (lockfile diff).
+  reviewable event (lockfile diff). If a bump still changes canonical-tautomer output for
+  an already-registered source form, re-submission raises `StandardisationDriftError`
+  naming both ids instead of silently returning a stale compound_id (review finding D3).

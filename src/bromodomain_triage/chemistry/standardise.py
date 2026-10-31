@@ -16,16 +16,20 @@ Standardisation pipeline (design decision #1), in fixed order:
 
 Parameter deviation recorded per decision #1's note that the operation list
 is not a config prescription: on RDKit 2026.9.x the tautomer enumerator's
-default ``removeSp3Stereo=True`` strips *every* sp3 stereocentre during
-canonicalisation (verified: L-alanine standardises to achiral
-``CC(N)C(=O)O``), which would make practically every chiral fragment
+default ``removeSp3Stereo=True`` strips stereo tags from sp3 atoms
+*involved in the tautomerisation* (RDKit's ``modifiedAtoms``), not from
+remote centres — but that already includes the common alpha-to-carbonyl
+case (verified: L-alanine standardises to achiral ``CC(N)C(=O)O`` while a
+remote centre as in ``CC(=O)CCC[C@H](C)O`` survives even the default), so
+default settings would make very many chiral carbonyl fragments
 unregistrable. The enumerator is therefore configured with
-``SetRemoveSp3Stereo(False)`` so stereochemistry survives whenever it is
-still chemically meaningful on the canonical tautomer; genuine losses (e.g.
-an sp3 centre consumed by enolisation, as in 3-methylpentane-2,4-dione)
-still occur and are caught fail-closed by the stereo guard in
-``store.curate``. The named operation ``TautomerEnumerator().Canonicalize``
-and the pipeline order are exactly as specified.
+``SetRemoveSp3Stereo(False)`` (and ``SetRemoveBondStereo(False)``) so
+stereochemistry survives whenever it is still chemically meaningful on the
+canonical tautomer; genuine losses (e.g. an sp3 centre consumed by
+enolisation, as in 3-methylpentane-2,4-dione) still occur and are caught
+fail-closed by the stereo guard in ``store.curate``. The named operation
+``TautomerEnumerator().Canonicalize`` and the pipeline order are exactly
+as specified.
 
 Compound identity is the RDKit default InChIKey of the standardised parent
 (decision #2): stereoisomers are distinct compounds, while salt, tautomer
@@ -52,11 +56,22 @@ INCHIKEY_RE = re.compile(r"^[A-Z]{14}-[A-Z]{10}-[A-Z]$")
 
 @dataclass(frozen=True)
 class StandardisationResult:
-    """Result of standardising one submitted source form."""
+    """Result of standardising one submitted source form.
+
+    ``pre_tautomer_mol`` is the retained parent immediately before
+    tautomerisation (after Cleanup, largest-fragment selection and
+    uncharging). The registry's stereo guard compares this species with
+    ``parent_mol`` so both counts describe the same retained parent —
+    salt/counterion stereocentres are legitimately discarded by the
+    *spec-mandated* salt stripping and must not count as a stereo loss
+    (review finding D2). The guard therefore protects the parent's
+    stereochemistry, and only the parent's.
+    """
 
     parent_mol: Chem.Mol
     parent_smiles: str
     inchikey: str
+    pre_tautomer_mol: Chem.Mol
 
 
 @dataclass(frozen=True)
@@ -113,18 +128,30 @@ def standardise_structure(text: str) -> StandardisationResult:
     Every structure entering the project passes through this pipeline
     exactly once: Cleanup → LargestFragmentChooser → Uncharger →
     TautomerEnumerator().Canonicalize. Returns the parent mol, its
-    isomeric canonical SMILES, and the RDKit default InChIKey that serves
-    as ``compound_id``. Pure: no registry interaction.
+    isomeric canonical SMILES, the RDKit default InChIKey that serves as
+    ``compound_id``, and the pre-tautomerisation parent (the species the
+    stereo guard's "before" counts refer to). Pure: no registry
+    interaction.
     """
     mol = _parse_structure(text)
     mol = rdMolStandardize.Cleanup(mol)
     mol = rdMolStandardize.LargestFragmentChooser().choose(mol)
     mol = rdMolStandardize.Uncharger().uncharge(mol)
+    pre_tautomer = mol
     # See module docstring: SetRemoveSp3Stereo(False) keeps sp3 stereo
     # whenever it survives tautomerisation chemically; genuine losses are
     # caught by the fail-closed stereo guard before anything is stored.
+    # SetRemoveBondStereo(False) is the bond-level analogue (review finding
+    # F2): RDKit's setTautomerStereoAndIsoHs clears stereo on every bond in
+    # modifiedBonds when removeBondStereo is left at its default True — so
+    # an assigned E/Z bond that participates in tautomerism but survives as
+    # a double bond in the canonical tautomer (e.g. (E)-pent-3-en-2-one,
+    # see tests) would drop the assigned count and trip the guard. Genuine
+    # consumption ((E)-prop-1-en-1-ol -> propanal) still drops the count
+    # and fails closed.
     tautomer_enumerator = rdMolStandardize.TautomerEnumerator()
     tautomer_enumerator.SetRemoveSp3Stereo(False)
+    tautomer_enumerator.SetRemoveBondStereo(False)
     parent = tautomer_enumerator.Canonicalize(mol)
     parent_smiles = Chem.MolToSmiles(parent, isomericSmiles=True)
     inchikey = Chem.MolToInchiKey(parent)
@@ -132,7 +159,8 @@ def standardise_structure(text: str) -> StandardisationResult:
         raise StandardisationError(
             f"standardised parent produced a malformed InChIKey {inchikey!r}"
         )
-    return StandardisationResult(parent, parent_smiles, inchikey)
+    return StandardisationResult(parent, parent_smiles, inchikey,
+                                 pre_tautomer)
 
 
 def stereo_counts(mol: Chem.Mol) -> StereoCounts:
@@ -140,12 +168,20 @@ def stereo_counts(mol: Chem.Mol) -> StereoCounts:
 
     Pure and cheap: operates on a copy because
     ``FindPotentialStereoBonds`` marks cis/trans-capable double bonds on
-    the molecule in place. ``cleanIt`` is deliberately NOT passed to
-    ``AssignStereochemistry`` — it erases the ``_ChiralityPossible``
-    markings that the unassigned count depends on.
+    the molecule in place. ``flagPossibleStereoCenters=True`` is
+    mandatory: the tautomer enumerator's ``pickCanonical`` ends with
+    ``MolOps::assignStereochemistry(res, cleanIt=true, force=true)``,
+    which clears every ``_ChiralityPossible`` flag on the post-pipeline
+    mol, and on this RDKit build ``AssignStereochemistry``'s
+    ``flagPossibleStereoCenters`` defaults to False — without it the
+    unassigned count on the standardised parent collapses to 0 (review
+    finding F1; regression-tested with 2-butanol in
+    ``tests/test_chemistry_registry.py``). ``cleanIt=False`` keeps the
+    derived flags on the copy instead of erasing them again.
     """
     m = Chem.Mol(mol)
-    Chem.AssignStereochemistry(m, force=True, cleanIt=False)
+    Chem.AssignStereochemistry(m, force=True, cleanIt=False,
+                               flagPossibleStereoCenters=True)
     Chem.FindPotentialStereoBonds(m)
     assigned = 0
     unassigned = 0

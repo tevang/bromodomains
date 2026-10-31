@@ -106,6 +106,38 @@ class TestStereoCounts:
         )
 
 
+class TestTautomerBondStereo:
+    """Review finding F2 fixtures, one per side.
+
+    RDKit's setTautomerStereoAndIsoHs cumulatively marks every bond touched
+    during enumeration (d_modifiedBonds) and, with the default
+    removeBondStereo=True, clears stereo on a modified bond even when it is
+    still double in the canonical tautomer.
+    """
+
+    def test_surviving_ez_bond_keeps_assigned_stereo(self):
+        # (E)-pent-3-en-2-one: a reachable enol tautomer flips the alpha,beta
+        # C=C along the path, so the bond is in d_modifiedBonds; but the
+        # canonical tautomer is the keto form with the same double bond
+        # still double and E/Z-preservable. Verified on RDKit 2026.9.1:
+        # default enumerator returns achiral "CC=CC(C)=O" (stereo dropped);
+        # SetRemoveBondStereo(False) returns the stereo SMILES below.
+        result = standardise_structure("C/C=C/C(C)=O")
+        assert result.parent_smiles == "C/C=C/C(C)=O"
+        assert stereo_counts(result.parent_mol).assigned == 1
+
+    def test_consumed_ez_bond_still_drops_the_count(self):
+        # (E)-prop-1-en-1-ol: the canonical tautomer is propanal — the
+        # stereo-bearing C=C is genuinely consumed under BOTH settings, so
+        # the assigned count drops to zero and the registry guard fails
+        # closed (counterpart registry test lives in
+        # tests/test_chemistry_registry.py).
+        result = standardise_structure("C/C=C/O")
+        assert "/" not in result.parent_smiles
+        counts = stereo_counts(result.parent_mol)
+        assert counts.assigned == 0
+
+
 class TestInvalidInput:
     def test_invalid_smiles_rejected_naming_input(self):
         with pytest.raises(StandardisationError, match=r"not_a_smiles"):
