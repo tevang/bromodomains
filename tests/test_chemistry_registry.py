@@ -11,6 +11,8 @@ matches are each recorded. All tests are offline.
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 from bromodomain_triage.chemistry import (
@@ -153,6 +155,85 @@ class TestOneCompoundAcrossSources:
             note="re-import of the same catalogue row",
         )
         assert second == first
+        assert len(registry.get_aliases(first)) == 1
+
+    def test_differing_note_on_idempotent_path_logs_and_keeps_first(
+        self, registry, caplog
+    ):
+        # Review finding G2: a note supplied with an idempotent
+        # resubmission is NOT recorded (note is outside the provenance
+        # identity; aliases append-only, design decision #3) — but the
+        # drop must be visible: a WARNING naming the source form and both
+        # notes, while the stored note and row count stay unchanged.
+        first = registry.curate(
+            "CN1CCNCC1",
+            source_kind="vendor",
+            library_or_catalogue="Enamine building blocks",
+            note="original catalogue import",
+        )
+        with caplog.at_level(
+            logging.WARNING, logger="bromodomain_triage.chemistry.store"
+        ):
+            second = registry.curate(
+                "CN1CCNCC1",
+                source_kind="vendor",
+                library_or_catalogue="Enamine building blocks",
+                note="batch 42 screen annotation",
+            )
+        assert second == first
+        assert registry.count_compounds() == 1
+        aliases = registry.get_aliases(first)
+        assert len(aliases) == 1
+        # The first record stands; the new note is not stored anywhere.
+        assert aliases[0]["note"] == "original catalogue import"
+        warnings = [
+            record.getMessage()
+            for record in caplog.records
+            if record.levelno >= logging.WARNING
+        ]
+        assert any(
+            "CN1CCNCC1" in message
+            and "batch 42 screen annotation" in message
+            and "original catalogue import" in message
+            for message in warnings
+        ), warnings
+
+    def test_same_or_absent_note_on_idempotent_path_stays_quiet(
+        self, registry, caplog
+    ):
+        # G2 boundary: nothing supplied, or the identical note supplied,
+        # drops nothing — the idempotent path emits no WARNING.
+        first = registry.curate(
+            "CN1CCNCC1",
+            source_kind="vendor",
+            library_or_catalogue="Enamine building blocks",
+            note="original catalogue import",
+        )
+        with caplog.at_level(
+            logging.WARNING, logger="bromodomain_triage.chemistry.store"
+        ):
+            assert (
+                registry.curate(
+                    "CN1CCNCC1",
+                    source_kind="vendor",
+                    library_or_catalogue="Enamine building blocks",
+                    note="original catalogue import",
+                )
+                == first
+            )
+            assert (
+                registry.curate(
+                    "CN1CCNCC1",
+                    source_kind="vendor",
+                    library_or_catalogue="Enamine building blocks",
+                )
+                == first
+            )
+        assert not [
+            record
+            for record in caplog.records
+            if record.levelno >= logging.WARNING
+        ]
         assert len(registry.get_aliases(first)) == 1
 
     def test_standardisation_drift_raises_and_stores_nothing(

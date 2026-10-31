@@ -22,11 +22,13 @@
 
 ## 3. Compound registry
 
-- [x] 3.1 Implement schema + `init_db(path)` for `data/compounds.sqlite` (WAL, migration
-      0001): `compound` (compound_id PK, parent_smiles, mol_weight, stereo counts
-      before/after), `alias` (append-only, UNIQUE source_form, in-house ⇒ plate+well
-      required, library_or_catalogue required), `alert` (compound_id, catalogue,
-      filter_name)
+- [x] 3.1 Implement schema + `init_db(path)` for `data/compounds.sqlite` (WAL, migrations
+      0001 + 0002): `compound` (compound_id PK, parent_smiles, mol_weight, stereo counts
+      before/after), `alias` (append-only; composite provenance uniqueness on
+      (source_form, source_kind, library_or_catalogue, plate, well) — `note` excluded —
+      via migration 0002, which replaces the original 0001 `UNIQUE(source_form)`
+      constraint; in-house ⇒ plate+well required, library_or_catalogue required),
+      `alert` (compound_id, catalogue, filter_name)
 - [x] 3.2 Implement `curate_structure(...)` — single public entry point: standardise →
       stereo guard (fail-closed, store nothing) → atomic transaction writing compound +
       alias(es) + alert flags → return compound_id; idempotent for re-submitted source

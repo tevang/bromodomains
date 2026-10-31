@@ -35,7 +35,10 @@ after a vendor registration of the identical string (review finding D1)
 — is appended as a SECOND alias row for the same compound: aliases are
 append-only provenance records and no provenance is ever discarded.
 (``note`` is not part of the provenance identity; a resubmission
-differing only in note stays idempotent on the first record.) If any
+differing only in note stays idempotent on the first record — the newly
+supplied note is not recorded, and when it differs from the stored one a
+WARNING is logged naming the source form and both notes so the drop is
+never silent, review finding G2.) If any
 stored alias for the source form names a ``compound_id`` inconsistent
 with the freshly computed standardisation (e.g. after an RDKit/medchem
 bump), :class:`StandardisationDriftError` is raised naming both keys and
@@ -49,6 +52,7 @@ downstream capabilities can apply the "<300 Da" advisory rule.
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 import uuid
 from collections.abc import Iterator, Mapping
@@ -72,6 +76,8 @@ from .schema import (
     connect,
 )
 from .standardise import stereo_counts, standardise_structure
+
+_logger = logging.getLogger(__name__)
 
 __all__ = [
     "CompoundRegistry",
@@ -202,8 +208,12 @@ class CompoundRegistry:
         The single write path for structures (design goal #1). Idempotent
         for re-submitted source forms with identical provenance; the same
         source form with different provenance is appended as a second
-        alias row (append-only, D1); collapses salt/tautomer/protonation
-        variants of one parent to one compound; fails closed on
+        alias row (append-only, D1); on the idempotent path a supplied
+        ``note`` is not recorded (``note`` is outside the provenance
+        identity, decision #3) and a WARNING is logged naming both notes
+        whenever it differs from the stored one, so the drop is visible
+        (G2); collapses salt/tautomer/protonation variants of one parent
+        to one compound; fails closed on
         stereochemistry loss (guard compares the pre-tautomerisation
         parent, D2), on provenance violations, and on standardisation
         drift of an already-registered source form (D3); alert flags are
@@ -247,7 +257,7 @@ class CompoundRegistry:
         with self._write_tx():
             existing = self._conn.execute(
                 "SELECT compound_id, source_kind, library_or_catalogue,"
-                " plate, well FROM alias WHERE source_form = ?",
+                " plate, well, note FROM alias WHERE source_form = ?",
                 (source_form,),
             ).fetchall()
             if existing:
@@ -271,15 +281,41 @@ class CompoundRegistry:
                 # idempotent; the same source form with any provenance
                 # field differing falls through and is appended as a
                 # second alias row for the same compound.
-                if any(
-                    row["source_kind"] == source_kind
-                    and row["library_or_catalogue"] == library_or_catalogue
-                    and _provenance_key(row["plate"])
-                    == _provenance_key(plate)
-                    and _provenance_key(row["well"])
-                    == _provenance_key(well)
-                    for row in existing
-                ):
+                match = next(
+                    (
+                        row
+                        for row in existing
+                        if row["source_kind"] == source_kind
+                        and row["library_or_catalogue"] == library_or_catalogue
+                        and _provenance_key(row["plate"])
+                        == _provenance_key(plate)
+                        and _provenance_key(row["well"])
+                        == _provenance_key(well)
+                    ),
+                    None,
+                )
+                if match is not None:
+                    # G2 (design decision #3): ``note`` is deliberately
+                    # outside the provenance identity, so a note supplied
+                    # with an idempotent resubmission cannot be appended
+                    # (it is outside the unique index too) and is NOT
+                    # recorded — aliases are append-only and the first
+                    # record stands. Make the drop visible instead of
+                    # silent: when a supplied note differs from the stored
+                    # one, log a WARNING naming the source form and both
+                    # notes. Nothing supplied or the identical note means
+                    # nothing was dropped, so no signal fires.
+                    if note is not None and (note or "") != (match["note"] or ""):
+                        _logger.warning(
+                            "curate: source form %r is already registered with"
+                            " identical provenance; the supplied note %r differs"
+                            " from the stored note %r and is not recorded (note"
+                            " is outside the alias provenance identity; aliases"
+                            " are append-only — design decision #3)",
+                            source_form,
+                            note,
+                            match["note"],
+                        )
                     return result.inchikey
             self._conn.execute(
                 "INSERT OR IGNORE INTO compound (compound_id, parent_smiles,"

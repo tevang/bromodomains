@@ -86,7 +86,16 @@ on the skills layer; the dependency that matters is the pinned package set.
    library/plate/well, not discard it and not fail.) Additionally, a stored alias whose
    `compound_id` disagrees with the freshly computed standardisation raises
    `StandardisationDriftError` naming both ids, storing nothing (review finding D3 —
-   drift must surface loudly, never return a stale id).
+   drift must surface loudly, never return a stale id). Finally, the `note` field:
+   because it is deliberately outside the provenance identity, a `note` supplied with
+   an idempotent resubmission is NOT recorded — aliases are append-only and the first
+   record stands, appending a second row is impossible anyway (`note` is outside the
+   composite unique index), and rejecting the resubmission would break the re-import
+   idempotency the spec scenarios rely on. To keep that drop from being silent (review
+   finding G2), `CompoundRegistry.curate` logs a WARNING naming the source form and
+   both the supplied and stored notes whenever a non-NULL supplied note differs from
+   the stored row's note; an identical or absent supplied note drops nothing, so no
+   signal fires.
 4. **Stereo accounting function is pure and separately testable.** Input: RDKit mol before
    and after pipeline. "Before" is counted on the **pre-tautomerisation parent** (the
    Cleanup → largest-fragment → uncharge output exposed as
