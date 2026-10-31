@@ -1,0 +1,3 @@
+data_NDS
+_chem_comp.id NDS
+_chem_comp.type NON-POLYMER

@@ -1,0 +1,234 @@
+{
+ "schema_version": 1,
+ "lookups": {
+  "CTDFBRMMEMHBEO-UHFFFAOYSA-N": {
+   "compound_id": "CTDFBRMMEMHBEO-UHFFFAOYSA-N",
+   "smiles": "CNC(=O)c1ccc(S(N)(=O)=O)cc1",
+   "query": {
+    "service": "chemical",
+    "descriptor_type": "SMILES",
+    "match_type": "graph-exact",
+    "name": "Plate 5 F8"
+   },
+   "entries": [
+    {
+     "pdb_id": "5S39",
+     "label": "non-bromodomain",
+     "label_basis": "pfam_membership"
+    },
+    {
+     "pdb_id": "5S5N",
+     "label": "non-bromodomain",
+     "label_basis": "pfam_membership"
+    },
+    {
+     "pdb_id": "7G95",
+     "label": "non-bromodomain",
+     "label_basis": "pfam_membership"
+    },
+    {
+     "pdb_id": "7HMM",
+     "label": "non-bromodomain",
+     "label_basis": "pfam_membership"
+    },
+    {
+     "pdb_id": "7IMS",
+     "label": "non-bromodomain",
+     "label_basis": "pfam_membership"
+    }
+   ],
+   "label_basis": "pfam_membership",
+   "pfam_entries_source": "rcsb_search_api:PF00439,retrieved 2026-10-31",
+   "pfam_entries_count": 2341,
+   "egress": "explicit, allow_external_egress=true, refresh 2026-10-31T08:47:37.876551+00:00",
+   "compounds_refused": null,
+   "retrieval_date": "2026-10-31",
+   "refreshed_at": "2026-10-31T08:47:37.876551+00:00"
+  },
+  "MBLSTDCRYDGJKF-UHFFFAOYSA-N": {
+   "compound_id": "MBLSTDCRYDGJKF-UHFFFAOYSA-N",
+   "smiles": "CCN(CC)C(=O)c1ccnc(C)n1",
+   "query": {
+    "service": "chemical",
+    "descriptor_type": "SMILES",
+    "match_type": "graph-exact",
+    "name": "Plate 4 F6"
+   },
+   "entries": [
+    {
+     "pdb_id": "7HU1",
+     "label": "non-bromodomain",
+     "label_basis": "pfam_membership"
+    }
+   ],
+   "label_basis": "pfam_membership",
+   "pfam_entries_source": "rcsb_search_api:PF00439,retrieved 2026-10-31",
+   "pfam_entries_count": 2341,
+   "egress": "explicit, allow_external_egress=true, refresh 2026-10-31T08:47:37.876551+00:00",
+   "compounds_refused": null,
+   "retrieval_date": "2026-10-31",
+   "refreshed_at": "2026-10-31T08:47:37.876551+00:00"
+  },
+  "OLFVKJUZBCQROA-UHFFFAOYSA-N": {
+   "compound_id": "OLFVKJUZBCQROA-UHFFFAOYSA-N",
+   "smiles": "CN(C)S(=O)(=O)c1ccc(N)nc1",
+   "query": {
+    "service": "chemical",
+    "descriptor_type": "SMILES",
+    "match_type": "graph-exact",
+    "name": "Plate 1 E7"
+   },
+   "entries": [],
+   "label_basis": "pfam_membership",
+   "pfam_entries_source": "rcsb_search_api:PF00439,retrieved 2026-10-31",
+   "pfam_entries_count": 2341,
+   "egress": "explicit, allow_external_egress=true, refresh 2026-10-31T08:47:37.876551+00:00",
+   "compounds_refused": null,
+   "retrieval_date": "2026-10-31",
+   "refreshed_at": "2026-10-31T08:47:37.876551+00:00"
+  },
+  "PUIJVJNJITYIIM-UHFFFAOYSA-N": {
+   "compound_id": "PUIJVJNJITYIIM-UHFFFAOYSA-N",
+   "smiles": "CNC(=O)c1cnc(C)s1",
+   "query": {
+    "service": "chemical",
+    "descriptor_type": "SMILES",
+    "match_type": "graph-exact",
+    "name": "Plate 5 E9"
+   },
+   "entries": [
+    {
+     "pdb_id": "5QJT",
+     "label": "non-bromodomain",
+     "label_basis": "pfam_membership"
+    },
+    {
+     "pdb_id": "7H3N",
+     "label": "non-bromodomain",
+     "label_basis": "pfam_membership"
+    },
+    {
+     "pdb_id": "7HKM",
+     "label": "non-bromodomain",
+     "label_basis": "pfam_membership"
+    },
+    {
+     "pdb_id": "7IM4",
+     "label": "non-bromodomain",
+     "label_basis": "pfam_membership"
+    }
+   ],
+   "label_basis": "pfam_membership",
+   "pfam_entries_source": "rcsb_search_api:PF00439,retrieved 2026-10-31",
+   "pfam_entries_count": 2341,
+   "egress": "explicit, allow_external_egress=true, refresh 2026-10-31T08:47:37.876551+00:00",
+   "compounds_refused": null,
+   "retrieval_date": "2026-10-31",
+   "refreshed_at": "2026-10-31T08:47:37.876551+00:00"
+  },
+  "QLTVHUVZTYCCNJ-UHFFFAOYSA-N": {
+   "compound_id": "QLTVHUVZTYCCNJ-UHFFFAOYSA-N",
+   "smiles": "CC1(C)CCN1C(=O)Nc1nncs1",
+   "query": {
+    "service": "chemical",
+    "descriptor_type": "SMILES",
+    "match_type": "graph-exact",
+    "name": "Plate 11 D6"
+   },
+   "entries": [],
+   "label_basis": "pfam_membership",
+   "pfam_entries_source": "rcsb_search_api:PF00439,retrieved 2026-10-31",
+   "pfam_entries_count": 2341,
+   "egress": "explicit, allow_external_egress=true, refresh 2026-10-31T08:47:37.876551+00:00",
+   "compounds_refused": null,
+   "retrieval_date": "2026-10-31",
+   "refreshed_at": "2026-10-31T08:47:37.876551+00:00"
+  },
+  "QQCDAMDAERICSZ-UHFFFAOYSA-N": {
+   "compound_id": "QQCDAMDAERICSZ-UHFFFAOYSA-N",
+   "smiles": "Cc1cc(C(=O)NC(C)C)n(C)n1",
+   "query": {
+    "service": "chemical",
+    "descriptor_type": "SMILES",
+    "match_type": "graph-exact",
+    "name": "Plate 4 E6"
+   },
+   "entries": [],
+   "label_basis": "pfam_membership",
+   "pfam_entries_source": "rcsb_search_api:PF00439,retrieved 2026-10-31",
+   "pfam_entries_count": 2341,
+   "egress": "explicit, allow_external_egress=true, refresh 2026-10-31T08:47:37.876551+00:00",
+   "compounds_refused": null,
+   "retrieval_date": "2026-10-31",
+   "refreshed_at": "2026-10-31T08:47:37.876551+00:00"
+  },
+  "VIPXLPYFNQHHKS-WPRPVWTQSA-N": {
+   "compound_id": "VIPXLPYFNQHHKS-WPRPVWTQSA-N",
+   "smiles": "Cc1nc(CN2C[C@@H](F)C[C@H]2CN)cs1",
+   "query": {
+    "service": "chemical",
+    "descriptor_type": "SMILES",
+    "match_type": "graph-exact",
+    "name": "Plate 2 B8"
+   },
+   "entries": [
+    {
+     "pdb_id": "5RW0",
+     "label": "non-bromodomain",
+     "label_basis": "pfam_membership"
+    }
+   ],
+   "label_basis": "pfam_membership",
+   "pfam_entries_source": "rcsb_search_api:PF00439,retrieved 2026-10-31",
+   "pfam_entries_count": 2341,
+   "egress": "explicit, allow_external_egress=true, refresh 2026-10-31T08:47:37.876551+00:00",
+   "compounds_refused": null,
+   "retrieval_date": "2026-10-31",
+   "refreshed_at": "2026-10-31T08:47:37.876551+00:00"
+  },
+  "ZDALGCTWWSVNDR-UHFFFAOYSA-N": {
+   "compound_id": "ZDALGCTWWSVNDR-UHFFFAOYSA-N",
+   "smiles": "COCC(=O)Nc1cccc(NC(C)=O)c1",
+   "query": {
+    "service": "chemical",
+    "descriptor_type": "SMILES",
+    "match_type": "graph-exact",
+    "name": "Plate 4 B5"
+   },
+   "entries": [
+    {
+     "pdb_id": "5QIA",
+     "label": "non-bromodomain",
+     "label_basis": "pfam_membership"
+    },
+    {
+     "pdb_id": "5QRT",
+     "label": "non-bromodomain",
+     "label_basis": "pfam_membership"
+    },
+    {
+     "pdb_id": "5R4Z",
+     "label": "bromodomain",
+     "label_basis": "pfam_membership"
+    },
+    {
+     "pdb_id": "5RB0",
+     "label": "non-bromodomain",
+     "label_basis": "pfam_membership"
+    },
+    {
+     "pdb_id": "7H2R",
+     "label": "non-bromodomain",
+     "label_basis": "pfam_membership"
+    }
+   ],
+   "label_basis": "pfam_membership",
+   "pfam_entries_source": "rcsb_search_api:PF00439,retrieved 2026-10-31",
+   "pfam_entries_count": 2341,
+   "egress": "explicit, allow_external_egress=true, refresh 2026-10-31T08:47:37.876551+00:00",
+   "compounds_refused": null,
+   "retrieval_date": "2026-10-31",
+   "refreshed_at": "2026-10-31T08:47:37.876551+00:00"
+  }
+ }
+}

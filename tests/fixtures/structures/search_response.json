@@ -1,0 +1,9 @@
+{
+  "query_id": "11111111-2222-3333-4444-555555555555",
+  "result_set": [
+    {"identifier": "5QIA", "score": 1.0},
+    {"identifier": "5R4Z", "score": 1.0}
+  ],
+  "total_count": 2,
+  "explain_meta_data": null
+}

@@ -13,3 +13,8 @@ data/*.sqlite*
 # Multi-model OpenSpec apply-workflow scratch file: local workflow state,
 # never to be versioned (review round 1, finding F7).
 .openspec-multi-model.json
+data/structures/.work/
+
+# Per-run mining audit reports (design decision 9): numbers of one run
+# would silently diverge from refreshed stores if versioned (F2).
+data/structures/mining_report_*.json
