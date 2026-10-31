@@ -8,6 +8,7 @@ visibility, and provenance rejection.
 
 import sqlite3
 import threading
+from collections.abc import Mapping
 
 import pytest
 
@@ -118,16 +119,78 @@ def test_concurrent_appends_never_attach_rows_to_another_agents_run(
 
 def test_write_errors_become_ledger_error_and_roll_back(ledger, make_row, monkeypatch):
     """Raw sqlite3 errors from the write path are wrapped as LedgerError
-    and the whole batch rolls back (documented error contract)."""
+    and the whole batch rolls back (documented error contract) — including
+    rows already inserted in the transaction and the batch's run record."""
 
-    def boom(*_args: object, **_kwargs: object) -> None:
-        raise sqlite3.IntegrityError("simulated constraint failure")
+    real_insert_row = Ledger._insert_row
+    calls: list[str] = []
 
-    monkeypatch.setattr(ledger, "_insert_run_records", boom)
+    def fail_second_row(row_id: str, row: Mapping[str, object]) -> None:
+        calls.append(row_id)
+        if len(calls) == 2:
+            raise sqlite3.IntegrityError("simulated constraint failure")
+        real_insert_row(ledger, row_id, row)
+
+    monkeypatch.setattr(ledger, "_insert_row", fail_second_row)
+    with pytest.raises(LedgerError, match="write transaction failed"):
+        ledger.append([make_row(), make_row(compound_id=CAFFEINE_INCHIKEY)])
+    # The failure hit the *second* row, so the first row and the run record
+    # were really written inside the transaction; their absence proves the
+    # rollback (not merely that nothing was ever written).
+    assert len(calls) == 2
+    assert ledger.query() == []
+    assert ledger._conn.execute("SELECT COUNT(*) FROM run").fetchone()[0] == 0
+    # And the handle still works afterwards.
+    monkeypatch.undo()
+    ledger.append([make_row()])
+    assert len(ledger.query()) == 1
+
+
+class _FailFirstCommit:
+    """``sqlite3.Connection`` proxy whose first ``commit()`` raises,
+    simulating a failure at the implicit COMMIT (e.g. a WAL checkpoint
+    conflict at commit time) — a path an in-body failure cannot reach.
+    Everything else, including the context-manager protocol (commit on
+    success, rollback on exception), delegates to the wrapped connection."""
+
+    def __init__(self, wrapped: sqlite3.Connection) -> None:
+        self._wrapped = wrapped
+        self.failed = False
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._wrapped, name)
+
+    def __enter__(self) -> "_FailFirstCommit":
+        return self
+
+    def __exit__(self, *exc_info: object) -> bool:
+        if exc_info[0] is None:
+            self.commit()
+        else:
+            self.rollback()
+        return False
+
+    def commit(self) -> None:
+        if not self.failed:
+            self.failed = True
+            raise sqlite3.OperationalError("simulated commit failure")
+        self._wrapped.commit()
+
+
+def test_commit_failure_rolls_back_and_leaves_handle_writable(
+    ledger, make_row, monkeypatch
+):
+    """A failure at the implicit COMMIT is wrapped as LedgerError too, and
+    the still-open transaction is rolled back explicitly — otherwise the
+    connection would stay inside a transaction and every later write would
+    fail at BEGIN IMMEDIATE with a misleading "cannot start a transaction
+    within a transaction"."""
+    monkeypatch.setattr(ledger, "_conn", _FailFirstCommit(ledger._conn))
     with pytest.raises(LedgerError, match="write transaction failed"):
         ledger.append([make_row()])
-    # Rolled back atomically, and the handle still works afterwards.
+    # Rolled back: the inserted row does not survive…
     assert ledger.query() == []
+    # …and the handle is not wedged on an open transaction.
     monkeypatch.undo()
     ledger.append([make_row()])
     assert len(ledger.query()) == 1
@@ -291,14 +354,18 @@ def test_supersede_rejects_missing_row(ledger, make_row):
 
 
 def test_supersede_rejects_replacement_for_a_different_assertion(ledger, make_row):
-    """Supersession corrects a call on the *same* assertion: a replacement
-    naming a different compound or domain would silently remove an
-    unrelated assertion from the current-best view and write a false
-    "conflict existed" pointer into the audit trail."""
+    """Supersession corrects a call on the *same* assertion — the ledger
+    stores one row per (compound, target domain, assay, outcome) assertion
+    and outcome is the field being corrected, so a replacement differing in
+    compound, domain, or assay would silently remove an unrelated assertion
+    from the current-best view and write a false "conflict existed" pointer
+    into the audit trail."""
     (old_id,) = ledger.append([make_row()])
     for field, value in (
         ("compound_id", CAFFEINE_INCHIKEY),
         ("target_domain_id", CABDF1_BD2),
+        ("assay_method", "ITC"),
+        ("assay_observable", "Kd"),
     ):
         with pytest.raises(LedgerError, match="same compound and target domain"):
             ledger.supersede(old_id, make_row(**{field: value}))
@@ -321,6 +388,36 @@ def test_supersede_allow_key_change_escape_hatch(ledger, make_row):
     assert history[new_id]["compound_id"] == CAFFEINE_INCHIKEY
     assert history[old_id]["superseded_by"] == new_id
     assert old_id not in {r["id"] for r in ledger.query()}
+
+
+def test_supersede_cross_assay_refutation_via_explicit_escape_hatch(
+    ledger, make_row
+):
+    """A better measurement from a *different* assay (an ITC dose-response
+    contradicting an NMR-CSP screen call) asserts a different (compound,
+    domain, assay) assertion, so it is rejected by default — but it remains
+    possible via allow_key_change=True, making the cross-assay supersession
+    deliberate and recorded in the audit trail."""
+    (old_id,) = ledger.append([make_row()])
+    itc_refutation = make_row(
+        assay_method="ITC",
+        assay_observable="Kd",
+        outcome="inactive",
+        value=100.0,
+        units="uM",
+        threshold_value=50.0,
+        threshold_comparator=">",
+        confidence_reason="ITC dose-response: no binding at 50 uM",
+        run_id="run-2026-10-31-004",
+    )
+    with pytest.raises(LedgerError, match="same compound and target domain"):
+        ledger.supersede(old_id, itc_refutation)
+
+    new_id = ledger.supersede(old_id, itc_refutation, allow_key_change=True)
+    history = {r["id"]: r for r in ledger.query(include_superseded=True)}
+    assert history[old_id]["superseded_by"] == new_id
+    assert [r["id"] for r in ledger.query()] == [new_id]
+    assert ledger.query()[0]["assay_method"] == "ITC"
 
 
 def test_supersede_validates_new_row_atomically(ledger, make_row):

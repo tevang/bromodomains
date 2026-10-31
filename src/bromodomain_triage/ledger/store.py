@@ -207,17 +207,25 @@ class Ledger:
         (append-only history, design decision #3). Returns the new row id.
 
         The replacement must be better evidence of the *same* assertion
-        (spec): ``compound_id`` and ``target_domain_id`` must match the
+        (spec): the ledger stores one row per (compound, target domain,
+        assay, outcome) assertion, so ``compound_id``, ``target_domain_id``
+        and the assay (``assay_method``/``assay_observable``) must match the
         superseded row, otherwise the default current-best view would
         silently lose an unrelated assertion while the audit trail records
-        a conflict that never existed. Pass ``allow_key_change=True`` only
-        for the rare correction that must itself fix a mis-typed key.
+        a conflict that never existed. ``outcome`` is exempt: correcting
+        the call is the point of supersession. Pass
+        ``allow_key_change=True`` only for a deliberate cross-assertion
+        supersession — the rare fix of a mis-typed key, or an explicit
+        cross-assay refutation (e.g. an ITC row contradicting an NMR-CSP
+        call) that must retire the older assertion from the current-best
+        view.
 
         Raises :class:`LedgerValidationError` if ``new_row`` is invalid, and
         :class:`LedgerError` if ``row_id`` does not exist, is already
-        superseded, or names a different compound/domain than ``new_row``
-        without ``allow_key_change``. Raw ``sqlite3`` errors are wrapped as
-        :class:`LedgerError`, never leaked.
+        superseded, or asserts about a different compound, target domain,
+        or assay than ``new_row`` without ``allow_key_change``. Raw
+        ``sqlite3`` errors are wrapped as :class:`LedgerError`, never
+        leaked.
         """
         violations = [f"new_row: {v}" for v in validate_row(new_row)]
         if violations:
@@ -230,7 +238,8 @@ class Ledger:
             # Existence and identity checks run inside the write transaction
             # so a second handle cannot supersede the row in between.
             existing = self._conn.execute(
-                "SELECT id, compound_id, target_domain_id, superseded_by"
+                "SELECT id, compound_id, target_domain_id, assay_method,"
+                " assay_observable, superseded_by"
                 " FROM evidence_row WHERE id = ?",
                 (row_id,),
             ).fetchone()
@@ -245,15 +254,23 @@ class Ledger:
                 mismatched = [
                     f"{field} {new_row[field]!r} != superseded row's"
                     f" {existing[field]!r}"
-                    for field in ("compound_id", "target_domain_id")
+                    for field in (
+                        "compound_id",
+                        "target_domain_id",
+                        "assay_method",
+                        "assay_observable",
+                    )
                     if new_row[field] != existing[field]
                 ]
                 if mismatched:
                     raise LedgerError(
-                        "supersede: the replacement must assert about the same"
-                        " compound and target domain as the row it supersedes"
-                        f" ({'; '.join(mismatched)}); pass allow_key_change=True"
-                        " to explicitly correct a mis-typed key"
+                        "supersede: the replacement must be evidence of the"
+                        " same assertion as the row it supersedes — the same"
+                        " compound and target domain and the same assay"
+                        f" (method and observable): {'; '.join(mismatched)};"
+                        " pass allow_key_change=True to explicitly supersede"
+                        " across assertions (a mis-typed key correction or a"
+                        " deliberate cross-assay refutation)"
                     )
             violations = run_violations + self._check_runs_against_db(runs)
             if violations:
@@ -364,6 +381,11 @@ class Ledger:
         ``INSERT`` would race. Raw ``sqlite3`` errors are wrapped as
         :class:`LedgerError` so the storage exception type never leaks
         across the API boundary; ledger errors pass through unchanged.
+        A failure raised at the implicit ``COMMIT`` is rolled back
+        explicitly first — ``commit()`` itself raises without rolling back,
+        which would otherwise leave the connection inside a transaction and
+        wedge every later write on "cannot start a transaction within a
+        transaction".
         """
         try:
             self._conn.execute("BEGIN IMMEDIATE")
@@ -372,6 +394,16 @@ class Ledger:
         except LedgerError:
             raise
         except sqlite3.Error as exc:
+            # Failures inside the body are already rolled back by the
+            # connection's own context manager; a failure at the implicit
+            # COMMIT is not (SQLite does not auto-rollback a failed COMMIT
+            # and CPython's commit() raises without rolling back), so the
+            # transaction would stay open and every later BEGIN IMMEDIATE
+            # would fail with a misleading "cannot start a transaction
+            # within a transaction". Roll back when one is still open so a
+            # wrapped write failure leaves the handle usable.
+            if self._conn.in_transaction:
+                self._conn.rollback()
             raise LedgerError(f"write transaction failed: {exc}") from exc
 
     def _insert_row(self, row_id: str, row: Mapping[str, object]) -> None:
