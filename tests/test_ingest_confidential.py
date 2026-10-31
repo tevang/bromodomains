@@ -15,6 +15,7 @@ from bromodomain_triage.ingest import (
     ingest_screen,
     is_confidential,
 )
+from bromodomain_triage.ingest.confidential import _INCHIKEY_SKELETON_RE
 from bromodomain_triage.ledger import Ledger
 from bromodomain_triage.ledger import init_db as init_ledger
 from bromodomain_triage.targets import load_seed
@@ -249,3 +250,53 @@ def test_bare_skeleton_of_public_only_compound_passes(stores):
     skeleton = compound_id[:14]
     assert registry.inhouse_compound_ids_on_skeleton(skeleton) == []
     assert assert_egress_allowed(skeleton, registry) == skeleton
+
+
+# -- review finding H1: skeleton-SHAPED text that is actually a structure --------
+
+# 14 heavy atoms written with bare uppercase element symbols only, so both
+# match ``^[A-Z]{14}$`` — yet they are SMILES (n-tetradecane and
+# 1-aminotridecane), not InChIKey skeletons.
+TETRADECANE_SMILES = "CCCCCCCCCCCCCC"
+AMINOTRIDECANE_SMILES = "CCCCCCCCCCCCCN"
+
+
+def test_skeleton_shaped_smiles_of_inhouse_compound_is_refused(stores):
+    """Review finding H1 (fail-closed regression): a 14-bare-uppercase-atom
+    SMILES matches the bare-skeleton regex syntactically but is a
+    STRUCTURE. Before the fix it was dispatched as a skeleton id: the
+    skeleton query found nothing (no InChIKey starts with SMILES text),
+    the guard passed, and the SMILES was echoed back as its own
+    compound_id — a confidential structure escaping. It must instead be
+    standardised and refused on the resolved parent skeleton."""
+    _, registry = stores
+    compound_id = registry.curate(
+        TETRADECANE_SMILES,
+        source_kind="in_house",
+        library_or_catalogue="DSI-poised Enamine (Enamine)",
+        plate="Plate 9",
+        well="A3",
+    )
+    # The ambiguous form: 14 chars, all A-Z, NOT a full InChIKey — and a
+    # valid SMILES whose standardised parent is the registered compound.
+    assert _INCHIKEY_SKELETON_RE.match(TETRADECANE_SMILES)
+    assert not INCHIKEY_RE.match(TETRADECANE_SMILES)
+    assert standardise_structure(TETRADECANE_SMILES).inchikey == compound_id
+    with pytest.raises(EgressRefused) as exc_info:
+        assert_egress_allowed(TETRADECANE_SMILES, registry)
+    # Refused as the RESOLVED compound, not as the echoed input text.
+    assert exc_info.value.compound_id == compound_id
+    assert exc_info.value.compound_id != TETRADECANE_SMILES
+
+
+def test_unrelated_skeleton_shaped_smiles_returns_resolved_compound_id(stores):
+    """Review finding H1 (fail-open side preserved): an unrelated
+    14-bare-uppercase-atom SMILES the registry has never seen passes —
+    with its REAL resolved compound_id, not the input echoed back."""
+    _, registry = stores
+    assert _INCHIKEY_SKELETON_RE.match(AMINOTRIDECANE_SMILES)
+    expected = standardise_structure(AMINOTRIDECANE_SMILES).inchikey
+    returned = assert_egress_allowed(AMINOTRIDECANE_SMILES, registry)
+    assert returned == expected  # the real resolved id
+    assert returned != AMINOTRIDECANE_SMILES  # never the echoed input
+    assert INCHIKEY_RE.match(returned)

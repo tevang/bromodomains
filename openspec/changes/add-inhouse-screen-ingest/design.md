@@ -130,6 +130,13 @@ capability's public input surface (design decision 1).
    a structure derived from it)"). Skeleton-level confidentiality is deliberately
    stricter than compound-level: an achiral public analogue of an in-house chiral
    compound is also refused — fail-closed is correct for confidential structures.
+   Dispatch disambiguation (review finding H1): guard input of skeleton shape (14
+   bare uppercase chars) is tried as a structure FIRST; only if the standardiser
+   rejects it with a chemistry error is it treated as the id-like bare skeleton
+   (the G3 `compound_id[:14]` form). Otherwise a 14-bare-uppercase-atom SMILES
+   (e.g. n-tetradecane, `CCCCCCCCCCCCCC`) would be skeleton-matched on text no
+   InChIKey can start with — the guard passing fail-open — and echoed back as
+   its own compound_id.
    (c) raises `EgressRefused(compound_id)` when confidential and the
    flag is false. This change introduces the guard and uses it in its own tests;
    later capabilities that call external services MUST call it first (their specs

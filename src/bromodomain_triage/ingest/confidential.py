@@ -16,7 +16,14 @@ fragment standardises to the same confidential parent and is still
 refused. A bare 14-char InChIKey connectivity SKELETON argument (the
 first InChIKey block, exactly what ``compound_id[:14]`` yields) is
 matched directly at skeleton level — it is an id-like query, not a
-structure, so it never reaches the standardiser. Confidentiality itself
+structure. But skeleton-SHAPED text is tried as a structure FIRST and
+only text the standardiser rejects with a chemistry error falls back to
+the skeleton branch (review finding H1, fail-closed): a
+14-bare-uppercase-atom SMILES such as ``CCCCCCCCCCCCCC`` matches
+``^[A-Z]{14}$`` yet is a structure, and must be skeleton-checked on its
+standardised parent rather than queried as literal skeleton text (which
+no InChIKey can start with — the guard would pass) and echoed back as
+its own compound_id. Confidentiality itself
 is matched on that skeleton (review finding F3, design decision 5):
 block 2
 encodes stereochemistry, so a stereo-stripped sketch of an in-house
@@ -35,7 +42,11 @@ from __future__ import annotations
 
 import re
 
-from bromodomain_triage.chemistry import CompoundRegistry, standardise_structure
+from bromodomain_triage.chemistry import (
+    CompoundRegistry,
+    StandardisationError,
+    standardise_structure,
+)
 from bromodomain_triage.chemistry.standardise import INCHIKEY_RE
 
 from .errors import EgressRefused
@@ -78,10 +89,19 @@ def assert_egress_allowed(
     ``compound_id[:14]`` yields), or a structure (SMILES/molblock).
     Structure arguments are standardised through chemistry-curation
     first, so a salt of an in-house fragment resolves to the confidential
-    parent and is refused. A bare skeleton is matched directly at
-    skeleton level — it is an id-like query, not a structure, and is
-    never handed to the standardiser (which would fail it with a
-    chemistry error). Confidentiality is matched on the 14-char
+    parent and is refused. Dispatch order, fail-closed on the shape
+    ambiguity (review finding H1): a full InChIKey is taken as the id;
+    EVERYTHING else is tried as a structure through the standardiser
+    first, and only skeleton-shaped text that the standardiser rejects
+    with a chemistry error falls back to the bare-skeleton branch (never
+    resolvable as a structure — exactly the id-like ``compound_id[:14]``
+    form). A 14-bare-uppercase-atom SMILES (e.g. ``CCCCCCCCCCCCCC``)
+    therefore resolves as a structure and is checked on the resolved
+    parent skeleton instead of being echoed back as its own compound_id
+    after a skeleton query no InChIKey can match (fail-open). A bare
+    skeleton is matched directly at
+    skeleton level — it is an id-like query, not a structure.
+    Confidentiality is matched on the 14-char
     InChIKey skeleton (review finding F3): ANY registered compound
     sharing the resolved skeleton that carries an in-house alias makes
     the transmission confidential, so a stereo-stripped export of an
@@ -100,16 +120,26 @@ def assert_egress_allowed(
         )
     text = structure_or_id.strip()
     if INCHIKEY_RE.match(text):
+        # Full compound id (block1-block2-flag): the skeleton is block 1.
         resolved = text
         skeleton = resolved.split("-", 1)[0]
-    elif _INCHIKEY_SKELETON_RE.match(text):
-        # Bare 14-char connectivity skeleton (e.g. compound_id[:14]):
-        # refusal is decided on the skeleton directly; it is NOT a
-        # structure and must never reach the standardiser.
-        resolved = skeleton = text
     else:
-        resolved = standardise_structure(text).inchikey
-        skeleton = resolved.split("-", 1)[0]
+        try:
+            # Structure first, fail-closed (review finding H1): text of
+            # skeleton shape (14 bare uppercase chars) that PARSES
+            # chemically — e.g. the SMILES CCCCCCCCCCCCCC — is a
+            # structure; matching it as skeleton text would query a
+            # prefix no InChIKey can have (guard passes) and echo the
+            # SMILES back as its own compound_id (fail-open).
+            resolved = standardise_structure(text).inchikey
+            skeleton = resolved.split("-", 1)[0]
+        except StandardisationError:
+            if not _INCHIKEY_SKELETON_RE.match(text):
+                raise
+            # Bare 14-char connectivity skeleton (compound_id[:14]):
+            # chemically unparseable, id-like — refusal is decided on
+            # the skeleton directly.
+            resolved = skeleton = text
     # Skeleton = the 14-char connectivity hash (first InChIKey block);
     # the registry returns in-house ids on that skeleton, which includes
     # the resolved compound itself whenever it is confidential by
