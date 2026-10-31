@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Multi-agent workflow that assembles bromodomain ligand evidence and triages in-house NMR fragment-screening hits"
 requires-python = ">=3.12"
 dependencies = [
+    "gemmi>=0.7.5",
     "medchem>=2.1.1",
     "rdkit>=2024.3.5",
 ]

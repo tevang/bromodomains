@@ -1,0 +1,35 @@
+{
+  "store_path": "data/structures/structure_evidence.jsonl",
+  "total_entries": 2341,
+  "mined_entries": 349,
+  "resumed_entries": 1992,
+  "failed_entries": {},
+  "records": 7818,
+  "retained": 2261,
+  "excluded": 5557,
+  "exclusion_reasons": {
+    "list": 5487,
+    "heavy_atom_floor": 60,
+    "cofactor": 10
+  },
+  "campaigns": {
+    "none": 6079,
+    "fragment_screening": 63,
+    "pandda_group_deposition": 1602,
+    "xchem_fragment_screen": 74
+  },
+  "kac_asn_failures": {
+    "Q9UIF8:2058-2166": "yn_window_undetected",
+    "Q8WWQ0:1316-1423": "yn_window_undetected",
+    "P51532:1453-1566": "yn_window_undetected",
+    "O15164:899-1006": "yn_window_undetected",
+    "P51531:1378-1508": "yn_window_undetected",
+    "Q9UIF9:1791-1899": "yn_window_undetected",
+    "Q5A4W8:206-317": "yn_window_undetected",
+    "Q5A4W8:383-494": "yn_window_undetected",
+    "Q9UPN9:957-1082": "yn_window_undetected"
+  },
+  "contact_coverage_records": 1916,
+  "anchor_verified": true,
+  "anchor_detail": "5R4Z/GWA: 9 contacts [1008, 1009, 1013, 1017, 1018, 1021, 1063, 1064, 1074], contacts_kac_asn=True (Asn 1064), retrieved 2026-10-31"
+}
