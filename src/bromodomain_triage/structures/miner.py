@@ -30,13 +30,20 @@ from bromodomain_triage.targets.seed import TargetSeed, load_seed
 
 from . import rcsb
 from .campaign import derive_campaign
-from .errors import AnchorMismatchError, RcsbError, StoreValidationError
+from .errors import (
+    AnchorMismatchError,
+    RcsbError,
+    StoreValidationError,
+    StructureMiningError,
+)
 from .exclusions import ADDITIVE_LIST_VERSION, HEAVY_ATOM_FLOOR, exclusion_reason
 from .kac_asn import (
     KAC_ASN_BASIS_HEURISTIC,
+    KAC_ASN_TOLERANCE,
+    KAC_ASN_WINDOW,
     locate_kac_asn,
 )
-from .mmcif import ParsedEntry, compute_chain_contacts, parse_mmcif
+from .mmcif import CONTACT_CUTOFF_A, ParsedEntry, compute_chain_contacts, parse_mmcif
 from .store import (
     DEFAULT_STORE_PATH,
     compile_store,
@@ -51,6 +58,32 @@ _logger = logging.getLogger(__name__)
 DEFAULT_WORK_DIR = Path("data/structures/.work")
 
 MINER_AGENT = "structure-evidence-mining"
+
+#: Fingerprint of the mining rules baked into every record's ``miner``
+#: token (decision 5/6, review round 1): exclusion list version, heavy-
+#: atom floor, KAc-Asn window/tolerance and the contact-engine mapping
+#: rule. Resumption of a shard is only granted when the shard's stored
+#: ``miner`` matches this fingerprint — after any engine/rule change the
+#: stale shard re-mines automatically instead of silently surviving a
+#: refresh (review round 1, F6).
+MINER_RULE_FINGERPRINT = (
+    f"exclusions_v{ADDITIVE_LIST_VERSION}"
+    f"|floor_{HEAVY_ATOM_FLOOR}"
+    f"|kac_{KAC_ASN_WINDOW[0]}-{KAC_ASN_WINDOW[1]}+-{KAC_ASN_TOLERANCE}"
+    f"|cutoff_{CONTACT_CUTOFF_A}"
+    f"|struct_ref_auth-strand"
+)
+
+
+def _miner_token(record: dict) -> str:
+    return str(record.get("miner") or "")
+
+
+def _shard_rule_is_current(records: list[dict]) -> bool:
+    """True when every shard record was mined under the CURRENT rules."""
+    return all(
+        MINER_RULE_FINGERPRINT in _miner_token(record) for record in records
+    )
 
 #: The normative scenario anchor of the spec (decision 6): entry 5R4Z,
 #: retained ligand GWA, exactly nine contacting domain residues, and
@@ -115,6 +148,12 @@ def _choose_domain_hit(
                 saw_unmapped = True
             continue
         accession = contact.accession or ""
+        if not accession:
+            # A struct_ref_seq row with no pdbx_db_accession carries no
+            # usable UniProt identity — a mapping failure, never an
+            # empty-token unseeded accession (review round 1, F5).
+            saw_unmapped = True
+            continue
         domains = by_accession.get(accession)
         if not domains:
             saw_unseeded.add(accession)
@@ -205,10 +244,8 @@ def mine_entry(
             "retrieval_date": retrieval_date,
             "retrieved_at": retrieved_at,
             "miner": (
-                f"bromodomain_triage.structures.miner v1"
-                f" (exclusion_list v{ADDITIVE_LIST_VERSION},"
-                f" heavy_atom_floor {HEAVY_ATOM_FLOOR},"
-                f" contact_cutoff 4.5A, kac_asn heuristic + tolerance)"
+                f"bromodomain_triage.structures.miner v2"
+                f" ({MINER_RULE_FINGERPRINT})"
             ),
         }
         if reason is not None:
@@ -343,6 +380,10 @@ class MiningReport:
     campaigns: dict[str, int] = field(default_factory=dict)
     kac_asn_failures: dict[str, str] = field(default_factory=dict)
     contact_coverage_records: int = 0
+    #: Census of ``skip_reason`` on retained records without a resolved
+    #: domain contact (review round 1, F9 — a systematic mapping
+    #: regression moves a counter here instead of hiding in the counts).
+    skip_reasons: dict[str, int] = field(default_factory=dict)
     anchor_verified: bool = False
     anchor_detail: str = ""
 
@@ -411,7 +452,17 @@ def mine_pf00439_dataset(
     def _mine_one(pdb_id: str) -> str:
         shard = _shard_path(work_dir, pdb_id)
         if shard.exists() and not force:
-            return "resumed"
+            with open(shard, encoding="utf-8") as handle:
+                cached = [
+                    json.loads(line) for line in handle if line.strip()
+                ]
+            # Decision 9 / review round 1 (F6): a shard only resumes the
+            # entry when it was mined under the CURRENT rule fingerprint;
+            # any engine/rule change silently re-mines instead of reusing
+            # stale records. An EMPTY shard (entry with no ligands) stays
+            # resumed regardless of the fingerprint.
+            if not cached or _shard_rule_is_current(cached):
+                return "resumed"
         try:
             records = mine_entry(
                 pdb_id,
@@ -420,7 +471,10 @@ def mine_pf00439_dataset(
                 fetch_ccd_smiles=cached_smiles,
                 retrieval_date=retrieval_date,
             )
-        except RcsbError as exc:
+        except (RcsbError, StructureMiningError) as exc:
+            # Per-entry failures are recorded, never abort the whole run
+            # (review round 1, F5 — parse/validation errors on one entry
+            # no longer kill the full refresh).
             report.failed_entries[pdb_id] = str(exc)
             return "failed"
         _write_shard(records, shard)
@@ -465,6 +519,9 @@ def mine_pf00439_dataset(
             report.retained += 1
             if record["contact_count"]:
                 report.contact_coverage_records += 1
+            if record.get("skip_reason"):
+                key = str(record["skip_reason"]).split(":")[0]
+                report.skip_reasons[key] = report.skip_reasons.get(key, 0) + 1
             if record["kac_asn_position"] is None and record["target_domain_id"]:
                 report.kac_asn_failures[record["target_domain_id"]] = str(
                     record["kac_asn_basis"]

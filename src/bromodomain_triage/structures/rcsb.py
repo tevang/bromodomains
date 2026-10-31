@@ -163,14 +163,17 @@ def _request(url: str, payload: dict | None) -> bytes:
             )
             with urllib.request.urlopen(request, timeout=_TIMEOUT_S) as response:
                 body = response.read()
-            if not body:
+                status = response.status
+            if status == 204 and payload is not None:
                 # The Search API answers POSTs with HTTP 204 (empty body)
-                # for zero-match queries — a legitimate empty result set,
-                # parsed by JSON callers as ``{}``. GETs are resources
-                # that deterministically contain data; empty is a failure.
-                if payload is not None:
-                    return b"{}"
-                raise RcsbError(f"empty response body from {url}")
+                # for zero-match queries — a legitimate empty result set.
+                # The sentinel ``{}`` MUST NOT be synthesised for any
+                # other shape: a schema-drifted 200 body lacking
+                # ``result_set`` raises in ``parse_search_response`` below
+                # rather than being read as "no hits" (review round 1).
+                return b"{}"
+            if not body:
+                raise RcsbError(f"empty response body from {url} (HTTP {status})")
             return body
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
@@ -198,8 +201,10 @@ def search_pfam_entries(
         body = json.loads(request(SEARCH_API, _pfam_search_payload(pfam_id)))
     except json.JSONDecodeError as exc:
         raise RcsbError(f"search API returned malformed JSON: {exc}") from exc
-    if "result_set" not in body:
-        return []  # HTTP 204 zero-match (empty body parsed as {})
+    if body == {}:
+        return []  # HTTP 204 zero-match sentinel from ``_request``
+    # Any non-empty body lacking ``result_set`` is schema drift, not a
+    # zero match — ``parse_search_response`` raises.
     return parse_search_response(body)
 
 
@@ -220,8 +225,10 @@ def search_exact_structure(
         body = json.loads(request(SEARCH_API, _chemical_search_payload(smiles)))
     except json.JSONDecodeError as exc:
         raise RcsbError(f"search API returned malformed JSON: {exc}") from exc
-    if "result_set" not in body:
-        return []  # HTTP 204 zero-match (empty body parsed as {})
+    if body == {}:
+        return []  # HTTP 204 zero-match sentinel from ``_request``
+    # Any non-empty body lacking ``result_set`` is schema drift, not a
+    # zero match — ``parse_search_response`` raises.
     return parse_search_response(body)
 
 

@@ -20,8 +20,10 @@ What is extracted per entry:
   guessed, design risk section / decision 4);
 - the verbatim ``_struct.title`` for campaign derivation (decision 7).
 
-Only the FIRST model (``pdbx_PDB_model_num``) is used; alternate
-conformers keep their primary (unset / ``A`` / ``1``) alt id.
+Only the FIRST model (``pdbx_PDB_model_num``) is used; for polymer
+residues only the primary (unset / ``A`` / ``1``) alt id is kept, while a
+ligand instance with NO primary-alt atoms at all keeps its own alternate
+conformer atoms (one record per instance, decision 2).
 
 Contact engine: per ligand instance, heavy-atom distances to every polymer
 chain residue; a residue contacts the ligand when the minimum heavy-atom
@@ -60,7 +62,7 @@ class RefSeqSegment:
     ins codes; such chains are left unmapped, never guessed.
     """
 
-    strand_id: str  # label_asym_id the segment applies to
+    strand_id: str  # pdbx_strand_id the segment was recorded under (auth chain id)
     label_begin: int
     label_end: int
     db_begin: int
@@ -104,7 +106,16 @@ class PolymerChain:
 
 @dataclass
 class ParsedEntry:
-    """The mined mmCIF model: chains, ligands, UniProt segments, title."""
+    """The mined mmCIF model: chains, ligands, UniProt segments, title.
+
+    ``ref_seq_segments`` is keyed by ``label_asym_id`` — resolved at parse
+    time from the ``pdbx_strand_id`` (AUTH chain id) used by
+    ``_struct_ref_seq`` rows: deposits are free to use either id space for
+    the strand (e.g. several XChem/FragLite depositions have
+    ``label_asym`` A,B,C,D with ``pdbx_strand_id`` A,B,D,E), so each
+    chain's segments are those recorded under its ``auth_asym_id``,
+    falling back to its own ``label_asym_id``.
+    """
 
     pdb_id: str
     title: str
@@ -141,6 +152,9 @@ def parse_mmcif(pdb_id: str, text: str) -> ParsedEntry:
         title = _cell(struct_table[0], stags, "title").replace("\n", " ")
 
     # Entity types: id -> type ('polymer' / 'non-polymer' / 'water' / ...)
+#    UniProt alignment segments are recorded under ``pdbx_strand_id``
+#    (auth chain id); they are resolved onto label_asym ids once chains
+#    are known (see ParsedEntry).
     entity_types: dict[str, str] = {}
     entity_table = block.find_mmcif_category("_entity.")
     if len(entity_table):
@@ -148,8 +162,9 @@ def parse_mmcif(pdb_id: str, text: str) -> ParsedEntry:
         for row in entity_table:
             entity_types[_cell(row, etags, "id")] = _cell(row, etags, "type")
 
-    # UniProt alignment segments per chain (label asym).
-    segments: dict[str, list[RefSeqSegment]] = {}
+    # UniProt alignment segments per AUTH strand (pdbx_strand_id);
+    # resolved onto label_asym ids at the end of this function.
+    segments_by_strand: dict[str, list[RefSeqSegment]] = {}
     seg_table = block.find_mmcif_category("_struct_ref_seq.")
     if len(seg_table):
         gtags = {t.split(".")[1]: i for i, t in enumerate(seg_table.tags)}
@@ -175,7 +190,7 @@ def parse_mmcif(pdb_id: str, text: str) -> ParsedEntry:
             )
             if not strand or None in (label_begin, label_end, db_begin, db_end):
                 continue
-            segments.setdefault(strand, []).append(
+            segments_by_strand.setdefault(strand, []).append(
                 RefSeqSegment(
                     strand_id=strand,
                     label_begin=int(label_begin),
@@ -193,16 +208,20 @@ def parse_mmcif(pdb_id: str, text: str) -> ParsedEntry:
         raise MmcifParseError(f"{pdb_id}: no atom_site category in mmCIF")
     tags = {t.split(".")[1]: i for i, t in enumerate(atom_table.tags)}
     chains: dict[str, PolymerChain] = {}
+    # Ligand atoms per instance, split into primary-alt (unset/A/1) and
+    # alternate-conformer buckets. The alt-loc filter is applied PER
+    # INSTANCE: an instance fully modelled in an alternate conformer (no
+    # primary atoms at all) keeps its own alt atoms so the instance still
+    # yields exactly one record (decision 2) instead of vanishing.
     ligand_atoms: dict[
-        tuple[str, str, str, str, str], list[tuple[float, float, float]]
+        tuple[str, str, str, str, str],
+        dict[str, list[tuple[float, float, float]]],
     ] = {}
     for row in atom_table:
         model_num = _cell(row, tags, "pdbx_PDB_model_num")
         if model_num and model_num != "1":
             continue
         alt = _cell(row, tags, "label_alt_id")
-        if alt not in ("", "A", "1"):
-            continue  # primary conformer only
         if _cell(row, tags, "type_symbol").upper() == "H":
             continue  # heavy-atom contacts only
         try:
@@ -215,7 +234,10 @@ def parse_mmcif(pdb_id: str, text: str) -> ParsedEntry:
             continue
         entity_id = _cell(row, tags, "label_entity_id")
         label_asym = _cell(row, tags, "label_asym_id")
+        primary = alt in ("", "A", "1")
         if entity_types.get(entity_id) == "polymer":
+            if not primary:
+                continue  # primary conformer only for polymer chains
             chain = chains.setdefault(
                 label_asym,
                 PolymerChain(
@@ -239,7 +261,8 @@ def parse_mmcif(pdb_id: str, text: str) -> ParsedEntry:
                 _cell(row, tags, "label_comp_id"),
                 entity_id,
             )
-            ligand_atoms.setdefault(key, []).append(xyz)
+            bucket = ligand_atoms.setdefault(key, {"primary": [], "alt": []})
+            bucket["primary" if primary else "alt"].append(xyz)
         # waters (entity type 'water') and branched entities are not ligands
 
     ligands = [
@@ -249,12 +272,26 @@ def parse_mmcif(pdb_id: str, text: str) -> ParsedEntry:
             auth_seq=auth_seq,
             comp_id=comp,
             entity_id=entity_id,
-            atoms=tuple(xyzs),
+            # No primary-alt atoms → fall back to the instance's own alt
+            # set (fully alt-modelled instances are still one record).
+            atoms=tuple(buckets["primary"] or buckets["alt"]),
         )
-        for (label_asym, auth_asym, auth_seq, comp, entity_id), xyzs in sorted(
+        for (label_asym, auth_asym, auth_seq, comp, entity_id), buckets in sorted(
             ligand_atoms.items()
         )
     ]
+
+    # Resolve segments from their recorded AUTH strand id onto the chain
+    # label ids used everywhere below (contacts/provenance). A chain's
+    # segments are those keyed by its auth strand; entries whose strand id
+    # already IS the label id fall back to that key.
+    segments: dict[str, list[RefSeqSegment]] = {}
+    for label_asym, chain in chains.items():
+        chain_segments = segments_by_strand.get(chain.auth_asym)
+        if chain_segments is None:
+            chain_segments = segments_by_strand.get(label_asym)
+        if chain_segments:
+            segments[label_asym] = chain_segments
 
     return ParsedEntry(
         pdb_id=pdb_id.upper(),

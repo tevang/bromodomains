@@ -13,7 +13,11 @@ import pytest
 from bromodomain_triage.chemistry import init_db as init_registry
 from bromodomain_triage.chemistry.store import CompoundRegistry
 from bromodomain_triage.ledger import Ledger, init_db
-from bromodomain_triage.structures.errors import AnchorMismatchError
+from bromodomain_triage.structures.errors import (
+    AnchorMismatchError,
+    RcsbError,
+    StoreValidationError,
+)
 from bromodomain_triage.structures.ledger_writer import (
     ASSAY_METHOD,
     ASSAY_OBSERVABLE,
@@ -23,6 +27,7 @@ from bromodomain_triage.structures.miner import (
     ANCHOR_CCD,
     ANCHOR_PDB_ID,
     mine_entry,
+    mine_pf00439_dataset,
     verify_5r4z_anchor,
 )
 from tests.structures_helpers import make_seed, read_fixture
@@ -243,3 +248,150 @@ def test_write_structural_pose_rows_batch_atomic(records, ledger_and_registry):
             bad, ledger, registry, seed=make_seed(), run_id="run-test-003"
         )
     assert ledger.query({"evidence_type": "structural_pose"}) == []
+
+
+# --- dataset-level orchestration (F5/F6/F9, review round 1) --------------
+
+
+@pytest.fixture
+def fake_client(monkeypatch):
+    """Deterministic RCSB stub: one entry from the committed fixture. The
+    live 5R4Z anchor gate (normative, decision 6) is replaced with the
+    fixture's own anchor record so dataset-level plumbing is testable
+    offline; the anchor gate itself is tested directly below."""
+
+    import bromodomain_triage.structures.miner as miner_mod
+
+    monkeypatch.setattr(miner_mod, "ANCHOR_PDB_ID", "9ZZZ")
+    monkeypatch.setattr(miner_mod, "ANCHOR_CCD", "LGD")
+    monkeypatch.setattr(miner_mod, "ANCHOR_EXPECTED_CONTACTS", 2)
+    monkeypatch.setattr(
+        miner_mod, "verify_5r4z_anchor", lambda records, retrieval_date: None
+    )
+
+    class FakeClient:
+        PFAM_BROMODOMAIN = "PF00439"
+
+        def search_pfam_entries(self):
+            return ["9ZZZ"]
+
+        def download_mmcif(self, pdb_id, *, request=None):
+            return read_fixture("mini_9ZZZ.cif")
+
+        def fetch_ccd_smiles(self, comp_id, *, request=None):
+            return "CCO"
+
+        def search_exact_structure(self, smiles, *, request=None):
+            return []
+
+    return FakeClient()
+
+
+def test_dataset_run_records_per_entry_failure_not_abort(tmp_path, fake_client):
+    """A StoreValidationError-class engine failure on one entry is recorded
+    per-entry; the run no longer aborts (review round 1, F5)."""
+
+    class BrokenClient(fake_client.__class__):
+        def download_mmcif(self, pdb_id, *, request=None):
+            if pdb_id == "8XXX":
+                raise StoreValidationError("forced engine blow-up")
+            return super().download_mmcif(pdb_id, request=request)
+
+    report = mine_pf00439_dataset(
+        store_path=tmp_path / "store.jsonl",
+        work_dir=tmp_path / "work",
+        seed=make_seed(),
+        client=BrokenClient(),
+        concurrency=1,
+        entry_ids=["8XXX", "9ZZZ"],
+    )
+    assert report.failed_entries and "forced engine blow-up" in report.failed_entries["8XXX"]
+    assert report.mined_entries == 1  # the healthy entry still compiles
+
+
+def test_dataset_run_resumes_only_current_rule_fingerprint(tmp_path, fake_client):
+    """Decision 9 / F6: shards mined under an OLD rule fingerprint are
+    re-mined silently on the next refresh, not silently reused."""
+    work = tmp_path / "work"
+    store = tmp_path / "store.jsonl"
+
+    first = mine_pf00439_dataset(
+        store_path=store,
+        work_dir=work,
+        seed=make_seed(),
+        client=fake_client,
+        concurrency=1,
+        entry_ids=["9ZZZ"],
+    )
+    assert first.mined_entries == 1 and first.resumed_entries == 0
+
+    second = mine_pf00439_dataset(
+        store_path=store,
+        work_dir=work,
+        seed=make_seed(),
+        client=fake_client,
+        concurrency=1,
+        entry_ids=["9ZZZ"],
+    )
+    assert second.resumed_entries == 1  # current fingerprint: resumed
+
+    # Corrupt the stored fingerprint: the shard must NOT resume.
+    shard = work / "shards" / "9ZZZ.jsonl"
+    lines = shard.read_text(encoding="utf-8").splitlines()
+    import json as _json
+
+    stale = [
+        _json.dumps({**_json.loads(line), "miner": "stale rules 0xDEADBEEF"})
+        for line in lines
+        if line.strip()
+    ]
+    shard.write_text("\n".join(stale) + "\n", encoding="utf-8")
+
+    third = mine_pf00439_dataset(
+        store_path=store,
+        work_dir=work,
+        seed=make_seed(),
+        client=fake_client,
+        concurrency=1,
+        entry_ids=["9ZZZ"],
+    )
+    # Stale fingerprint: the entry RE-MINES instead of resuming (F6).
+    assert third.resumed_entries == 0 and third.mined_entries == 1
+    assert "9ZZZ" not in third.failed_entries
+    # The shard now carries the current fingerprint again.
+    assert _json.loads(shard.read_text(encoding="utf-8").splitlines()[0])[
+        "miner"
+    ] != "stale rules 0xDEADBEEF"
+
+
+def test_dataset_report_skip_reason_census(tmp_path, fake_client):
+    """The mining report aggregates skip_reason (review round 1, F9)."""
+    records_shard_dir = tmp_path / "work2"
+    shard_dir = records_shard_dir / "shards"
+    shard_dir.mkdir(parents=True)
+    import json as _json
+
+    entry_records = mine_entry(
+        "9ZZZ",
+        seed=make_seed(),
+        fetch_mmcif=lambda pdb_id: read_fixture("mini_9ZZZ.cif"),
+        fetch_ccd_smiles=lambda comp_id: "CCO",
+        retrieval_date="2026-10-31",
+        retrieved_at="2026-10-31T00:00:00+00:00",
+    )
+    (shard_dir / "9ZZZ.jsonl").write_text(
+        "".join(_json.dumps(r, sort_keys=True) + "\n" for r in entry_records),
+        encoding="utf-8",
+    )
+    report = mine_pf00439_dataset(
+        store_path=tmp_path / "store.jsonl",
+        work_dir=records_shard_dir,
+        seed=make_seed(),
+        client=fake_client,
+        concurrency=1,
+        entry_ids=["9ZZZ"],
+    )
+    assert report.skip_reasons  # census non-empty
+    assert report.skip_reasons.get("unseeded_uniprot") == 1
+    assert report.skip_reasons.get("insertion_coded_chain") == 1
+    assert report.skip_reasons.get("no_uniprot_mapping") == 1

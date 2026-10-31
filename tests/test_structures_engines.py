@@ -62,6 +62,15 @@ def parsed():
         ("UNK", HEAVY_ATOM_FLOOR, None),  # unlisted at/above the floor: kept
         ("LGD", 6, None),
         ("GWA", 16, None),
+        # Review round 1 (F4): redox agents and the [0-9]{1,2}PG PEG
+        # family — DTT was observed retained with kac_asn=true in 1X0J,
+        # 1PG (14 HA, above the floor) retained in 6Z8P.
+        ("DTT", 8, ("list:DTT", "redox")),
+        ("TCE", 9, ("list:TCE", "redox")),
+        ("BME", 5, ("list:BME", "redox")),
+        ("TFA", 6, ("list:TFA", "buffer")),
+        ("1PG", 14, ("list:1PG", "peg_family")),
+        ("PG13", 10, ("list:PG13", "peg_family")),
     ],
 )
 def test_exclusion_reasons(ccd, atoms, expected):
@@ -105,6 +114,33 @@ def test_contacts_cutoff_is_sharp(parsed):
     assert compute_chain_contacts(parsed, far, parsed.chains["A"]).contacts_label == ()
 
 
+def test_segments_resolved_via_auth_strand_id():
+    """pdbx_strand_id is the AUTH chain id: a chain whose label_asym
+    differs from its auth id (5S9P-style deposits) still maps through
+    its own segments (review round 1, F1)."""
+    parsed = parse_mmcif("9ZZY", read_fixture("mini_9ZZY.cif"))
+    # label_asym C / auth_asym A: strand "A" segments resolved onto C.
+    assert set(parsed.ref_seq_segments) == {"C"}
+    chain = parsed.chains["C"]
+    assert chain.label_asym == "C" and chain.auth_asym == "A"
+    ligand = next(l for l in parsed.ligands if l.comp_id == "LG2")
+    contact = compute_chain_contacts(parsed, ligand, chain)
+    assert contact.mapped is True
+    assert contact.accession == "P12346"
+    assert contact.contacts_uniprot == {5: 104, 6: 105}
+
+
+def test_fully_alt_modelled_ligand_instance_kept():
+    """An instance with ONLY alternate-conformer atoms still yields one
+    record with its own alt atoms (review round 1, F7); primary-alt
+    atoms still win when present."""
+    parsed = parse_mmcif("9ZZY", read_fixture("mini_9ZZY.cif"))
+    by_ccd = {lig.comp_id: lig for lig in parsed.ligands}
+    assert "ALT" in by_ccd
+    assert by_ccd["ALT"].heavy_atom_count == 6
+    assert by_ccd["LG2"].heavy_atom_count == 6
+
+
 # --- KAc-Asn detector (decision 6) ---------------------------------------
 
 
@@ -112,7 +148,7 @@ def test_contacts_cutoff_is_sharp(parsed):
     "sequence, expected",
     [
         ("AAAAYNAA", (5, KAC_ASN_BASIS_HEURISTIC)),  # N at idx 5, frac 0.75
-        ("AAYNAAAA", (3, KAC_ASN_BASIS_HEURISTIC)),  # frac 0.625
+        ("AAYNAAAA", (3, KAC_ASN_BASIS_HEURISTIC)),  # frac 0.5
         ("YNAAAAAA", (None, KAC_ASN_BASIS_UNDETECTED)),  # frac 0.25 outside window
         ("AAYNYNAA", (None, KAC_ASN_BASIS_AMBIGUOUS)),  # fracs 0.5 and 0.75
         ("AAAAAAAA", (None, KAC_ASN_BASIS_UNDETECTED)),
@@ -120,6 +156,43 @@ def test_contacts_cutoff_is_sharp(parsed):
 )
 def test_kac_asn_detector(sequence, expected):
     assert locate_kac_asn(sequence) == expected
+
+
+def test_kac_asn_detector_seeded_cabdf1_domains():
+    """The two seeded CaBdf1 domains MUST resolve (review round 1, F3 —
+    the primary screen targets must not record yn_window_undetected):
+    BD1 Asn at idx 44/112 (frac 0.402), BD2 Asn at 43/112 (frac 0.393).
+    Their non-BC-loop YN decoys at fracs 0.21/0.23 stay outside the
+    tolerance-widened window."""
+    from bromodomain_triage.targets.seed import load_seed
+
+    seed = load_seed()
+    domains = {
+        d.target_domain_id: d
+        for d in seed.records
+        if d.accession == "Q5A4W8"
+    }
+    assert set(domains) == {"Q5A4W8:206-317", "Q5A4W8:383-494"}
+    idx, basis = locate_kac_asn(domains["Q5A4W8:206-317"].domain_sequence)
+    assert (idx, basis) == (44, KAC_ASN_BASIS_HEURISTIC)
+    idx, basis = locate_kac_asn(domains["Q5A4W8:383-494"].domain_sequence)
+    assert (idx, basis) == (43, KAC_ASN_BASIS_HEURISTIC)
+
+
+def test_kac_asn_detector_specificity_kept():
+    """Window widening must admit no additional seeded-domain YN decoy
+    (F3): the domains whose ONLY YN dipeptides sit at frac < 0.30 or
+    > 0.80 must remain undetected."""
+    from bromodomain_triage.targets.seed import load_seed
+
+    seed = load_seed()
+    domains = {d.target_domain_id: d for d in seed.records}
+    # CECR2 BD1 — the only YN sits at frac 0.232 (outside the window).
+    idx, basis = locate_kac_asn(domains["P35817:312-423"].domain_sequence)
+    assert idx is None and basis == KAC_ASN_BASIS_UNDETECTED
+    # TRIM24 BD2 — a YN at frac 0.839 must NOT widen the window.
+    idx, basis = locate_kac_asn(domains["Q86U86:516-627"].domain_sequence)
+    assert (idx, basis) == (85, KAC_ASN_BASIS_HEURISTIC)
 
 
 # --- RCSB client parsing layer (offline, recorded payloads) --------------
@@ -131,14 +204,27 @@ def test_parse_search_response_fixture():
 
 
 def test_search_zero_match_204_yields_empty():
-    """The Search API answers zero-match POSTs with HTTP 204 (empty body);
-    ``_request`` maps that to ``{}`` and the search helpers to ``[]``."""
-    def empty(url, payload):
+    """The Search API answers zero-match POSTs with HTTP 204 (empty body),
+    which ``_request`` maps to the ``b"{}"`` sentinel; the search helpers
+    honour exactly that sentinel as a zero match (review round 1, F8)."""
+    def zero_match(url, payload):
         assert payload is not None  # 204 semantics apply to POSTs only
         return b"{}"
 
-    assert rcsb.search_exact_structure("Cc1ccccc1", request=empty) == []
-    assert rcsb.search_pfam_entries(request=empty) == []
+    assert rcsb.search_exact_structure("Cc1ccccc1", request=zero_match) == []
+    assert rcsb.search_pfam_entries(request=zero_match) == []
+
+
+def test_search_schema_drift_raises_not_zero_match():
+    """A non-empty body LACKING ``result_set`` is schema drift and raises —
+    it must be distinguishable from a legitimate 204 zero-match (F8):"""
+    def drifted(url, payload):
+        return b'{"new_shape": 1}'
+
+    with pytest.raises(RcsbError, match="result_set"):
+        rcsb.search_exact_structure("Cc1ccccc1", request=drifted)
+    with pytest.raises(RcsbError, match="result_set"):
+        rcsb.search_pfam_entries(request=drifted)
 
 
 def test_parse_search_response_refuses_truncated_page():

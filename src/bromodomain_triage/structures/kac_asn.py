@@ -2,13 +2,17 @@
 
 The conserved KAc asparagine of a bromodomain is the Asn immediately
 preceded by a Tyr (YN dipeptide) in the BC loop, which on the seeded
-canonical bromodomains lies in the second half of the domain sequence
-(fractional positions observed at first build: 0.739-0.774, e.g. ATAD2
-Asn at 85/115 = 0.739 → UniProt N1064; BRD4-BD1 Asn at 0.766). The rule
-window ``KAC_ASN_WINDOW`` — the core second quarter-to-half of the domain
-as stated in design decision 6 — is widened by ``KAC_ASN_TOLERANCE`` so
-the canonical BET-family Asn at 0.766 is covered (the tolerance and this
-motivation are the documented rule bounds).
+canonical bromodomains lies between ~0.39 and ~0.78 of the domain
+sequence (observed on the seeded domains: fungal CaBdf1 BD1 0.402,
+CaBdf1 BD2 0.393; ATAD2 Asn at 85/115 = 0.739 → UniProt N1064; BET
+family at 0.766-0.774). The rule window ``KAC_ASN_WINDOW`` — the middle
+fraction of the domain by sequence position as stated in design decision
+6 — is widened by ``KAC_ASN_TOLERANCE`` so the canonical BET-family Asn
+at 0.774 is covered (the bounds and this motivation are the documented
+rule bounds; window 0.35-0.75, tolerance 0.05, effective 0.30-0.80 — the
+lower bound sits between the fungal Asn at ~0.39-0.40 and the known
+non-BC-loop YN dipeptides of the seeded domains at 0.28 and below, e.g.
+CECR2-BD2's 0.277, so specificity is preserved).
 
 Detection is anchored on the spec scenario: 5R4Z GWA contacts nine domain
 residues including Asn1064 — the anchor is a NORMATIVE acceptance test and
@@ -24,14 +28,18 @@ affected records — never guessed (design risk section).
 from __future__ import annotations
 
 #: Core window: the Asn's fractional position ((i+2)/len over the domain
-#: sequence) must lie inside it — "the second quarter-to-half of the
-#: domain by sequence position" (design decision 6).
-KAC_ASN_WINDOW = (0.5, 0.75)
+#: sequence) must lie inside it — the middle fraction of the domain by
+#: sequence position (design decision 6). Lower bound 0.35: just below
+#: the seeded fungal CaBdf1 YN asparagines (0.393-0.402) yet above the
+#: known NON-BC-loop YN dipeptides of the seeded domains (0.277 CECR2
+#: BD2, 0.23, 0.21, 0.13); upper bound 0.75 covers the ATAD2 anchor Asn
+#: (0.739) inside the core window.
+KAC_ASN_WINDOW = (0.35, 0.75)
 
 #: Explicit tolerance widening the window (design decision 6): covers the
-#: canonical BET-family Asn observed at 0.766-0.774 at first build, which
-#: the core window alone would miss (the 5R4Z anchor Asn at 0.739 lies
-#: inside the core window; the tolerance does not affect it).
+#: canonical BET-family Asn observed at 0.766-0.774 at first build
+#: (effective window 0.30-0.80). CECR2-BD2's second YN at 0.277 stays
+#: outside, keeping that domain's detection unambiguous.
 KAC_ASN_TOLERANCE = 0.05
 
 #: ``kac_asn_basis`` recorded when the detector assigns a position

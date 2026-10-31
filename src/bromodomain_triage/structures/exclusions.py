@@ -21,7 +21,9 @@ from __future__ import annotations
 import re
 
 #: Version of the additive-exclusion class lists; bump on every change.
-ADDITIVE_LIST_VERSION = 1
+#: v2 (review round 1): redox/transfer agents DTT/TCE/BME/TFA added;
+#: PEG pattern extended to the ``[0-9]{1,2}PG`` family (e.g. 1PG).
+ADDITIVE_LIST_VERSION = 2
 
 #: Heavy-atom floor applied to ligands NOT in the class lists (design
 #: decision 5): unlisted ligands with fewer heavy atoms are excluded as
@@ -47,6 +49,19 @@ BUFFERS = frozenset(
         "MES",  "TRS",  "PIP",  "MOP",  "TCN",  "BCN",  "CHS",  "CPS",
         "CAC",  "CIT",  "ACT",  "FMT",  "OXC",  "TLA",  "MLI",  "SIN",
         "BCT",  "TCL",  "IMD",  "ACY",  "EDT",  "EGT",
+        "TFA",  # trifluoroacetate counter-ion (review round 1)
+    }
+)
+
+#: Redox agents and thiol/cryo additives used in crystallisation buffers
+#: (review round 1: DTT observed retained with kac_asn=true in deposited
+#: entries — a crystallisation reagent, never pocket evidence).
+REDOX = frozenset(
+    {
+        "DTT",  # dithiothreitol
+        "TCE",  # TCEP
+        "BME",  # beta-mercaptoethanol
+        "DTE",  # dithioerythritol (DTT stereoisomer)
     }
 )
 
@@ -89,9 +104,12 @@ COFACTORS = frozenset(
 )
 
 #: Pattern family for PEG polymer variants not enumerated above — the
-#: ``(P)EG(n)`` continuum (e.g. PE1-U, PG1-PG9 style ids share the
-#: P/G/E digit pattern). Applied as a LAST class resort before the floor.
-_PEG_PATTERN = re.compile(r"^(PEG|PEG\d+|PG\d+|PGE|P[0-9]{1,2}G|PE\d+P?|[0-9]{1,2}PE|PGM)$")
+#: ``(P)EG(n)`` continuum (e.g. PE1-U, PG1-PG9, 1PG-style ids share the
+#: P/G/E digit pattern; review round 1 added ``[0-9]{1,2}PG`` after 1PG
+#: was retained in 6Z8P). Applied as a LAST class resort before the floor.
+_PEG_PATTERN = re.compile(
+    r"^(PEG|PEG\d+|PG\d+|PGE|P[0-9]{1,2}G|PE\d+P?|[0-9]{1,2}PE|[0-9]{1,2}PG|PGM)$"
+)
 
 #: All non-cofactor list classes; membership is excluded with reason
 #: ``list:<CCD>`` (design decision 5 / spec "Additive exclusion").
@@ -100,6 +118,7 @@ LIST_CLASSES: dict[str, frozenset[str]] = {
     "buffer": BUFFERS,
     "cryoprotectant": CRYOPROTECTANTS,
     "detergent": DETERGENTS,
+    "redox": REDOX,
 }
 
 

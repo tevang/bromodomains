@@ -89,9 +89,12 @@ host. The equivalent public RCSB services are used directly over HTTPS:
    version constant; changes are reviewable diffs.
 6. **KAc-Asn detector rule (scenario-anchored).** The conserved acetyl-lysine-binding
    asparagine is detected on the domain's seeded sequence as the Asn immediately preceded
-   by a Tyr (YN dipeptide) within the BC-loop window of the domain (the second
-   quarter-to-half of the domain by sequence position; the rule and window bounds are
-   module constants with an explicit tolerance and a documented failure mode per target).
+   by a Tyr (YN dipeptide) within the BC-loop window of the domain (the middle fraction
+   of the domain by sequence position — module constants `KAC_ASN_WINDOW` 0.35-0.75 and
+   `KAC_ASN_TOLERANCE` 0.05, covering the fungal CaBdf1 BC-loop YN at frac ~0.39-0.40 as
+   well as the canonical BET/ATAD2 positions at ~0.74-0.77 while staying clear of the
+   known non-BC-loop YN decoys below ~0.28; review round 1, F3 — and a documented
+   failure mode per target).
    A mined ligand's `contacts_kac_asn` is true iff that Asn's UniProt position is in the
    contact set. The 5R4Z/GWA anchor (nine contacts, flag true) is a normative acceptance
    test: if live mining contradicts it, the miner HALTS with a mismatch report (same
@@ -124,7 +127,14 @@ host. The equivalent public RCSB services are used directly over HTTPS:
    idempotent per entry (re-mining an entry replaces exactly that entry's records and
    updates its retrieval date), so partial refreshes are cheap; a full run compiles the
    store from per-entry shard files under `.work/` before atomically replacing the
-   committed store (mkstemp+os.replace, same discipline as the other stores).
+   committed store (mkstemp+os.replace, same discipline as the other stores). Each
+   shard record carries a miner rule fingerprint (exclusion-list version, heavy-atom
+   floor, KAc-Asn window/tolerance, contact-engine mapping rule — review round 1, F6);
+   a shard only resumes when its fingerprint matches the current rules, so any engine
+   change automatically re-mines the affected entries instead of reusing stale shards.
+   Per-run mining reports (`data/structures/mining_report_*.json`) are UNCOMMITTED per
+   -run audit artefacts (git-ignored): they bake in the numbers of one run and would
+   silently diverge from refreshed stores if versioned (review round 1, F2).
 10. **Ledger row shape.** structural_pose rows: assay_method="crystallographic pose",
     assay_observable="domain contacts within 4.5A", value=null (units null),
     outcome=active, evidence_type=structural_pose, no threshold pair (allowed for
