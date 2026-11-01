@@ -19,6 +19,16 @@ and uses it to triage in-house NMR fragment-screening hits.
   `allow_external_egress` flag that defaults to false.
 - Data licences are tracked per source, separately from code licences: ChEMBL data is CC-BY-SA,
   SureChEMBL requires attribution, vendor catalogues carry their own terms.
+  Public bioactivity sources (add-bioactivity-db-mining): ChEMBL data is made available
+  under the Creative Commons Attribution-ShareAlike 3.0 Unported licence (CC-BY-SA-3.0,
+  www.ebi.ac.uk/chembl/about); BindingDB data curated by BindingDB staff is under
+  CC-BY-3.0-US and ChEMBL-imported content under CC-BY-SA-3.0, and BindingDB use REQUIRES
+  citing Liu et al., Nucleic Acids Res. 53:D1633–D1644 (2025)
+  (www.bindingdb.org/rwd/bind/info.jsp); PubChem data is governed by NCBI/NLM policy —
+  US Government content is in the public domain with acknowledgment requested, and
+  deposited records may carry depositor terms
+  (www.ncbi.nlm.nih.gov/home/about/policies); NCBI asks for no more than ~3 requests/second,
+  which the miner honours via pacing and retry/backoff.
 
 ## Capability list
 

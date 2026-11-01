@@ -1,0 +1,33 @@
+{
+ "getLindsByUniprotsResponse": {
+  "affinities": [
+   {
+    "query": "Bromodomain-containing protein 4",
+    "monomerid": "50092318",
+    "smile": "COc1cc2c(cc1-c1c(C)noc1C)[nH]c1ccnc(-c3cn[nH]c3)c12",
+    "affinity_type": "Ki",
+    "affinity": "114",
+    "pmid": "",
+    "doi": "10.7270/Q2CC0XV6"
+   },
+   {
+    "query": "Bromodomain-containing protein 4",
+    "monomerid": "50092327",
+    "smile": "CCc1noc(CC)c1-c1cc2[nH]c3ccnc(Cl)c3c2cc1OC",
+    "affinity_type": "Ki",
+    "affinity": ">10000",
+    "pmid": "",
+    "doi": "10.7270/Q2CC0XV6"
+   },
+   {
+    "query": "Bromodomain-containing protein 4",
+    "monomerid": "50092339",
+    "smile": "COc1cc2c(cc1-c1c(C)noc1C)[nH]c1ccncc12",
+    "affinity_type": "Ki",
+    "affinity": "850",
+    "pmid": "37720785",
+    "doi": ""
+   }
+  ]
+ }
+}

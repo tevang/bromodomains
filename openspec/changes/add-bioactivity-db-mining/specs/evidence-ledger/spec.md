@@ -11,6 +11,12 @@ and BindingDB identifiers with the same rigour as existing provenance kinds.
 
 The ledger SHALL reject any row lacking provenance or a writing agent identity.
 
+The provenance vocabulary additionally admits `pubchem_aid` (bare numeric PubChem assay
+ID, format `^[0-9]+$`) and `bindingdb_id` (BindingDB monomer ID `BDBM` prefix, format
+`^BDBM[0-9]+([#:]\S+)?$` — the optional `#` discriminant carries the affinity type and/or
+the publication reference such as `#doi:…`/`#pmid:…` so distinct reports of the same
+compound stay distinct); both identifier formats are checked at write time.
+
 #### Scenario: Rows without provenance are rejected
 
 - **GIVEN** a row that has no provenance field (no DOI, PDB ID, ChEMBL activity ID,

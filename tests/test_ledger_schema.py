@@ -132,7 +132,89 @@ def test_init_db_is_idempotent(tmp_path):
         ]
     finally:
         conn.close()
-    assert versions == [SCHEMA_VERSION]
+    assert sorted(versions) == list(range(1, SCHEMA_VERSION + 1))
+
+
+def test_v1_ledger_upgrades_to_v2_preserving_rows(tmp_path):
+    """Task 4.1: a pre-0002 ledger (provenance CHECK without
+    'pubchem_aid'/'bindingdb_id') is upgraded by ``init_db`` with every
+    existing row carried over verbatim — the migration appends, never
+    rewrites."""
+    from bromodomain_triage.ledger.schema import _MIGRATION_0001
+
+    db_path = tmp_path / "ledger.sqlite"
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "CREATE TABLE schema_migrations ("
+            " version INTEGER PRIMARY KEY,"
+            " applied_at TEXT NOT NULL)"
+        )
+        conn.executescript(_MIGRATION_0001)
+        conn.execute(
+            "INSERT INTO schema_migrations (version, applied_at)"
+            " VALUES (1, '2026-01-01T00:00:00+00:00')"
+        )
+        conn.execute(
+            "INSERT INTO run (id, agent, started_at) VALUES"
+            " ('run-1', 'legacy-agent', '2026-01-01T00:00:00+00:00')"
+        )
+        conn.execute(
+            "INSERT INTO evidence_row (id, run_id, compound_id,"
+            " target_domain_id, target_sequence, assay_method,"
+            " assay_observable, outcome, measured_on, evidence_type,"
+            " confidence_reason, provenance_kind, provenance_ref,"
+            " created_at) VALUES"
+            " ('row-1', 'run-1', 'cmpd-1', 'P25440:26-137', 'X',"
+            " 'NMR', 'chemical_shift', 'inactive', '2026-01-01',"
+            " 'direct_measurement', 'legacy row', 'doi',"
+            " '10.1234/legacy', '2026-01-01T00:00:00+00:00')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    init_db(db_path)
+
+    conn = sqlite3.connect(db_path)
+    try:
+        versions = {
+            row[0] for row in conn.execute("SELECT version FROM schema_migrations")
+        }
+        assert versions == {1, 2}
+        rows = conn.execute(
+            "SELECT id, run_id, provenance_kind, provenance_ref FROM evidence_row"
+        ).fetchall()
+        assert [tuple(r) for r in rows] == [
+            ("row-1", "run-1", "doi", "10.1234/legacy")
+        ]
+        # The widened CHECK admits the new kinds…
+        conn.execute(
+            "INSERT INTO evidence_row (id, run_id, compound_id,"
+            " target_domain_id, target_sequence, assay_method,"
+            " assay_observable, outcome, measured_on, evidence_type,"
+            " confidence_reason, provenance_kind, provenance_ref,"
+            " created_at) VALUES"
+            " ('row-2', 'run-1', 'cmpd-2', 'P25440:26-137', 'X',"
+            " 'biochemical', 'Ki', 'active', '2026-01-02',"
+            " 'direct_measurement', 'new-kind row', 'pubchem_aid',"
+            " '1806433', '2026-01-02T00:00:00+00:00')"
+        )
+        # …and still rejects anything outside it.
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO evidence_row (id, run_id, compound_id,"
+                " target_domain_id, target_sequence, assay_method,"
+                " assay_observable, outcome, measured_on, evidence_type,"
+                " confidence_reason, provenance_kind, provenance_ref,"
+                " created_at) VALUES"
+                " ('row-3', 'run-1', 'cmpd-3', 'P25440:26-137', 'X',"
+                " 'biochemical', 'Ki', 'active', '2026-01-02',"
+                " 'direct_measurement', 'bogus', 'bogus_kind',"
+                " 'x', '2026-01-02T00:00:00+00:00')"
+            )
+    finally:
+        conn.close()
 
 
 def test_ledger_rejects_uninitialized_or_missing_file(tmp_path):

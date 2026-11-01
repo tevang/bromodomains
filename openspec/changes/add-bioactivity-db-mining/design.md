@@ -21,8 +21,9 @@ committed stores.
 
 **Goals**
 
-- Three committed, text-only per-source stores (`data/bioactivity/chembl.jsonl`,
-  `pubchem.jsonl`, `bindingdb.jsonl`) holding EVERY mined record — retained, rejected
+- Three committed, text-only per-source stores (`data/bioactivity/<source>/` —
+  per-(source, target) shards + manifest, decision 2 as amended 2026-11-01) holding
+  EVERY mined record — retained, rejected
   (with reason), or ledger-skipped (with reason) — each with retrieval date, source
   identifiers, assay metadata, reported value/units, organism, target linkage, licence
   attribution, and a rule-fingerprint token (structure-mining precedent).
@@ -64,6 +65,19 @@ committed stores.
    rule-fingerprint token. Records are append/replace keyed per (source, target)
    shard; full refresh is resumable and fingerprint-gated (H1 lesson: a shard whose
    fingerprint is stale can never silently compile).
+   **Committed layout (amended 2026-11-01):** per store, a DIRECTORY
+   `data/bioactivity/<source>/` holding one `<accession>.jsonl` shard per target —
+   split into deterministic sequential `<accession>.<NNN>.jsonl` parts (chunks over
+   the `(target_accession, assay_id, source_record_id)`-sorted records) whenever a
+   target file would exceed 64 MiB — plus a small checked-in `manifest.json`
+   (per-target file list, record counts, retrieval dates; derived from the records,
+   no wall clock, byte-identical on re-compile). Rationale for the amendment: the
+   originally-planned single files (`data/bioactivity/{chembl,pubchem,bindingdb}.jsonl`)
+   totalled 425MB and `chembl.jsonl` alone was 293MB — over GitHub's 100MB per-file
+   push limit, so the push would fail. The AUDIT CONTENT is unchanged (same records,
+   same fields, same sort order); only the on-disk layout is sharded. The READ API is
+   layout-transparent (`read_records(dir)`), re-compiles are deterministic and
+   idempotent, and stale shard files are removed on compile.
 3. **Target scoping = every curated seed target, any organism.** Mining iterates the
    whole seeded target table (43 human proteins incl. 59 domains' parent proteins,
    plus non-human entries: C. albicans Q5A4W8, C. auris A0AAW0VEM6, S. cerevisiae

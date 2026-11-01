@@ -1,0 +1,16 @@
+{
+ "PropertyTable": {
+  "Properties": [
+   {
+    "CID": 138479657,
+    "ConnectivitySMILES": "CC1CCC2=C(N1C(=O)OC)C=CC3=C2N=C(N3C)CC(C)C4=CC=CC=C4",
+    "InChIKey": "YSFDUTVDXNSFGB-CVEARBPZSA-N"
+   },
+   {
+    "CID": 138479656,
+    "ConnectivitySMILES": "CC1CCC2=C(N1C(=O)OC)C=CC3=C2N=C(N3C)CC(C)C4=CC=CC=C4",
+    "InChIKey": "YSFDUTVDXNSFGB-HOTGVXAUSA-N"
+   }
+  ]
+ }
+}
