@@ -1,4 +1,54 @@
 {
+ "failed_aids": [
+  {
+   "accession": "Q03164",
+   "aid": 2076,
+   "reason": "no match at https://pubchem.ncbi.nlm.nih.gov/rest/pug/assay/aid/2076/concise/JSON (HTTP 404, retried 3x)",
+   "retrieval_date": "2026-11-01"
+  },
+  {
+   "accession": "Q03164",
+   "aid": 2698,
+   "reason": "no match at https://pubchem.ncbi.nlm.nih.gov/rest/pug/assay/aid/2698/concise/JSON (HTTP 404, retried 3x)",
+   "retrieval_date": "2026-11-01"
+  },
+  {
+   "accession": "Q92830",
+   "aid": 504398,
+   "reason": "no match at https://pubchem.ncbi.nlm.nih.gov/rest/pug/assay/aid/504398/concise/JSON (HTTP 404, retried 3x)",
+   "retrieval_date": "2026-11-01"
+  },
+  {
+   "accession": "P51531",
+   "aid": 652022,
+   "reason": "no match at https://pubchem.ncbi.nlm.nih.gov/rest/pug/assay/aid/652022/concise/JSON (HTTP 404, retried 3x)",
+   "retrieval_date": "2026-11-01"
+  },
+  {
+   "accession": "Q86U86",
+   "aid": 1845129,
+   "reason": "no match at https://pubchem.ncbi.nlm.nih.gov/rest/pug/assay/aid/1845129/concise/JSON (HTTP 404, retried 3x)",
+   "retrieval_date": "2026-11-01"
+  },
+  {
+   "accession": "P51531",
+   "aid": 1845130,
+   "reason": "no match at https://pubchem.ncbi.nlm.nih.gov/rest/pug/assay/aid/1845130/concise/JSON (HTTP 404, retried 3x)",
+   "retrieval_date": "2026-11-01"
+  },
+  {
+   "accession": "P51532",
+   "aid": 1845131,
+   "reason": "no match at https://pubchem.ncbi.nlm.nih.gov/rest/pug/assay/aid/1845131/concise/JSON (HTTP 404, retried 3x)",
+   "retrieval_date": "2026-11-01"
+  },
+  {
+   "accession": "Q12830",
+   "aid": 1912481,
+   "reason": "no match at https://pubchem.ncbi.nlm.nih.gov/rest/pug/assay/aid/1912481/concise/JSON (HTTP 404, retried 3x)",
+   "retrieval_date": "2026-11-01"
+  }
+ ],
  "layout": "per-target-jsonl-v1",
  "max_shard_bytes": 67108864,
  "n_records": 65155,

@@ -353,6 +353,145 @@ def test_pipeline_per_aid_failure_is_audited_not_fatal(tmp_path):
     )
 
 
+def test_pipeline_per_aid_failure_lands_in_the_manifest(tmp_path):
+    """G3 (review round 3): a per-AID PubChem failure is recorded
+    DURABLY in the committed per-source manifest — AID + retrieval
+    date + reason, parallel to the F13 ``truncated_aids`` pattern — so
+    the failed AID's rows dropping out of the re-compiled durable store
+    stays auditable from the committed artefacts, not only from the
+    gitignored mining report."""
+    import re as _re
+
+    from bromodomain_triage.bioactivity.errors import SourceNotFoundError
+    from tests.bioactivity_helpers import read_fixture
+
+    def request(url: str) -> bytes:
+        if "/assay/target/accession/" in url:
+            accession = _re.search(r"/accession/([^/]+)/", url).group(1)
+            if accession == "O60885":
+                return json.dumps({"IdentifierList": {"AID": [1806433, 2662]}}).encode()
+            raise SourceNotFoundError(f"no match at {url} (HTTP 404)")
+        if "/assay/aid/2662/" in url:
+            raise SourceNotFoundError(f"no match at {url} (HTTP 404, retried 3x)")
+        if "/summary/JSON" in url:
+            return json.dumps(read_fixture("pubchem_summary_small.json")).encode()
+        if "/concise/JSON" in url:
+            return json.dumps(read_fixture("pubchem_concise.json")).encode()
+        return json.dumps(read_fixture("pubchem_cidprops.json")).encode()
+
+    report = mine_bioactivity_dbs(
+        seed=make_seed(),
+        out_root=tmp_path / "bioactivity",
+        work_dir=tmp_path / "work",
+        ledger_path=tmp_path / "ledger.sqlite",
+        registry_path=tmp_path / "compounds.sqlite",
+        sources=("pubchem",),
+        sleep_seconds=0.0,
+        request=request,
+    )
+    manifest = json.loads(
+        (tmp_path / "bioactivity" / "pubchem" / "manifest.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    failed = manifest["failed_aids"]
+    assert [(f["accession"], f["aid"]) for f in failed] == [("O60885", 2662)]
+    assert _re.match(
+        r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$", failed[0]["retrieval_date"]
+    ), "the manifest entry carries the retrieval date of the failing run"
+    assert "404" in failed[0]["reason"]
+    # The gitignored-report census and the durable manifest census agree…
+    assert [
+        (f["accession"], f["aid"]) for f in report["failed_aid_census"]
+    ] == [("O60885", 2662)]
+    # …and the healthy AID still compiled (per-target tolerance preserved).
+    records = read_records(tmp_path / "bioactivity" / "pubchem")
+    assert any(r["assay_id"] == "1806433" for r in records)
+    assert not any(r["assay_id"] == "2662" for r in records)
+
+
+def test_panel_collision_ledger_tokens_match_committed_store_ids(tmp_path):
+    """G5 (review round 3): the PubChem ``store_record_id`` ledger
+    infra-note token mirrors the AUTHORITATIVE committed store id —
+    disambiguation of cross-shard panel collisions runs BEFORE the
+    ledger audit, so a record re-suffixed at compile time (…#2) has its
+    ledger rows stamped with the final id and the store↔ledger exact
+    join holds for exactly the records the token exists for."""
+    import re as _re
+
+    from tests.bioactivity_helpers import read_fixture
+
+    aids_body = json.dumps({"IdentifierList": {"AID": [1806433]}}).encode()
+    summary_body = json.dumps(read_fixture("pubchem_summary_small.json")).encode()
+    cid_body = json.dumps(read_fixture("pubchem_cidprops.json")).encode()
+    columns = read_fixture("pubchem_concise.json")["Table"]["Columns"]["Column"]
+    base_row = read_fixture("pubchem_concise.json")["Table"]["Row"][1]["Cell"]
+
+    rows = []
+    for accession in ("O60885", "Q5A4W8"):
+        row = list(base_row)
+        row[columns.index("Target Accession")] = accession
+        rows.append({"Cell": row})
+    # An inactive row for O60885 keeps the normative inactive-retention
+    # anchor satisfied in this scoped run.
+    rows.append(
+        {"Cell": list(read_fixture("pubchem_concise.json")["Table"]["Row"][0]["Cell"])}
+    )
+    concise_body = json.dumps(
+        {"Table": {"Columns": {"Column": columns}, "Row": rows}}
+    ).encode()
+
+    def request(url: str) -> bytes:
+        from bromodomain_triage.bioactivity.errors import SourceNotFoundError
+
+        if "/assay/target/accession/" in url:
+            accession = _re.search(r"/accession/([^/]+)/", url).group(1)
+            if accession in ("O60885", "Q5A4W8"):
+                return aids_body
+            raise SourceNotFoundError(f"no match at {url} (HTTP 404)")
+        if "/summary/JSON" in url:
+            return summary_body
+        if "/concise/JSON" in url:
+            return concise_body
+        return cid_body
+
+    mine_bioactivity_dbs(
+        seed=make_seed(),
+        out_root=tmp_path / "bioactivity",
+        work_dir=tmp_path / "work",
+        ledger_path=tmp_path / "ledger.sqlite",
+        registry_path=tmp_path / "compounds.sqlite",
+        sources=("pubchem",),
+        sleep_seconds=0.0,
+        request=request,
+    )
+    committed = read_records(tmp_path / "bioactivity" / "pubchem")
+    committed_ids = {
+        (r["target_accession"], r["source_record_id"]) for r in committed
+    }
+    # The panel-collision re-suffix is in effect (review regression).
+    assert ("O60885", "1806433/469681419") in committed_ids
+    assert ("Q5A4W8", "1806433/469681419#2") in committed_ids
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        ledger_rows = ledger.query({"provenance_kind": "pubchem_aid"})
+    assert ledger_rows
+    stamped: set[tuple[str, str]] = set()
+    for row in ledger_rows:
+        token = _re.search(
+            r"(?:^|\s)store_record_id=(\S+)", str(row["infra_note"])
+        ).group(1)
+        accession = str(row["target_domain_id"]).split(":", 1)[0]
+        stamped.add((accession, token))
+        # Exact store↔ledger join: every stamped token names a COMMITTED
+        # id of its target accession.
+        assert (accession, token) in committed_ids, (accession, token)
+    # The re-suffixed row's ledger token names the final committed id —
+    # never the pre-disambiguation bare id.
+    assert ("Q5A4W8", "1806433/469681419#2") in stamped
+    assert ("Q5A4W8", "1806433/469681419") not in stamped
+    assert ("O60885", "1806433/469681419") in stamped
+
+
 def test_pipeline_second_run_resumes_shards_and_is_idempotent(pipeline, tmp_path):
     report, seed, out_root, work_dir, tmp_dir = pipeline
     del report

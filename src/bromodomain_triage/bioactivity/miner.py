@@ -49,9 +49,18 @@ per-query retrieval dates):
   :data:`pubchem.PUBCHEM_MAX_ROWS_PER_AID` are not pulled — recorded
   verbatim (id, name, SID count) in the truncation census AND durably
   in the committed per-source manifest (F13), never silently
-  subselected; every other AID is pulled COMPLETE and rows are scoped
+  subselected; AIDs whose detail endpoints FAIL (withdrawn/superseded
+  assays retained in the target's AID list) are mined through
+  per-AID-tolerantly and recorded verbatim (id, retrieval date, reason)
+  in the failed-AID census AND durably in the committed per-source
+  manifest (review round 3, G3) so the resulting durable-store shrink
+  stays auditable from the committed artefacts; every other AID is
+  pulled COMPLETE and rows are scoped
   to the queried accession (rows carrying another accession belong to
   that other target's shard; rows carrying no accession stay whole).
+  Cross-shard panel-dup store ids are disambiguated BEFORE the ledger
+  audit (review round 3, G5) so the ledger's ``store_record_id``
+  infra-note token mirrors the authoritative committed id.
 - **BindingDB** — every affinity row of the accession (empty list =
   ``unmapped:no_ligand_data``); exact duplicate rows collapse once with
   a census note (the source serves replicates; they are not new
@@ -624,6 +633,16 @@ def mine_bioactivity_dbs(
             run = report_runs[source]
             compiled: list[dict] = []
             source_truncations: list[dict] = []
+            source_failed_aids: list[dict] = []
+            # Phase 1 (G5, review round 3): mine or resume every target
+            # shard WITHOUT the ledger audit — the cross-shard panel-dup
+            # disambiguation below must run BEFORE any ledger row is
+            # built so the writer-visible ``store_record_id`` (and the
+            # ledger infra-note token, F9) mirrors the authoritative
+            # committed id; stamping at build time would name the
+            # pre-disambiguation id for exactly the collided records
+            # the token exists for.
+            mined_targets: list[tuple[str, list[dict], dict, bool]] = []
             for accession in accessions:
                 target_records: list[dict] | None = None
                 meta: dict | None = None
@@ -631,17 +650,8 @@ def mine_bioactivity_dbs(
                     cached = _read_shard(work_dir, source, accession)
                     if cached is not None:
                         target_records, meta = cached
-                        if ledger_writer is not None:
-                            # Re-audit against the ledger: idempotent replays
-                            # restamp ``written`` as ``skipped:already_ledgered``
-                            # so the report reflects this run, not the first
-                            # ingestion. The shard is refreshed to keep shard,
-                            # store and report consistent.
-                            ledger_writer.write_bioactivity_rows(target_records)
-                            _write_shard(
-                                target_records, meta, work_dir, source, accession
-                            )
-                if target_records is None:
+                fresh = target_records is None
+                if fresh:
                     query = _Query(retrieval_date=_today(), retrieved_at=_utcnow())
                     try:
                         target_records, meta = _mine_target(
@@ -679,17 +689,101 @@ def mine_bioactivity_dbs(
                                 f" {sorted(committed_targets[source])})"
                             ) from exc
                         continue
-                    if ledger_writer is not None:
-                        ledger_writer.write_bioactivity_rows(target_records)
-                    else:
-                        # F6: the no-ledger run option must still produce
-                        # store-contract records — stamp the audited
-                        # status of records no ledger writer checked.
-                        for record in target_records:
-                            if record["ledger_status"] is None:
-                                record["ledger_status"] = (
-                                    "skipped:ledger_disabled"
-                                )
+                    mined_targets.append((accession, target_records, meta, True))
+                else:
+                    mined_targets.append((accession, target_records, meta, False))
+                report["mapping_status"].setdefault(source, {})[accession] = (
+                    meta or {}
+                ).get("mapped", "unknown")
+                if (meta or {}).get("mapped", "").startswith("mapped:"):
+                    run.mapped += 1
+                elif meta and "unmapped:" in meta.get("mapped", ""):
+                    run.unmapped[meta["mapped"]] = run.unmapped.get(meta["mapped"], 0) + 1
+                run.served_rows += len(target_records)
+                organism = by_accession[accession][0].organism
+                run.organism_census[organism] = run.organism_census.get(organism, 0) + len(
+                    target_records
+                )
+                if source == "pubchem" and meta and meta.get("truncated_aids"):
+                    truncations = [
+                        {**item, "accession": accession}
+                        for item in meta["truncated_aids"]
+                    ]
+                    report["truncation_census"].extend(truncations)
+                    # F13: durable exclusion census for the committed
+                    # per-source manifest (not only the gitignored report).
+                    source_truncations.extend(truncations)
+                if meta and meta.get("failed_aids"):
+                    report["failed_aid_census"].extend(
+                        {**item, "accession": accession, "source": source}
+                        for item in meta["failed_aids"]
+                    )
+                    # G3 (review round 3): DURABLE per-AID failure census
+                    # for the committed per-source manifest (the F13
+                    # ``truncated_aids`` pattern) — a failed AID's rows
+                    # drop out of the re-compiled store, and the manifest
+                    # entries make that durable-store shrink auditable
+                    # from the committed artefacts, not only from the
+                    # gitignored mining report.
+                    source_failed_aids.extend(
+                        {
+                            "aid": item["aid"],
+                            "accession": accession,
+                            "retrieval_date": (meta or {}).get("retrieval_date"),
+                            "reason": item["error"],
+                        }
+                        for item in meta["failed_aids"]
+                    )
+                for _key in (
+                    "no_reportable_content_dropped",
+                    "exact_duplicates_collapsed",
+                ):
+                    if meta and meta.get(_key):
+                        report["record_drop_census"].append(
+                            {"source": source, "accession": accession, _key: meta[_key]}
+                        )
+            # Panel assays (e.g. PubChem AID 1794866, live 2026-11-01)
+            # assay the SAME SID against several curated targets, so a
+            # source_record_id unique per (source, target) shard can
+            # collide across shards — disambiguate globally with the
+            # deterministic encounter order (sorted accessions, stable
+            # shard order). This happens BEFORE the ledger audit (G5) so
+            # the writer stamps the AUTHORITATIVE store_record_id; the
+            # identical deterministic function on the identical ordered
+            # record set keeps the compile byte-equal.
+            deduped_ids = _uniquify(
+                [
+                    str(record["source_record_id"])
+                    for _, records, _, _ in mined_targets
+                    for record in records
+                ]
+            )
+            flat = iter(deduped_ids)
+            for _, records, _, _ in mined_targets:
+                for record in records:
+                    record["source_record_id"] = next(flat)
+            # Phase 2: ledger audit (stamps every record's factual
+            # ``ledger_status``) + shard persistence, in target order.
+            for accession, target_records, meta, fresh in mined_targets:
+                if ledger_writer is not None:
+                    # Re-audit against the ledger: idempotent replays
+                    # restamp ``written`` as ``skipped:already_ledgered``
+                    # so the report reflects this run, not the first
+                    # ingestion. The shard is refreshed to keep shard,
+                    # store and report consistent.
+                    ledger_writer.write_bioactivity_rows(target_records)
+                    _write_shard(
+                        target_records, meta, work_dir, source, accession
+                    )
+                elif fresh:
+                    # F6: the no-ledger run option must still produce
+                    # store-contract records — stamp the audited
+                    # status of records no ledger writer checked.
+                    for record in target_records:
+                        if record["ledger_status"] is None:
+                            record["ledger_status"] = (
+                                "skipped:ledger_disabled"
+                            )
                     _write_shard(target_records, meta, work_dir, source, accession)
                 # Statuses are factual whether just stamped or resumed
                 # from a completed shard.
@@ -706,60 +800,18 @@ def mine_bioactivity_dbs(
                     for r in target_records
                     if str(r["ledger_status"]).startswith("rejected:")
                 )
-                report["mapping_status"].setdefault(source, {})[accession] = (
-                    meta or {}
-                ).get("mapped", "unknown")
-                if (meta or {}).get("mapped", "").startswith("mapped:"):
-                    run.mapped += 1
-                elif meta and "unmapped:" in meta.get("mapped", ""):
-                    run.unmapped[meta["mapped"]] = run.unmapped.get(meta["mapped"], 0) + 1
-                run.served_rows += len(target_records)
-                organism = by_accession[accession][0].organism
-                run.organism_census[organism] = run.organism_census.get(organism, 0) + len(
-                    target_records
-                )
                 compiled.extend(target_records)
-                if source == "pubchem" and meta and meta.get("truncated_aids"):
-                    truncations = [
-                        {**item, "accession": accession}
-                        for item in meta["truncated_aids"]
-                    ]
-                    report["truncation_census"].extend(truncations)
-                    # F13: durable exclusion census for the committed
-                    # per-source manifest (not only the gitignored report).
-                    source_truncations.extend(truncations)
-                if meta and meta.get("failed_aids"):
-                    report["failed_aid_census"].extend(
-                        {**item, "accession": accession, "source": source}
-                        for item in meta["failed_aids"]
-                    )
-                for _key in (
-                    "no_reportable_content_dropped",
-                    "exact_duplicates_collapsed",
-                ):
-                    if meta and meta.get(_key):
-                        report["record_drop_census"].append(
-                            {"source": source, "accession": accession, _key: meta[_key]}
-                        )
             run.store_rows = len(compiled)
             _check_source_anchors(source, run, report_runs, human, report)
             if compiled:
-                # Panel assays (e.g. PubChem AID 1794866, live 2026-11-01)
-                # assay the SAME SID against several curated targets, so a
-                # source_record_id unique per (source, target) shard can
-                # collide across shards — disambiguate globally with the
-                # deterministic encounter order (sorted accessions, stable
-                # shard order) before the store contract validates it.
-                deduped_ids = _uniquify(
-                    [str(r["source_record_id"]) for r in compiled]
-                )
-                for record, deduped_id in zip(compiled, deduped_ids):
-                    record["source_record_id"] = deduped_id
                 # Committed layout: one DIRECTORY per source holding the
                 # per-target shards + manifest (decision 2, amended
                 # 2026-11-01 — GitHub's 100MB per-file push limit).
                 compiled_path = compile_store(
-                    compiled, out_root / source, truncated_aids=source_truncations
+                    compiled,
+                    out_root / source,
+                    truncated_aids=source_truncations,
+                    failed_aids=source_failed_aids,
                 )
                 run.store_rows = compiled_path
             else:

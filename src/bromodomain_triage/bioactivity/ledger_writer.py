@@ -38,10 +38,14 @@ protein assay whose description names ONE resolvable measured domain
 (``BD2``, "second bromodomain", …) is attributed to THAT seeded domain
 (``domain_attribution=domain_construct``); an assay naming a TANDEM
 multi-domain construct (the canonical ``BD1,2``, ``BD1/BD2``,
-``BD1+BD2`` formats — review round 1, F4) or no domain at all is
-attributed at protein level to EVERY seeded domain of the accession —
-one ledger row per domain — carrying the archived
-``domain_attribution_unverified`` flag and its confidence cap.
+``BD1+BD2`` formats — review round 1, F4), a WORD-PHRASED multi-domain
+assay on a multi-bromodomain protein ("first and second bromodomains",
+"both bromodomains", "N-terminal and C-terminal bromodomain", "tandem
+bromodomains" — review round 3, G4, verified live in the ChEMBL
+O60885 corpus), or no domain at all is attributed at protein level to
+EVERY seeded domain of the accession — one ledger row per domain —
+carrying the archived ``domain_attribution_unverified`` flag and its
+confidence cap.
 
 Skip/reject triad (decision 4, extended review round 1): a
 classification-only record with NO stated cutoff anywhere
@@ -68,7 +72,21 @@ supersession is NEVER silently un-done:
   re-mined the shard) ⇒ the stale row is replaced through
   :meth:`Ledger.supersede` — the append-only trail keeps the old-rule
   row visible via ``include_superseded`` and the store/ledger never
-  diverge on rules provenance;
+  diverge on rules provenance. The rules-bump reconciliation works PER
+  TRIPLE (review round 3, G1/G2): EVERY stale live row on the triple is
+  superseded as its recomputed counterpart is processed — including the
+  differing-outcome siblings the F8 policy wrote legitimately (the
+  outcome change is what supersession exists for) — and a current-rules
+  live row whose outcome disagrees with the recomputed record only
+  HALTs when NO stale sibling on the triple can absorb the recomputed
+  assertion (a genuine manual edit / source drift, never the second
+  half of an F8 pair being recomputed in a later batch position).
+  Stale-row matching prefers the same outcome, then identical
+  ``assay_method``/``assay_observable``; a stale row differing ONLY on
+  the assay fields (the source re-annotated assay text/units across the
+  bump, review round 3 G2) is superseded with ``allow_key_change=True``
+  (the ledger's mis-typed-key correction path) instead of aborting the
+  whole batch on an uncaught key-mismatch :class:`LedgerError`;
 - a live row at the triple carrying NO rules token (pre-fix or
   foreign/manual row) ⇒ the write HALTS loudly (:class:`LedgerError`
   with a mismatch report, naming provenance and row id) — never a
@@ -183,6 +201,35 @@ _ORDINAL_PATTERNS = tuple(
     )
 )
 
+#: Word-phrased multi-domain forms (review round 3, G4 — verified live
+#: in the ChEMBL O60885 corpus, e.g. "Displacement of acetylated
+#: histone peptide from the first and second bromodomains of BRD4" and
+#: "Binding of the two tandem bromodomains, BRD4-1 and BRD4-2"). The
+#: plural ``bromodomains`` defeats every single-ordinal pattern above
+#: (``\bbromodomain\b`` never matches), and a digit-ordinal elsewhere
+#: in the text would otherwise silently win a full-confidence
+#: single-domain attribution. The conjunctive and N-/C-terminal pair
+#: forms resolve BOTH ordinals directly (unioned like the digit
+#: tandem); the bare "both/all bromodomains" and "tandem" indicators
+#: cannot resolve WHICH domains, so they flag the full domain set only
+#: when nothing else resolvable was named (the reviewer's "without a
+#: resolvable single domain" condition).
+_CONJUNCTIVE_ORDINAL_RE = re.compile(
+    r"\b(first|second|third|fourth)\s+(?:and|or|/)\s+"
+    r"(first|second|third|fourth)\s+bromodomains?\b",
+    re.IGNORECASE,
+)
+_TERMINAL_PAIR_RE = re.compile(
+    r"\b(n-terminal|c-terminal)(?:-most)?\s+(?:and|or|/)\s+"
+    r"(n-terminal|c-terminal)(?:-most)?\s+bromodomains?\b",
+    re.IGNORECASE,
+)
+_ALL_DOMAINS_RE = re.compile(
+    r"\b(?:both|all)\s+(?:of\s+the\s+)?bromodomains\b", re.IGNORECASE
+)
+_TANDEM_WORD_RE = re.compile(r"\btandem\b", re.IGNORECASE)
+_BROMODOMAIN_WORD_RE = re.compile(r"\bbromodomains?\b", re.IGNORECASE)
+
 
 @dataclass(frozen=True)
 class _Attribution:
@@ -221,6 +268,31 @@ def _extract_ordinals(description: str, domain_count: int) -> frozenset:
                 found.add(int(token))
             else:
                 found.add(_ORDINAL_WORDS[token])
+    # G4 (review round 3): word-phrased multi-domain forms. The
+    # conjunctive pair "first and second bromodomains" resolves BOTH
+    # ordinals (unioned, like the digit tandem "BD1,2"), so a
+    # digit-ordinal elsewhere in the text can never demote a
+    # both-domain measurement to a full-confidence single-domain row.
+    for match in _CONJUNCTIVE_ORDINAL_RE.finditer(text):
+        found.add(_ORDINAL_WORDS[match.group(1).lower()])
+        found.add(_ORDINAL_WORDS[match.group(2).lower()])
+    for match in _TERMINAL_PAIR_RE.finditer(text):
+        for terminal in (match.group(1), match.group(2)):
+            found.add(
+                1 if terminal.lower() == "n-terminal" else domain_count
+            )
+    if not found and (
+        _ALL_DOMAINS_RE.search(text)
+        or (_TANDEM_WORD_RE.search(text) and _BROMODOMAIN_WORD_RE.search(text))
+    ):
+        # "both/all bromodomains", "tandem bromodomains": the assay
+        # indicates measurement on BOTH/ALL domains of a multi-BD
+        # protein without a resolvable single domain — protein-level
+        # with the unverified flag, same as the digit tandem. The
+        # max(..., 2) keeps a contradictory "both ..." on a one-domain
+        # seed multi-ordinal so it still flags instead of resolving to
+        # an unearned single-domain attribution.
+        found.update(range(1, max(domain_count, 2) + 1))
     return frozenset(found)
 
 
@@ -583,10 +655,62 @@ def write_bioactivity_rows(
             unversioned = [
                 row for row in live if _row_rules_tokens(row)[0] is None
             ]
-            if current:
-                if any(str(row["outcome"]) == outcome for row in current):
-                    domain_statuses.append("already_ledgered")
-                    continue
+            if any(str(row["outcome"]) == outcome for row in current):
+                domain_statuses.append("already_ledgered")
+                continue
+            if stale:
+                # F1/G1 (review rounds 1/3): a rules/threshold bump
+                # recomputed this record — replace ONE stale rule-stamped
+                # row through the append-only supersession trail (never
+                # a blanket-skip; the old-rule row stays visible via
+                # include_superseded). The reconciliation is PER TRIPLE:
+                # the F8 differing-outcomes policy can leave SEVERAL
+                # stale live rows on the triple (two legitimate outcomes
+                # under the old rules) — each recomputed record supersedes
+                # exactly one, so a batch carrying both outcomes retires
+                # every stale sibling (the second record sees the first
+                # record's fresh CURRENT-rules row, disagrees with it,
+                # and lands here instead of the spurious "different
+                # outcome" HALT that order-dependently re-fired on every
+                # re-run, G1). A stale row whose source record is no
+                # longer re-served is left live (never silently deleted).
+                # Ranking (G2): the SAME outcome is the natural
+                # predecessor; identical assay fields break the tie.
+                pick = min(
+                    stale,
+                    key=lambda row: (
+                        str(row["outcome"]) != outcome,
+                        not (
+                            row["assay_method"] == assay_method
+                            and row["assay_observable"] == assay_observable
+                        ),
+                    ),
+                )
+                key_changed = (
+                    pick["assay_method"] != assay_method
+                    or pick["assay_observable"] != assay_observable
+                )
+                new_row = build_row(domain)
+                # G2: a REAL assay-field drift across the bump (assay
+                # text/units re-annotated by the source) must still
+                # supersede — the ledger's ``allow_key_change``
+                # mis-typed-key correction path — never abort the whole
+                # batch on an uncaught key-mismatch LedgerError.
+                new_id = ledger.supersede(
+                    str(pick["id"]), new_row, allow_key_change=key_changed
+                )
+                pick["superseded_by"] = new_id  # keep the cache truthful
+                existing.append(
+                    {**new_row, "id": new_id, "superseded_by": None}
+                )
+                report.written_ids.append(new_id)
+                batch_keys.add(key)
+                domain_statuses.append("written")
+            elif current:
+                # G1: HALT only when NO stale sibling on the triple can
+                # absorb the recomputed assertion — a live CURRENT-rules
+                # row with a DIFFERENT outcome and nothing stale means
+                # source drift or a manual edit under the current rules.
                 raise LedgerError(
                     "bioactivity ledger write HALT (review round 1, F1):"
                     f" provenance {provenance_kind}:{provenance_ref} holds"
@@ -599,29 +723,6 @@ def write_bioactivity_rows(
                     " drift or a manual edit under the current rules;"
                     " refusing to reconcile silently"
                 )
-            if stale:
-                # F1: a rules/threshold bump recomputed this record —
-                # replace the stale rule-stamped rows through the
-                # append-only supersession trail (never a blanket-skip,
-                # the old-rule row stays visible via include_superseded).
-                pick = next(
-                    (
-                        row
-                        for row in stale
-                        if row["assay_method"] == assay_method
-                        and row["assay_observable"] == assay_observable
-                    ),
-                    stale[0],
-                )
-                new_row = build_row(domain)
-                new_id = ledger.supersede(str(pick["id"]), new_row)
-                pick["superseded_by"] = new_id  # keep the cache truthful
-                existing.append(
-                    {**new_row, "id": new_id, "superseded_by": None}
-                )
-                report.written_ids.append(new_id)
-                batch_keys.add(key)
-                domain_statuses.append("written")
             else:
                 # F1: live rows at this provenance triple carry NO rules
                 # token — they predate the rules-provenance stamping or

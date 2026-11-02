@@ -9,7 +9,11 @@ deterministic ``<accession>.<NNN>.jsonl`` parts when a target file
 would exceed :data:`MAX_SHARD_BYTES`, plus a small checked-in
 ``<source>/manifest.json`` (per-target file list, record counts,
 retrieval dates — and, for PubChem, the durable ``truncated_aids``
-census of scale-excluded assays, review round 1 F13). One JSONL record
+census of scale-excluded assays, review round 1 F13, plus the durable
+``failed_aids`` census of per-AID retrieval failures, review round 3
+G3 — a failed AID's rows legitimately drop out of the re-compiled
+store, and the manifest census is what makes that durable-store shrink
+auditable from the committed artefacts). One JSONL record
 per (source, source_record_id),
 holding EVERY mined record: written, rejected (with reason), or
 ledger-skipped (with reason). Each record carries retrieval date,
@@ -398,6 +402,7 @@ def compile_store(
     path: str | Path,
     *,
     truncated_aids: Iterable[Mapping[str, object]] | None = None,
+    failed_aids: Iterable[Mapping[str, object]] | None = None,
 ) -> int:
     """Validate and atomically write one source's store DIRECTORY;
     return the record count.
@@ -421,6 +426,16 @@ def compile_store(
     manifest so the committed artefacts record what was NOT pulled;
     it is derived from the shard metas, so re-compiles over the same
     shards stay byte-identical.
+
+    ``failed_aids`` (PubChem, review round 3 G3) is the durable census
+    of assays whose detail endpoints FAILED per-AID (withdrawn or
+    superseded AIDs retained in the target's AID list): the target is
+    mined per-AID-tolerant by design (its healthy AIDs still compile),
+    so the failed AID's rows drop out of the re-compiled store — the
+    manifest entries (``aid``, ``accession``, ``retrieval_date``,
+    ``reason``, all derived from the shard metas) are what keep that
+    durable-store shrink auditable from the committed artefacts alone,
+    not only from the gitignored mining report.
     """
     records = list(records)
     violations = validate_records(records)
@@ -491,6 +506,15 @@ def compile_store(
             )
         )
         manifest["truncated_aids"] = truncations
+    failures = [dict(item) for item in (failed_aids or [])]
+    if failures:
+        # Durable per-AID failure census (G3): sorted for byte-determinism.
+        failures.sort(
+            key=lambda item: (
+                int(item["aid"]), str(item.get("accession") or "")
+            )
+        )
+        manifest["failed_aids"] = failures
     _write_atomic(
         store_dir / MANIFEST_NAME,
         json.dumps(manifest, indent=1, sort_keys=True) + "\n",

@@ -103,3 +103,33 @@
       committed stores (two offline resume runs), stores recompiled with the manifest
       census verified, offline suite + `openspec validate --strict --no-interactive`
       green
+
+## 8. Review round 3 verification fixes (G1–G5)
+
+- [x] 8.1 G1 — per-triple rules-bump reconciliation: EVERY stale live row on a
+      (provenance, compound, domain) triple supersedes as its recomputed counterpart
+      processes (the F8 differing-outcomes pair bumps cleanly at either batch order);
+      the "different outcome" HALT fires only when NO stale sibling exists on the
+      triple; tests: differing-outcome pair bump + no-stale-sibling HALT retained
+- [x] 8.2 G2 — assay-field drift across a rules bump: stale-row pick ranks same
+      outcome then identical assay fields; a stale row differing only on
+      `assay_method`/`assay_observable` supersedes with `allow_key_change=True`
+      (mis-typed-key correction path) instead of aborting the batch; test
+- [x] 8.3 G3 — durable per-AID failure census: PubChem per-AID failures recorded in
+      the committed per-source `manifest.json` (`failed_aids`: AID + retrieval date +
+      reason, the F13 `truncated_aids` pattern) so the durable-store shrink stays
+      auditable from the committed artefacts; test
+- [x] 8.4 G4 — word-phrased tandem attribution: "first and second bromodomains",
+      "both/all bromodomains", "N-terminal and C-terminal bromodomain" and
+      "tandem bromodomains" resolve multi-domain ⇒ protein-level + unverified flag
+      (same as the digit tandem) when no resolvable single domain is named; tests for
+      the word forms incl. corpus-verbatim phrasings + single-domain control
+- [x] 8.5 G5 — cross-shard panel-dup disambiguation runs BEFORE the ledger audit, so
+      the PubChem `store_record_id` ledger token mirrors the authoritative committed
+      id for re-suffixed records; test: panel-collision token equality with the store
+- [x] 8.6 Refresh: ledger rebuilt from the committed stores (delete
+      `data/ledger.sqlite*`; clean RUN1 + RUN2 idempotency audit — RUN2 0 writes/0
+      supersessions), stores recompiled (byte-level changes limited to the explainable
+      classes — manifest `failed_aids` + work-shard id restamps — counts reported),
+      before→after numbers per fix, full offline suite + `openspec validate --strict
+      --no-interactive` + the 3 `@online` anchor tests green

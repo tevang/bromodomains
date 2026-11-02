@@ -528,6 +528,246 @@ def test_pubchem_rows_carry_sid_and_store_record_id_tokens(session):
         assert "store_record_id=1806433/469681418" in row["infra_note"]
 
 
+# ---------------------------------------------------------------------------
+# Review round 3: per-triple rules-bump reconciliation (G1), assay-field
+# drift across a bump (G2), word-phrased tandem attribution (G4).
+# ---------------------------------------------------------------------------
+
+
+def _f8_pair(order: tuple[str, str] = ("inactive", "active")) -> list[dict]:
+    """The F8 legitimate pair: one compound, one AID, TWO outcomes."""
+    records = _pubchem_records()
+    base = next(
+        r for r in records if r["source_record_id"] == "1806433/469681418"
+    )
+    disagreement = dict(
+        base,
+        source_record_id="1806433/469681418#3",
+        classification="active",
+        normalised_pactivity=8.0,
+        reported_value="0.01",
+    )
+    pair = {"inactive": base, "active": disagreement}
+    return [pair[name] for name in order]
+
+
+def test_rules_bump_reconciles_differing_outcome_pairs_per_triple(tmp_path):
+    """G1 (review round 3): a triple holding TWO differing-outcome live
+    rows under the OLD rules (the legitimate F8 pair) must bump
+    cleanly — every stale sibling superseded, the fresh rows current —
+    with NO spurious 'different outcome' HALT, whatever the batch order,
+    and a re-run under the bumped rules is a clean no-op (the round-2
+    defect re-fired the HALT on every re-run, stranding old-rule rows
+    live forever)."""
+    seed = make_seed()
+    paths = {
+        "ledger_path": tmp_path / "ledger.sqlite",
+        "registry_path": tmp_path / "compounds.sqlite",
+        "seed": seed,
+    }
+    with LedgerSession(**paths, run_id="run-1") as session:
+        report1 = session.write_bioactivity_rows(_f8_pair())
+    assert len(report1.written_ids) == 4  # 2 domains x 2 outcomes
+    with LedgerSession(
+        **paths, run_id="run-2", rules_version="pactivity_v999"
+    ) as session:
+        pair = _f8_pair(order=("active", "inactive"))  # reversed order
+        report2 = session.write_bioactivity_rows(pair)
+        assert [r["ledger_status"] for r in pair] == ["written", "written"]
+    assert len(report2.written_ids) == 4
+    assert set(report2.written_ids).isdisjoint(report1.written_ids)
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        history = ledger.query(
+            {"provenance_kind": "pubchem_aid"}, include_superseded=True
+        )
+        live = ledger.query({"provenance_kind": "pubchem_aid"})
+    # Every stale sibling (both old-rule outcomes, both domains) is
+    # superseded; the live set is exactly the fresh pair — 2 domains x
+    # 2 outcomes, ALL stamped with the bumped rules.
+    assert len(history) == 8 and len(live) == 4
+    superseded = [r for r in history if r["superseded_by"] is not None]
+    assert len(superseded) == 4
+    assert all(
+        f"pactivity_rules={PACTIVITY_RULES_VERSION}" in r["infra_note"]
+        for r in superseded
+    )
+    assert all("pactivity_rules=pactivity_v999" in r["infra_note"] for r in live)
+    outcomes: dict[str, set] = {}
+    for row in live:
+        outcomes.setdefault(str(row["outcome"]), set()).add(
+            row["target_domain_id"]
+        )
+    assert outcomes == {
+        "inactive": {"O60885:58-169", "O60885:349-460"},
+        "active": {"O60885:58-169", "O60885:349-460"},
+    }
+    # Re-run under the bumped rules: a clean no-op — the HALT must NOT
+    # re-fire on the fresh differing-outcome pair.
+    with LedgerSession(
+        **paths, run_id="run-3", rules_version="pactivity_v999"
+    ) as session:
+        again = _f8_pair()
+        report3 = session.write_bioactivity_rows(again)
+    assert report3.written_ids == []
+    assert [r["ledger_status"] for r in again] == [
+        "skipped:already_ledgered",
+        "skipped:already_ledgered",
+    ]
+
+
+def test_differing_outcome_without_stale_sibling_still_halts(tmp_path):
+    """G1 (review round 3): the 'different outcome' HALT is RETAINED
+    for the genuine case — a live CURRENT-rules row whose outcome
+    disagrees with the recomputed record and NO stale sibling on the
+    triple to absorb it (source drift or a manual edit under the
+    current rules)."""
+    seed = make_seed()
+    paths = {
+        "ledger_path": tmp_path / "ledger.sqlite",
+        "registry_path": tmp_path / "compounds.sqlite",
+        "seed": seed,
+    }
+    with LedgerSession(**paths, run_id="run-1") as session:
+        session.write_bioactivity_rows(_f8_pair(order=("inactive",)))
+    with LedgerSession(**paths, run_id="run-2") as session:  # SAME rules
+        with pytest.raises(LedgerError, match="DIFFERENT outcome"):
+            session.write_bioactivity_rows(_f8_pair(order=("active",)))
+
+
+def test_rules_bump_supersedes_across_assay_field_drift(tmp_path):
+    """G2 (review round 3): a REAL assay-field change across the rules
+    bump (the source re-annotated the assay text, so ``assay_method``
+    drifts) still supersedes — through the ledger's
+    ``allow_key_change`` mis-typed-key correction path — instead of
+    aborting the whole batch on an uncaught key-mismatch LedgerError."""
+    seed = make_seed()
+    paths = {
+        "ledger_path": tmp_path / "ledger.sqlite",
+        "registry_path": tmp_path / "compounds.sqlite",
+        "seed": seed,
+    }
+    with LedgerSession(**paths, run_id="run-1") as session:
+        report1 = session.write_bioactivity_rows(_chembl_records())
+    assert len(report1.written_ids) == 4
+    drifted = _chembl_records()
+    for record in drifted:
+        # A re-annotation prefix changes the derived ``assay_method``
+        # without touching tandem attribution, values or outcomes (a
+        # suffix could be lost to the 160-char truncation).
+        record["assay_description"] = (
+            f"Revised annotation: {record['assay_description']}"
+        )
+    with LedgerSession(
+        **paths, run_id="run-2", rules_version="pactivity_v999"
+    ) as session:
+        report2 = session.write_bioactivity_rows(drifted)
+    assert len(report2.written_ids) == 4
+    assert [
+        r["ledger_status"]
+        for r in drifted
+        if r["normalised_pactivity"] is not None
+    ] == ["written", "written"]
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        history = ledger.query(
+            {"provenance_kind": "chembl_activity_id"}, include_superseded=True
+        )
+        live = ledger.query({"provenance_kind": "chembl_activity_id"})
+    assert len(history) == 8 and len(live) == 4
+    assert all("Revised annotation:" in str(r["assay_method"]) for r in live)
+    assert all(
+        "pactivity_rules=pactivity_v999" in r["infra_note"] for r in live
+    )
+    superseded = [r for r in history if r["superseded_by"] is not None]
+    assert len(superseded) == 4
+    assert all("Revised annotation:" not in str(r["assay_method"])
+               for r in superseded)
+
+
+def test_word_phrased_tandem_descriptions_flag_protein_level(session):
+    """G4 (review round 3): WORD-phrased tandem descriptions — "first
+    and second bromodomains", "both bromodomains", "N-terminal and
+    C-terminal bromodomain", "tandem bromodomains" (all verified live
+    in the ChEMBL O60885 corpus) — indicate measurement on BOTH/ALL
+    domains of a multi-bromodomain protein without a resolvable single
+    domain: protein-level attribution with the unverified flag, same as
+    the digit tandem — never a full-confidence single-domain row won by
+    a digit-ordinal appearing elsewhere in the text."""
+    session_obj, tmp_path = session
+    variants = {
+        "w-first-second": (
+            "Displacement of acetylated histone peptide from the"
+            " first and second bromodomains of BRD4"
+        ),
+        "w-both": (
+            "Displacement of acetylated histone peptide from"
+            " both bromodomains of BRD4"
+        ),
+        # verbatim ChEMBL O60885 corpus phrasing (activity ids
+        # 17794862…, BROMOscan): conjunctive plural + "(BRD4(1) and
+        # BRD4(2))" parenthetical that must NOT parse as ordinals.
+        "w-bromoscan": (
+            "BROMOscan Binding Assay: A BROMOscan binding assay was"
+            " utilized to test the in vitro binding activity of"
+            " (S)-Compounds 1, 2, 3, 4, 5 and 7 to the first and"
+            " second bromodomains (BRD4(1) and BRD4(2)), separately"
+        ),
+        "w-tandem": (
+            "Homogeneous Time Resolved Fluorescence Resonance Energy"
+            " Transfer (TR-FRET) Assay: Binding of the two tandem"
+            " bromodomains, BRD4-1 and BRD4-2"
+        ),
+        "w-nc-term": (
+            "Displacement of acetylated histone peptide from the"
+            " N-terminal and C-terminal bromodomains of BRD4"
+        ),
+        # G4's hazard case: a word-phrased BOTH-domain measurement
+        # with a digit-ordinal appearing elsewhere in the text — the
+        # digit must not silently win a single-domain attribution.
+        "w-mixed-digit": (
+            "Displacement of acetylated histone peptide from the"
+            " first and second bromodomains of BRD4 (counter-screened"
+            " against BRD4-BD2)"
+        ),
+    }
+    for record_id, description in variants.items():
+        records = _chembl_records()
+        record = next(r for r in records if r["source_record_id"] == "8046397")
+        record["source_record_id"] = f"w{record_id}"
+        record["assay_description"] = description
+        report = session_obj.write_bioactivity_rows([record])
+        assert record["ledger_status"] == "written", record_id
+        assert len(report.written_ids) == 2, record_id
+        with Ledger(tmp_path / "ledger.sqlite") as ledger:
+            rows = ledger.query({"provenance_ref": f"w{record_id}"})
+        assert {r["target_domain_id"] for r in rows} == {
+            "O60885:58-169",
+            "O60885:349-460",
+        }, record_id
+        for row in rows:
+            assert "domain_attribution=protein_level" in row["infra_note"], record_id
+            assert "domain_attribution_unverified" in row["infra_note"], record_id
+            assert (
+                "tandem multi-domain construct (BD1, BD2)"
+                in row["confidence_reason"]
+            ), record_id
+    # …while a genuinely single-domain word form still attributes to
+    # that domain construct at full confidence.
+    records = _chembl_records()
+    single = next(r for r in records if r["source_record_id"] == "8046397")
+    single["source_record_id"] = "wsingle"
+    single["assay_description"] = (
+        "Inhibition of the second bromodomain of BRD4 by TR-FRET"
+    )
+    report = session_obj.write_bioactivity_rows([single])
+    assert single["ledger_status"] == "written"
+    assert len(report.written_ids) == 1
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        rows = ledger.query({"provenance_ref": "wsingle"})
+    assert [r["target_domain_id"] for r in rows] == ["O60885:349-460"]
+    assert "domain_attribution=domain_construct" in rows[0]["infra_note"]
+    assert "domain_attribution_unverified" not in rows[0]["infra_note"]
+
+
 def test_value_carrying_inconclusive_row_is_no_definitive_call(session):
     """F7: a record CARRYING a value whose relation bound certifies no
     definitive call (e.g. `>10 nM` -> pActivity 8.0 is inconclusive) is
