@@ -199,10 +199,13 @@ def test_bindingdb_schema_drift_raises():
 
 
 def test_transport_404_raises_not_found_after_retries(monkeypatch):
-    """A persistent 404 exhausts the retry budget and raises
-    SourceNotFoundError (EBI intermittently answers spurious 404s under
-    load — observed live 2026-10-31 — so a bare 404 is retried, never
-    instantly fatal)."""
+    """A persistent 404 exhausts its dedicated retry budget and then the
+    BODY decides (review round 1, F5): a BARE 404 — no response body,
+    so no authoritative ``PUGREST.NotFound`` fault — is a counted
+    FAILURE (:class:`SourceError`), never a silent "no match" (EBI
+    intermittently answers spurious 404s under load — observed live
+    2026-10-31 — so a bare 404 is retried, never instantly fatal, and
+    can never masquerade as "no assays")."""
     import urllib.error
 
     monkeypatch.setattr(transport.time, "sleep", lambda s: None)
@@ -213,8 +216,77 @@ def test_transport_404_raises_not_found_after_retries(monkeypatch):
         )
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_open)
-    with pytest.raises(SourceNotFoundError):
+    with pytest.raises(SourceError, match="sustained HTTP 404 burst"):
         transport.get_bytes("https://example.invalid/404")
+
+
+def test_transport_404_with_pugrest_fault_body_is_not_found(monkeypatch):
+    """F5: the ONLY authoritative no-match body is PubChem's structured
+    ``PUGREST.NotFound`` fault — after the retry budget it surfaces as
+    :class:`SourceNotFoundError` (the legitimate unmapped case)."""
+    import io
+    import urllib.error
+
+    monkeypatch.setattr(transport.time, "sleep", lambda s: None)
+
+    def fake_open(request, timeout=None):
+        body = io.BytesIO(_fixture("pubchem_404.json"))
+        raise urllib.error.HTTPError(
+            request.full_url, 404, "Not Found", hdrs=None, fp=body
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_open)
+    with pytest.raises(SourceNotFoundError, match="PUGREST.NotFound"):
+        transport.get_bytes("https://example.invalid/unmapped")
+
+
+def test_transport_404_with_foreign_body_is_a_failure(monkeypatch):
+    """F5: any other terminal 404 body (proxy page, HTML error — a
+    spurious-404 burst outlasting the retries) is a FAILURE, never an
+    unmapped target."""
+    import io
+    import urllib.error
+
+    monkeypatch.setattr(transport.time, "sleep", lambda s: None)
+
+    def fake_open(request, timeout=None):
+        body = io.BytesIO(b"<html><title>502 proxy</title></html>")
+        raise urllib.error.HTTPError(
+            request.full_url, 404, "Not Found", hdrs=None, fp=body
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_open)
+    with pytest.raises(SourceError, match="sustained HTTP 404 burst"):
+        transport.get_bytes("https://example.invalid/proxy-burst")
+
+
+def test_is_authoritative_not_found_gates_on_the_pugrest_fault():
+    """F5: the no-match gate is the fault BODY, not the status."""
+    assert transport.is_authoritative_not_found(_fixture("pubchem_404.json")) is True
+    assert transport.is_authoritative_not_found(None) is False
+    assert transport.is_authoritative_not_found(b"") is False
+    assert transport.is_authoritative_not_found(b"<html>proxy</html>") is False
+    assert transport.is_authoritative_not_found(b'{"Fault": {"Code": "PUGREST.ServerBusy"}}') is False
+    assert transport.is_authoritative_not_found(b"not json at all") is False
+
+
+def test_pubchem_aid_list_failure_404_is_never_unmapped():
+    """F5: ``list_target_aids`` maps ONLY the authoritative
+    PUGREST.NotFound fault to ``None`` (unmapped); a counted-failure
+    404 propagates as :class:`SourceError`."""
+
+    def raises_not_found(url):
+        raise SourceNotFoundError(f"no match at {url} (HTTP 404 PUGREST.NotFound)")
+
+    def raises_failure(url):
+        raise SourceError(f"sustained HTTP 404 burst at {url}")
+
+    # The four accessions the 2026-10-31 recon left unmapped (F5 live
+    # re-check): authoritative no-match -> None, failure bursts raise.
+    assert pubchem.list_target_aids("A0AAW0VEM6", request=raises_not_found) is None
+    assert pubchem.list_target_aids("P35817", request=raises_not_found) is None
+    with pytest.raises(SourceError, match="sustained HTTP 404 burst"):
+        pubchem.list_target_aids("Q5A4W8", request=raises_failure)
 
 
 def test_transport_spurious_404_then_200_succeeds(monkeypatch):

@@ -386,5 +386,42 @@
     "2026-11-01"
    ]
   }
- }
+ },
+ "truncated_aids": [
+  {
+   "accession": "Q03164",
+   "aid": 1766,
+   "name": "qHTS Assay for Inhibitors Targeting the Menin-MLL Interaction in MLL Related Leukemias: Competition With Fluorescein Labeled MLL-derived Peptide",
+   "reason": "summary SID count exceeds PUBCHEM_MAX_ROWS_PER_AID=50000",
+   "sid_count_all": 292510
+  },
+  {
+   "accession": "Q03164",
+   "aid": 1768,
+   "name": "qHTS Assay for Inhibitors Targeting the Menin-MLL Interaction in MLL Related Leukemias: Competition With Texas Red Labeled MLL-derived Mutant Peptide",
+   "reason": "summary SID count exceeds PUBCHEM_MAX_ROWS_PER_AID=50000",
+   "sid_count_all": 266676
+  },
+  {
+   "accession": "Q03164",
+   "aid": 2662,
+   "name": "qHTS Fluorescence Polarization Assay for Inhibitors of MLL CXXC domain - DNA interaction",
+   "reason": "summary SID count exceeds PUBCHEM_MAX_ROWS_PER_AID=50000",
+   "sid_count_all": 294978
+  },
+  {
+   "accession": "Q92830",
+   "aid": 504327,
+   "name": "qHTS Assay for Inhibitors of GCN5L2",
+   "reason": "summary SID count exceeds PUBCHEM_MAX_ROWS_PER_AID=50000",
+   "sid_count_all": 387585
+  },
+  {
+   "accession": "P51531",
+   "aid": 652017,
+   "name": "Luminescence-based cell-based primary high throughput screening assay to identify activators of the function of SWI/SNF related, matrix associated, actin dependent regulator of chromatin, subfamily a, member 2 (SMARCA2, BRM)",
+   "reason": "summary SID count exceeds PUBCHEM_MAX_ROWS_PER_AID=50000",
+   "sid_count_all": 369245
+  }
+ ]
 }

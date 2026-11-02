@@ -11,12 +11,16 @@ import json
 import pytest
 
 from bromodomain_triage.bioactivity import miner
-from bromodomain_triage.bioactivity.ledger_writer import LedgerSession
+from bromodomain_triage.bioactivity.ledger_writer import AGENT, LedgerSession
+from bromodomain_triage.bioactivity.pactivity import PACTIVITY_RULES_VERSION
+from bromodomain_triage.chemistry import CompoundRegistry
 from bromodomain_triage.ledger import Ledger, init_db
+from bromodomain_triage.ledger.errors import LedgerError
 from bromodomain_triage.ledger.schema import SCHEMA_VERSION
 from bromodomain_triage.targets.flags import FLAG_CONFIDENCE_CAP
 
 from tests.bioactivity_helpers import (
+    BRD4_BD1,
     BRD4_BD2,
     CABDF1_BD1,
     fake_request,
@@ -116,7 +120,17 @@ def test_explicitly_inactive_classification_only_is_store_retained(session):
         rows = ledger.query({"provenance_kind": "pubchem_aid"})
     written = [r for r in records if r["ledger_status"] == "written"]
     skipped = [r for r in records if r["ledger_status"].startswith("skipped:")]
-    assert len(written) == 2 and len(skipped) == 1
+    # F8 (review round 1): SIDs 469681418/469681419 curate to the SAME
+    # compound with the SAME outcome — the second is an in-batch
+    # duplicate of one assertion and collapses to an audited skip (both
+    # records stay queryable in the store; only one asserts in the
+    # ledger).
+    assert len(written) == 1 and len(skipped) == 2
+    assert {
+        r["ledger_status"]
+        for r in records
+        if r["source_record_id"] == "1806433/469681419"
+    } == {"skipped:already_ledgered"}
     assert len(rows) == len(written) * 2  # one row per seeded BRD4 domain
     assert all("reported_value=none" not in row["infra_note"] for row in rows)
 
@@ -165,9 +179,11 @@ def test_rerun_is_idempotent_by_provenance(session):
     assert report.written_ids == []
     with Ledger(tmp_path / "ledger.sqlite") as ledger:
         rows = ledger.query({"provenance_kind": "chembl_activity_id"})
-    # 3 rows: the BRD4-BD1-named active assay (1 domain) + the unnamed
-    # inactive assay (both seeded domains); unchanged on rerun.
-    assert len(rows) == 3
+    # 4 rows: the tandem-construct active assay ("BRD4-BD1,2 by FRET" —
+    # review round 1, F4 — attributed at protein level to BOTH seeded
+    # domains, flagged) + the unnamed inactive assay (both seeded
+    # domains); unchanged on rerun.
+    assert len(rows) == 4
 
 
 def test_organism_recorded_on_human_and_non_human_rows(session):
@@ -227,6 +243,354 @@ def test_domain_attribution_protein_level_vs_named_domain(session):
     assert rows2[0]["measured_on"] == "O60885:349-460"
     assert "domain_attribution=domain_construct" in rows2[0]["infra_note"]
     assert "domain_attribution_unverified" not in rows2[0]["infra_note"]
+
+
+# ---------------------------------------------------------------------------
+# Review round 1: rules provenance (F1), supersession memory (F2), tandem
+# attribution (F4), skip census (F7), in-batch duplicates (F8), PubChem
+# join tokens (F9), unseeded accessions (F12).
+# ---------------------------------------------------------------------------
+
+
+def test_rules_provenance_tokens_are_stamped_on_every_row(session):
+    """F1: every written row is auditable against the rules that
+    computed it — the ``pactivity_rules`` + ``call_rule`` infra-note
+    tokens beside the threshold pair."""
+    session_obj, tmp_path = session
+    session_obj.write_bioactivity_rows(_chembl_records())
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        rows = ledger.query({"provenance_kind": "chembl_activity_id"})
+    assert len(rows) == 4  # F4 tandem fixture + protein-level inactive
+    for row in rows:
+        assert f"pactivity_rules={PACTIVITY_RULES_VERSION}" in row["infra_note"]
+        assert "call_rule=pActivity>=6.0" in row["infra_note"]
+        assert row["threshold_value"] == 6.0
+        assert row["threshold_comparator"] == ">="
+
+
+def test_rules_version_bump_supersedes_stale_rules_rows(tmp_path):
+    """F1: a rules/threshold bump must SUPERSEDE the stale-rule rows via
+    the append-only trail — never a blanket-skip (the store/ledger never
+    diverge on rules provenance), and the old-rule rows stay visible."""
+    seed = make_seed()
+    paths = {
+        "ledger_path": tmp_path / "ledger.sqlite",
+        "registry_path": tmp_path / "compounds.sqlite",
+        "seed": seed,
+    }
+    with LedgerSession(**paths, run_id="run-1") as session:
+        report1 = session.write_bioactivity_rows(_chembl_records())
+    assert len(report1.written_ids) == 4
+    with LedgerSession(
+        **paths, run_id="run-2", rules_version="pactivity_v999"
+    ) as session:
+        records = _chembl_records()
+        report2 = session.write_bioactivity_rows(records)
+    statuses = {r["source_record_id"]: r["ledger_status"] for r in records}
+    assert statuses["8046397"] == "written"
+    assert statuses["5789437"] == "written"
+    assert len(report2.written_ids) == 4
+    assert set(report2.written_ids).isdisjoint(report1.written_ids)
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        history = ledger.query(
+            {"provenance_kind": "chembl_activity_id"}, include_superseded=True
+        )
+        live = ledger.query({"provenance_kind": "chembl_activity_id"})
+    assert len(history) == 8 and len(live) == 4
+    # The append-only trail keeps the superseded old-rule rows visible…
+    superseded = [r for r in history if r["superseded_by"] is not None]
+    assert len(superseded) == 4
+    assert all(
+        f"pactivity_rules={PACTIVITY_RULES_VERSION}" in r["infra_note"]
+        for r in superseded
+    )
+    assert set(report2.written_ids) == {r["superseded_by"] for r in superseded}
+    # …and every live row carries the bumped rules token.
+    assert all(
+        "pactivity_rules=pactivity_v999" in r["infra_note"] for r in live
+    )
+    assert all("call_rule=pActivity>=6.0" in r["infra_note"] for r in live)
+
+
+def test_live_row_without_rules_token_halts_the_write(tmp_path):
+    """F1: a live row at the provenance triple carrying NO rules token
+    (pre-fix or foreign/manual row) must HALT the write loudly — never
+    a silent blanket-skip and never a silent overwrite."""
+    seed = make_seed()
+    paths = {
+        "ledger_path": tmp_path / "ledger.sqlite",
+        "registry_path": tmp_path / "compounds.sqlite",
+        "seed": seed,
+    }
+    with LedgerSession(**paths, run_id="run-1") as session:
+        session.write_bioactivity_rows(_chembl_records())
+    # Simulate a pre-fix ledger: retire every written row in favour of a
+    # token-less legacy import (append-only surgery via supersession).
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        live = ledger.query({"provenance_kind": "chembl_activity_id"})
+        for row in live:
+            legacy = {
+                key: value
+                for key, value in row.items()
+                if key not in ("id", "superseded_by", "created_at")
+            }
+            legacy["run_id"] = "legacy-import-run-1"
+            legacy["agent"] = AGENT
+            legacy["infra_note"] = (
+                str(row["infra_note"])
+                .replace(f" pactivity_rules={PACTIVITY_RULES_VERSION}", "")
+                .replace(" call_rule=pActivity>=6.0", "")
+            )
+            assert "pactivity_rules=" not in legacy["infra_note"]
+            ledger.supersede(str(row["id"]), legacy)
+    with LedgerSession(**paths, run_id="run-2") as session:
+        with pytest.raises(LedgerError, match="NO pactivity_rules token"):
+            session.write_bioactivity_rows(_chembl_records())
+
+
+def test_human_supersession_is_never_resurrected(tmp_path):
+    """F2: when a human correction retires the assertion's rows
+    (cross-key supersession), a routine re-run of the SAME source
+    records stays ``skipped:superseded`` — no fresh live row is ever
+    inserted over the correction."""
+    seed = make_seed()
+    paths = {
+        "ledger_path": tmp_path / "ledger.sqlite",
+        "registry_path": tmp_path / "compounds.sqlite",
+        "seed": seed,
+    }
+    with LedgerSession(**paths, run_id="run-1") as session:
+        report1 = session.write_bioactivity_rows(_pubchem_records())
+    assert len(report1.written_ids) == 2  # 469681418: one per BRD4 domain
+    with CompoundRegistry(tmp_path / "compounds.sqlite") as registry:
+        corrected_compound = registry.curate(
+            "c1ccccc1",
+            source_kind="literature",
+            library_or_catalogue="manual:review",
+            note="review-round-1 F2 test correction",
+        )
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        live = ledger.query({"provenance_kind": "pubchem_aid"})
+        assert len(live) == 2
+        # The human correction retires BOTH rows in favour of rows for a
+        # different compound (a mis-typed-key correction).
+        for row in live:
+            correction = {
+                key: value
+                for key, value in row.items()
+                if key not in ("id", "superseded_by", "created_at")
+            }
+            correction["compound_id"] = corrected_compound
+            correction["run_id"] = "human-correction-run-1"
+            correction["agent"] = "manual-review"
+            ledger.supersede(
+                str(row["id"]), correction, allow_key_change=True
+            )
+    with LedgerSession(**paths, run_id="run-2") as session:
+        records = _pubchem_records()
+        # The miner wires target identity in before the writer (the
+        # store contract needs organism/target_protein_name on every
+        # record, including the early-skip ones).
+        miner._fill_seed_target(records, [BRD4_BD1, BRD4_BD2])
+        report2 = session.write_bioactivity_rows(records)
+    statuses = {r["source_record_id"]: r["ledger_status"] for r in records}
+    assert statuses["1806433/469681418"] == "skipped:superseded"
+    assert statuses["1806433/469681419"] == "skipped:superseded"
+    assert statuses["1806433/999999999"] == "skipped:classification_no_threshold"
+    assert report2.written_ids == []
+    from bromodomain_triage.bioactivity.store import validate_records
+
+    assert validate_records(records) == []  # the new status is contractual
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        history = ledger.query(
+            {"provenance_kind": "pubchem_aid"}, include_superseded=True
+        )
+        live_now = ledger.query({"provenance_kind": "pubchem_aid"})
+    # Nothing was re-inserted over the correction: the only live rows
+    # are the human corrections, the retirements stay on the trail.
+    assert len(history) == 4
+    assert {r["compound_id"] for r in live_now} == {corrected_compound}
+    retired = [r for r in history if str(r["run_id"]) == "run-1"]
+    assert len(retired) == 2
+    assert all(r["superseded_by"] is not None for r in retired)
+
+
+def test_tandem_constructs_flag_every_named_domain(session):
+    """F4: an assay naming a TANDEM multi-domain construct
+    ("BRD4-BD1,2 by FRET", "BD1/BD2", "BD1+BD2") is attributed at
+    protein level to EVERY seeded domain — flagged and capped — never
+    silently attributed to the FIRST matched ordinal at full
+    confidence."""
+    session_obj, tmp_path = session
+    variants = {
+        "8046397": None,  # fixture text: "BRD4-BD1,2 by FRET assay"
+        "tandem-slash": "BRD4-BD1/BD2 by TR-FRET assay",
+        "tandem-plus": "BRD4-BD1+BD2 counter-screen assay",
+    }
+    rows_written: dict[str, int] = {}
+    for record_id, description in variants.items():
+        records = _chembl_records()
+        record = next(r for r in records if r["source_record_id"] == "8046397")
+        record["source_record_id"] = record_id
+        if description is not None:
+            record["assay_description"] = description
+        report = session_obj.write_bioactivity_rows([record])
+        assert record["ledger_status"] == "written", (record_id, description)
+        rows_written[record_id] = len(report.written_ids)
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        rows = ledger.query({"provenance_kind": "chembl_activity_id"})
+    by_ref: dict[str, list] = {}
+    for row in rows:
+        by_ref.setdefault(str(row["provenance_ref"]), []).append(row)
+    for record_id in variants:
+        record_rows = by_ref[record_id]
+        assert rows_written[record_id] == 2, record_id
+        # BOTH seeded BRD4 domains, flagged protein-level rows.
+        assert {r["target_domain_id"] for r in record_rows} == {
+            "O60885:58-169",
+            "O60885:349-460",
+        }, record_id
+        for row in record_rows:
+            assert "domain_attribution=protein_level" in row["infra_note"]
+            assert "domain_attribution_unverified" in row["infra_note"]
+            assert (
+                "tandem multi-domain construct (BD1, BD2)"
+                in row["confidence_reason"]
+            )
+            assert row["confidence_value"] == FLAG_CONFIDENCE_CAP
+    # …while whitespace-separated prose is NOT a tandem ("BD1, 2024").
+    records = _chembl_records()
+    prose = next(r for r in records if r["source_record_id"] == "8046397")
+    prose["source_record_id"] = "prose-bd1"
+    prose["assay_description"] = "BRD4-BD1, 2024 counter-screen assay"
+    report = session_obj.write_bioactivity_rows([prose])
+    assert prose["ledger_status"] == "written"
+    assert len(report.written_ids) == 1
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        prose_rows = ledger.query({"provenance_ref": "prose-bd1"})
+    assert [r["target_domain_id"] for r in prose_rows] == ["O60885:58-169"]
+    assert "domain_attribution=domain_construct" in prose_rows[0]["infra_note"]
+    assert "domain_attribution_unverified" not in prose_rows[0]["infra_note"]
+
+
+def test_in_batch_duplicates_collapse_but_differing_outcomes_write(session):
+    """F8: within one write batch an IDENTICAL duplicate assertion
+    (same provenance, compound, domain and outcome) collapses to
+    ``skipped:already_ledgered`` — but a DIFFERING outcome is real
+    evidence (binding-mode disagreement) and both assertions write."""
+    session_obj, tmp_path = session
+    records = _pubchem_records()
+    base = next(
+        r for r in records if r["source_record_id"] == "1806433/469681418"
+    )
+    duplicate = dict(base, source_record_id="1806433/469681418#2")
+    disagreement = dict(
+        base,
+        source_record_id="1806433/469681418#3",
+        classification="active",
+        normalised_pactivity=8.0,
+        reported_value="0.01",
+    )
+    report = session_obj.write_bioactivity_rows(
+        [base, duplicate, disagreement]
+    )
+    assert base["ledger_status"] == "written"
+    assert duplicate["ledger_status"] == "skipped:already_ledgered"
+    assert disagreement["ledger_status"] == "written"
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        rows = ledger.query({"provenance_kind": "pubchem_aid"})
+    # 2 domains x 2 outcomes — the duplicate added nothing.
+    assert len(rows) == 4
+    assert len(report.written_ids) == 4
+    outcomes: dict[str, set] = {}
+    for row in rows:
+        outcomes.setdefault(str(row["outcome"]), set()).add(
+            row["target_domain_id"]
+        )
+    assert outcomes == {
+        "inactive": {"O60885:58-169", "O60885:349-460"},
+        "active": {"O60885:58-169", "O60885:349-460"},
+    }
+
+
+def test_pubchem_rows_carry_sid_and_store_record_id_tokens(session):
+    """F9: the SID and the writer-visible store record id (which can
+    carry a ``#<n>`` panel-dup suffix the bare provenance AID lacks)
+    keep the store→ledger audit join explicit on every PubChem row."""
+    session_obj, tmp_path = session
+    session_obj.write_bioactivity_rows(_pubchem_records())
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        rows = ledger.query({"provenance_kind": "pubchem_aid"})
+    assert len(rows) == 2  # record 469681418, one row per BRD4 domain
+    for row in rows:
+        assert row["provenance_ref"] == "1806433"
+        assert "pubchem_sid=469681418" in row["infra_note"]
+        assert "store_record_id=1806433/469681418" in row["infra_note"]
+
+
+def test_value_carrying_inconclusive_row_is_no_definitive_call(session):
+    """F7: a record CARRYING a value whose relation bound certifies no
+    definitive call (e.g. `>10 nM` -> pActivity 8.0 is inconclusive) is
+    the distinct store-retained skip ``skipped:no_definitive_call``,
+    censused separately from classification-only skips."""
+    session_obj, tmp_path = session
+    records = _bindingdb_records()
+    # As in the miner's wiring, target identity is filled in before the
+    # writer — the store contract requires it on early-skip records too.
+    miner._fill_seed_target(records, [BRD4_BD1, BRD4_BD2])
+    inconclusive = records[0]
+    inconclusive["classification"] = "inconclusive"  # as built from ">10 nM"
+    session_obj.write_bioactivity_rows(records)
+    statuses = {r["source_record_id"]: r["ledger_status"] for r in records}
+    assert (
+        statuses[inconclusive["source_record_id"]]
+        == "skipped:no_definitive_call"
+    )
+    assert all(
+        status == "written"
+        for record_id, status in statuses.items()
+        if record_id != inconclusive["source_record_id"]
+    )
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        rows = ledger.query({"provenance_kind": "bindingdb_id"})
+    assert len(rows) == 2 * (len(records) - 1)  # one row per domain each
+    assert all(
+        row["provenance_ref"] != inconclusive["source_record_id"]
+        for row in rows
+    )
+    from bromodomain_triage.bioactivity.store import validate_records
+
+    assert validate_records(records) == []  # the new status is contractual
+    # F7: the session census splits by the FULL skipped reason.
+    session_obj.write_bioactivity_rows(_pubchem_records())
+    assert session_obj.skipped_census == {
+        "skipped:no_definitive_call": 1,
+        "skipped:already_ledgered": 1,  # the F8 duplicate, separately
+        "skipped:classification_no_threshold": 1,
+    }
+
+
+def test_unseeded_accession_is_an_audited_skip_not_a_rejection(session):
+    """F12: an accession outside the curated seed is an audited skip
+    (``skipped:unseeded_accession``) — never a pseudo-rejection
+    (``rejected:<status>`` stays ``rejected:<rejection_reason>``)."""
+    session_obj, tmp_path = session
+    records = _chembl_records()
+    for record in records:
+        record["target_accession"] = "P99999"  # not in the curated seed
+    session_obj.write_bioactivity_rows(records)
+    statuses = {r["source_record_id"]: r["ledger_status"] for r in records}
+    assert statuses["8046397"] == "skipped:unseeded_accession"
+    assert statuses["5789437"] == "skipped:unseeded_accession"
+    # the value-unresolvable record is rejected FIRST (decision-4 triad)
+    assert statuses["12072796"] == "rejected:missing_unit"
+    assert session_obj.skipped_census["skipped:unseeded_accession"] == 2
+    assert "rejected:unseeded_accession" not in session_obj.skipped_census
+    from bromodomain_triage.bioactivity.store import validate_records
+
+    assert validate_records(records) == []  # the new status is contractual
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        assert ledger.query({"provenance_kind": "chembl_activity_id"}) == []
 
 
 def test_migrated_ledger_validation_accepts_new_provenance_kinds(tmp_path):

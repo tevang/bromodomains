@@ -18,8 +18,11 @@ for BRD4 (O60885) carrying a pChEMBL value in the ChEMBL store.
 
 from __future__ import annotations
 
+import math
 import warnings
 from pathlib import Path
+
+import pytest
 
 from bromodomain_triage.bioactivity.store import (
     DEFAULT_STORE_DIR,
@@ -95,17 +98,57 @@ def test_inactive_records_retained_per_serving_source():
         )
 
 
-def test_brd4_o60885_pchembl_soft_anchor(caplog):
+def _report_pchembl_soft_anchor(
+    with_pchembl: list[dict], total_o60885: int
+) -> bool:
+    """Verdict of the SOFT pchembl anchor (decision 10, report-only).
+
+    Warns (never raises) and returns ``False`` when NOT ONE committed
+    BRD4 record carries a pChEMBL value; returns ``True`` otherwise.
+    Factored out so BOTH machinery paths are under offline test (review
+    round 1, F14 — the old ``assert o60885 or not o60885`` tautology
+    could never fail and covered nothing).
+    """
+    if not with_pchembl:
+        warnings.warn(
+            f"soft anchor unsatisfied: {total_o60885} O60885 records in "
+            "the committed ChEMBL store carry no pChEMBL value "
+            "(decision 10, report-only)",
+            stacklevel=2,
+        )
+        return False
+    return True
+
+
+def test_brd4_o60885_pchembl_soft_anchor():
     """SOFT anchor (decision 10): ≥ 1 BRD4 (O60885) record with a pChEMBL
-    value in the committed ChEMBL store. Report-only — never fails."""
+    value in the committed ChEMBL store. Report-only — the verdict never
+    fails the suite; what IS asserted is that the checker runs end to
+    end and that any satisfied records carry plausible values."""
     records = read_records(STORES["chembl"])
     o60885 = [r for r in records if r["target_accession"] == "O60885"]
     with_pchembl = [r for r in o60885 if r["reported_pchembl"] is not None]
-    if not with_pchembl:
-        warnings.warn(
-            f"soft anchor unsatisfied: {len(o60885)} O60885 records in "
-            "the committed ChEMBL store carry no pChEMBL value "
-            "(decision 10, report-only)",
-            stacklevel=1,
+    satisfied = _report_pchembl_soft_anchor(with_pchembl, len(o60885))
+    assert isinstance(satisfied, bool)
+    for record in with_pchembl:  # pChEMBL is a -log10(M): finite, positive
+        value = float(record["reported_pchembl"])
+        assert math.isfinite(value) and value > 0.0
+
+
+def test_pchembl_soft_anchor_warns_when_unsatisfied():
+    """The warning path is real (F14): no pChEMBL-carrying BRD4 record
+    → warn and return the unsatisfied verdict."""
+    with pytest.warns(UserWarning, match="soft anchor unsatisfied"):
+        satisfied = _report_pchembl_soft_anchor([], 12)
+    assert satisfied is False
+
+
+def test_pchembl_soft_anchor_silent_when_satisfied():
+    """A satisfied anchor returns True WITHOUT the report warning."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        satisfied = _report_pchembl_soft_anchor(
+            [{"reported_pchembl": "7.8"}], 12
         )
-    assert o60885 or not o60885  # report-only; documented by the warning
+    assert satisfied is True
+    assert caught == []

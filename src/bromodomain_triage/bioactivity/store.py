@@ -8,7 +8,9 @@ AUDIT CONTENT is unchanged, only the on-disk layout is sharded):
 deterministic ``<accession>.<NNN>.jsonl`` parts when a target file
 would exceed :data:`MAX_SHARD_BYTES`, plus a small checked-in
 ``<source>/manifest.json`` (per-target file list, record counts,
-retrieval dates). One JSONL record per (source, source_record_id),
+retrieval dates — and, for PubChem, the durable ``truncated_aids``
+census of scale-excluded assays, review round 1 F13). One JSONL record
+per (source, source_record_id),
 holding EVERY mined record: written, rejected (with reason), or
 ledger-skipped (with reason). Each record carries retrieval date,
 source and target/organism linkage, verbatim assay metadata and
@@ -112,9 +114,23 @@ _REJECTION_RE = re.compile(
 )
 _SKIPPED_REASONS = (
     "classification_no_threshold",
+    # F7 (review round 1): a value-carrying record whose relation bound
+    # certifies no definitive call under the call rule — distinct from
+    # "no stated cutoff anywhere" so the census never conflates them.
+    "no_definitive_call",
     "no_smiles",
     "uncuratable_smiles",
     "already_ledgered",
+    # F2 (review round 1): the assertion's ledger row(s) are superseded
+    # (e.g. a human correction) — never resurrected by a routine re-run.
+    "superseded",
+    # F12 (review round 1): the record's accession is not in the curated
+    # seed — a store-retained skip, never a pseudo-rejection (a
+    # ``rejected:`` status must equal ``rejected:<rejection_reason>``).
+    "unseeded_accession",
+    # F6 (review round 1): the run mined with ``write_ledger=False`` —
+    # the store-retained status of records no ledger writer audited.
+    "ledger_disabled",
 )
 
 _RECORD_FIELDS = frozenset(
@@ -378,7 +394,10 @@ def _shard_names(accession: str, n_parts: int) -> list[str]:
 
 
 def compile_store(
-    records: Iterable[Mapping[str, object]], path: str | Path
+    records: Iterable[Mapping[str, object]],
+    path: str | Path,
+    *,
+    truncated_aids: Iterable[Mapping[str, object]] | None = None,
 ) -> int:
     """Validate and atomically write one source's store DIRECTORY;
     return the record count.
@@ -394,6 +413,14 @@ def compile_store(
     records is byte-identical). ANY validation violation rejects the
     whole write (nothing is replaced); stale ``*.jsonl`` files not part
     of this compile are removed, so re-compiles are idempotent.
+
+    ``truncated_aids`` (PubChem, review round 1 F13) is the durable
+    census of assays EXCLUDED by the scale policy
+    (:data:`pubchem.PUBCHEM_MAX_ROWS_PER_AID`) — carried verbatim
+    (``aid``, ``name``, ``sid_count_all``, ``accession``) into the
+    manifest so the committed artefacts record what was NOT pulled;
+    it is derived from the shard metas, so re-compiles over the same
+    shards stay byte-identical.
     """
     records = list(records)
     violations = validate_records(records)
@@ -455,6 +482,15 @@ def compile_store(
         "n_targets": len(manifest_targets),
         "targets": manifest_targets,
     }
+    truncations = [dict(item) for item in (truncated_aids or [])]
+    if truncations:
+        # Durable exclusion census (F13): sorted for byte-determinism.
+        truncations.sort(
+            key=lambda item: (
+                int(item["aid"]), str(item.get("accession") or "")
+            )
+        )
+        manifest["truncated_aids"] = truncations
     _write_atomic(
         store_dir / MANIFEST_NAME,
         json.dumps(manifest, indent=1, sort_keys=True) + "\n",
@@ -504,9 +540,96 @@ def read_records(path: str | Path) -> list[dict]:
         manifest_file = path / MANIFEST_NAME
         if manifest_file.exists():
             manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
-            if manifest.get("n_records") != len(records):
+            violations = _verify_manifest(path, manifest, files, records)
+            if violations:
                 raise StoreValidationError(
-                    f"{path}: manifest census {manifest.get('n_records')}"
-                    f" != {len(records)} records read from shards"
+                    f"{path}: committed store failed manifest"
+                    " verification:\n"
+                    + "\n".join(f"- {v}" for v in violations)
                 )
     return records
+
+
+def _verify_manifest(
+    path: Path,
+    manifest: Mapping[str, object],
+    files: list[Path],
+    records: list[dict],
+) -> list[str]:
+    """Cross-check one store DIRECTORY against its ``manifest.json``.
+
+    Beyond the global record census, verify the PER-TARGET entries the
+    compile wrote (review round 1, F10): the manifest's target set must
+    equal the on-disk ``<accession>`` shard owners exactly, each
+    target's declared file list must exist with no stale extras, and
+    each target's declared ``n_records`` must equal the records actually
+    read from its files — a stale extra shard can no longer pass just
+    because the global total coincides.
+    """
+    violations: list[str] = []
+    if manifest.get("n_records") != len(records):
+        violations.append(
+            f"manifest census {manifest.get('n_records')}"
+            f" != {len(records)} records read from shards"
+        )
+    targets = manifest.get("targets")
+    if not isinstance(targets, Mapping):
+        violations.append("manifest lacks a per-target 'targets' table")
+        return violations
+    disk_files = {file.name for file in files}
+    manifest_files: set[str] = set()
+    per_target_counts: dict[str, int] = {}
+    for accession, entry in sorted(targets.items()):
+        names = None
+        declared = None
+        if isinstance(entry, Mapping):
+            names = entry.get("files")
+            declared = entry.get("n_records")
+        if not isinstance(names, list) or not all(
+            isinstance(name, str) for name in names
+        ):
+            violations.append(
+                f"manifest target {accession}: 'files' must be a list of"
+                f" shard filenames, got {names!r}"
+            )
+            continue
+        duplicates = sorted({n for n in names if names.count(n) > 1})
+        if duplicates:
+            violations.append(
+                f"manifest target {accession}: 'files' lists shard(s)"
+                f" twice: {', '.join(duplicates)}"
+            )
+        missing = [name for name in names if name not in disk_files]
+        if missing:
+            violations.append(
+                f"manifest target {accession}: shard file(s) missing on"
+                f" disk: {', '.join(missing)}"
+            )
+        unexpected = sorted(name for name in names if not name.startswith(
+            f"{accession}."
+        ))
+        if unexpected:
+            violations.append(
+                f"manifest target {accession}: shard filename(s) not in"
+                f" its namespace: {', '.join(unexpected)}"
+            )
+        manifest_files.update(names)
+    counts = {
+        accession: sum(1 for r in records if r.get("target_accession") == accession)
+        for accession in targets
+    }
+    for accession, entry in sorted(targets.items()):
+        declared = entry.get("n_records") if isinstance(entry, Mapping) else None
+        actual = counts[accession]
+        if declared != actual:
+            violations.append(
+                f"manifest target {accession}: declared n_records"
+                f" {declared} != {actual} records read for that target"
+            )
+    extra = sorted(disk_files - manifest_files)
+    if extra:
+        violations.append(
+            f"stale shard file(s) on disk not listed in the manifest:"
+            f" {', '.join(extra)}"
+        )
+    return violations

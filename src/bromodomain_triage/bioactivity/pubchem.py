@@ -4,8 +4,11 @@ The PubChem network surface of the capability:
 ``pubchem.ncbi.nlm.nih.gov/rest/pug`` —
 
 - ``assay/target/accession/{accession}/aids/JSON``: AIDs of the assays
-  PubChem maps to a UniProt accession (404 ``PUGREST.NotFound`` = the
-  legitimate unmapped case, :class:`SourceNotFoundError`);
+  PubChem maps to a UniProt accession (a 404 whose fault body is
+  ``PUGREST.NotFound`` = the legitimate unmapped case,
+  :class:`SourceNotFoundError`; any OTHER sustained 404 — bare body,
+  proxy page — is a counted FAILURE via :class:`SourceError`, never a
+  silent unmapped, review round 1 F5);
 - ``assay/aid/{aid}/concise/JSON``: the complete per-(SID × target)
   activity table of one assay (AID-level activity outcomes plus
   dose-response values where present, design decision 1);
@@ -109,11 +112,16 @@ def list_target_aids(
 ) -> list[int] | None:
     """Every AID mapped to ``accession`` (online), or ``None`` (unmapped).
 
-    ``None`` means PubChem answered 404 ``PUGREST.NotFound`` — the
-    legitimate no-assays case, recorded by the miner as the mapping
-    status ``unmapped:no_target_aids`` (never an error). Note the empty
-    AID LIST is NOT a legitimate "no mapping" here — that would be drift
-    and raises in :func:`parse_aid_list`.
+    ``None`` means PubChem answered 404 with an authoritative
+    ``PUGREST.NotFound`` fault body — the legitimate no-assays case,
+    recorded by the miner as the mapping status
+    ``unmapped:no_target_aids`` (never an error). Any OTHER terminal 404
+    (bare body, proxy page, a spurious burst outlasting the transport's
+    retry budget) raises :class:`SourceError` — the miner counts it as
+    ``failed:...`` in ``failed_queries`` and never silently records an
+    unmapped status on a failure burst (review round 1, F5). Note the
+    empty AID LIST is NOT a legitimate "no mapping" either — that would
+    be drift and raises in :func:`parse_aid_list`.
     """
     request = request or _request
     url = f"{BASE}/assay/target/accession/{accession}/aids/JSON"

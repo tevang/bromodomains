@@ -15,13 +15,25 @@ accession — ANY organism (decision 3) — and each of the three sources it
    atomic, idempotent — so committed statuses are FACTUAL (decision 4);
 4. writes per-(source, target) shards under ``data/bioactivity/.work/``
    (fingerprint-gated resumption — the H1 lesson: stale shards never
-   silently compile) and compiles each committed store atomically;
+   silently compile) and compiles each committed store atomically. A
+   FAILED query for a target whose shard is ALREADY committed ABORTS
+   that source's compile with a :class:`~.errors.SourceError` — the
+   previous store stays intact, durable evidence never shrinks on a
+   transient source failure (review round 1, F3);
 5. checks the NORMATIVE anchors (decision 10): the ChEMBL human mapping
    census and the per-source inactive retention HALT the run with a
    :class:`~.errors.AnchorMismatchError` mismatch report instead of
-   silently editing. Uncommitted ``mining_report_*.json`` (gitignored)
+   silently editing (the inactive-retention anchor also HALTS when its
+   evidentiary basis is empty because queries failed — never a vacuous
+   record, F5). Uncommitted ``mining_report_*.json`` (gitignored)
    carries the per-source/organism/mapping censuses, skip/reject
    censuses and retrieval dates.
+
+``write_ledger=False`` runs mine records without a ledger audit: every
+freshly built record is stamped the store-contract status
+``skipped:ledger_disabled`` (F6 — the compile never sees an unstamped
+record; shards resumed from a completed ledger-audited run keep their
+factual statuses).
 
 Per-source flows (design decision 11 — complete activity sets, with
 per-query retrieval dates):
@@ -29,14 +41,17 @@ per-query retrieval dates):
 - **ChEMBL** — SINGLE PROTEIN target lookup by UniProt accession → every
   activity record of the mapped target (unmapped is the legitimate
   ``unmapped:no_single_protein_target`` mapping status).
-- **PubChem** — AID list of the accession (404 =
-  ``unmapped:no_target_aids``); AIDs whose summary SID count exceeds
+- **PubChem** — AID list of the accession (a 404 carrying the
+  authoritative ``PUGREST.NotFound`` fault body =
+  ``unmapped:no_target_aids``; ANY OTHER sustained 404 is a counted
+  ``failed:...`` query, never a silent unmapped — review round 1, F5);
+  AIDs whose summary SID count exceeds
   :data:`pubchem.PUBCHEM_MAX_ROWS_PER_AID` are not pulled — recorded
-  verbatim (id, name, SID count) in the truncation census, never
-  silently subselected; every other AID is pulled COMPLETE and rows are
-  scoped to the queried accession (rows carrying another accession
-  belong to that other target's shard; rows carrying no accession stay
-  whole).
+  verbatim (id, name, SID count) in the truncation census AND durably
+  in the committed per-source manifest (F13), never silently
+  subselected; every other AID is pulled COMPLETE and rows are scoped
+  to the queried accession (rows carrying another accession belong to
+  that other target's shard; rows carrying no accession stay whole).
 - **BindingDB** — every affinity row of the accession (empty list =
   ``unmapped:no_ligand_data``); exact duplicate rows collapse once with
   a census note (the source serves replicates; they are not new
@@ -536,7 +551,10 @@ def mine_bioactivity_dbs(
     regardless of fingerprints. ``request`` injects the network seam
     (tests); production passes ``None`` (the clients' retry/backoff
     transport). The ledger seam (``ledger_path``/``registry_path``)
-    defaults to the canonical project paths when ``write_ledger``.
+    defaults to the canonical project paths when ``write_ledger``; with
+    ``write_ledger=False`` no ledger audit is attempted and freshly
+    mined records are stamped ``skipped:ledger_disabled`` (review round
+    1, F6 — the compile can then succeed without a ledger session).
 
     NORMATIVE anchors (decision 10) raise
     :class:`~.errors.AnchorMismatchError` — the report is still written
@@ -590,9 +608,22 @@ def mine_bioactivity_dbs(
             ledger_writer = LedgerSession(
                 ledger_path=ledger_path, registry_path=registry_path, seed=seed
             )
+        # F3 (review round 1): snapshot which (source, target) shards the
+        # COMMITTED store already holds — a failed query for one of them
+        # must abort that source's compile, never silently delete the
+        # previously committed durable evidence.
+        committed_targets: dict[str, set[str]] = {}
+        for source in sources:
+            store_dir = out_root / source
+            committed_targets[source] = (
+                {p.name.split(".")[0] for p in store_dir.glob("*.jsonl")}
+                if store_dir.is_dir()
+                else set()
+            )
         for source in sources:
             run = report_runs[source]
             compiled: list[dict] = []
+            source_truncations: list[dict] = []
             for accession in accessions:
                 target_records: list[dict] | None = None
                 meta: dict | None = None
@@ -622,9 +653,43 @@ def mine_bioactivity_dbs(
                         report["mapping_status"].setdefault(source, {})[
                             accession
                         ] = f"failed:{type(exc).__name__}"
+                        if accession in committed_targets[source]:
+                            # F3: the COMMITTED store already holds a
+                            # shard for this target — compiling the
+                            # remainder would silently DELETE that
+                            # durable evidence. Abort this source's
+                            # compile loudly; the report (written by the
+                            # finally block) names the preserved shards.
+                            report.setdefault("compile_aborted", [])
+                            abort_entry = {
+                                "source": source,
+                                "accession": accession,
+                                "error": str(exc),
+                                "preserved_targets": sorted(
+                                    committed_targets[source]
+                                ),
+                            }
+                            report["compile_aborted"].append(abort_entry)
+                            raise SourceError(
+                                f"{source}: query for {accession} failed"
+                                f" ({exc}) while the committed store"
+                                " already holds a shard for it — aborting"
+                                f" the {source} compile; the previous"
+                                " store stays intact (preserved targets:"
+                                f" {sorted(committed_targets[source])})"
+                            ) from exc
                         continue
                     if ledger_writer is not None:
                         ledger_writer.write_bioactivity_rows(target_records)
+                    else:
+                        # F6: the no-ledger run option must still produce
+                        # store-contract records — stamp the audited
+                        # status of records no ledger writer checked.
+                        for record in target_records:
+                            if record["ledger_status"] is None:
+                                record["ledger_status"] = (
+                                    "skipped:ledger_disabled"
+                                )
                     _write_shard(target_records, meta, work_dir, source, accession)
                 # Statuses are factual whether just stamped or resumed
                 # from a completed shard.
@@ -655,9 +720,14 @@ def mine_bioactivity_dbs(
                 )
                 compiled.extend(target_records)
                 if source == "pubchem" and meta and meta.get("truncated_aids"):
-                    report["truncation_census"].extend(
-                        {**item, "accession": accession} for item in meta["truncated_aids"]
-                    )
+                    truncations = [
+                        {**item, "accession": accession}
+                        for item in meta["truncated_aids"]
+                    ]
+                    report["truncation_census"].extend(truncations)
+                    # F13: durable exclusion census for the committed
+                    # per-source manifest (not only the gitignored report).
+                    source_truncations.extend(truncations)
                 if meta and meta.get("failed_aids"):
                     report["failed_aid_census"].extend(
                         {**item, "accession": accession, "source": source}
@@ -688,7 +758,9 @@ def mine_bioactivity_dbs(
                 # Committed layout: one DIRECTORY per source holding the
                 # per-target shards + manifest (decision 2, amended
                 # 2026-11-01 — GitHub's 100MB per-file push limit).
-                compiled_path = compile_store(compiled, out_root / source)
+                compiled_path = compile_store(
+                    compiled, out_root / source, truncated_aids=source_truncations
+                )
                 run.store_rows = compiled_path
             else:
                 # An ALL-failed source must never silently leave behind a
@@ -698,6 +770,18 @@ def mine_bioactivity_dbs(
                         f"{source}: every query failed or unmapped "
                         f"({len(run.failed_queries)} failures, {report['mapping_status'].get(source)});"
                         " refusing to compile or keep a stale store"
+                    )
+                if run.failed_queries:
+                    # F5 anchor hardening (review round 1): an empty
+                    # compile with ANY failed target query leaves the
+                    # inactive-retention anchor without an evidentiary
+                    # basis — HALT loudly, never a vacuous record.
+                    raise AnchorMismatchError(
+                        f"{source}: zero records compiled while"
+                        f" {len(run.failed_queries)} curated target"
+                        f" quer(ies) failed ({sorted(run.failed_queries)})"
+                        " — the inactive-retention anchor (decision 10c)"
+                        " has no evidentiary basis; HALT, never vacuous"
                     )
             report["anchors"][f"{source}_inactive_records"] = (
                 "verified"

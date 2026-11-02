@@ -112,3 +112,27 @@ def test_explicitly_inactive_classified_stays_inactive():
     assert outcome_call(7.0, "=", "inactive") == "inactive"
     assert outcome_call(None, None, "inactive") == "inactive"
     assert outcome_call(None, None, None) == "inconclusive"
+
+
+def test_unicode_bound_relations_accepted_and_normalised():
+    """F11 (review round 1): the Unicode relation glyphs ``≤`` / ``≥``
+    listed in design decision 5 are accepted verbatim and carry the
+    ASCII bound semantics — never rejected as ``unknown_relation``."""
+    assert normalise_pactivity("10", "nM", "IC50", "≤").pactivity == pytest.approx(8.0)
+    assert normalise_pactivity("10", "nM", "IC50", "≥").pactivity == pytest.approx(8.0)
+    # ≤ bounds the concentration from above: potency is AT LEAST the
+    # point value — active can be certified, inactive never.
+    assert outcome_call(7.0, "≤", None) == "active"
+    assert outcome_call(5.0, "≤", None) == "inconclusive"
+    # ≥ bounds it from below: potency is AT MOST the point value —
+    # a "≥ 100 µM" record certifies inactive, never an active call.
+    assert outcome_call(5.0, "≥", None) == "inactive"
+    assert outcome_call(7.0, "≥", None) == "inconclusive"
+
+
+def test_unicode_relations_carry_over_to_the_store_contract():
+    """F11: the store write-path validation accepts the verbatim
+    Unicode glyphs (``reported_relation`` is preserved verbatim)."""
+    from bromodomain_triage.bioactivity.store import RELATIONS
+
+    assert "≤" in RELATIONS and "≥" in RELATIONS

@@ -22,30 +22,70 @@ channel — the ledger API (project conventions):
   ``reported_relation``, ``reported_units`` (verbatim preservation),
   ``source_db``, ``organism``,
   ``domain_attribution=protein_level|domain_construct`` (decision 4),
-  the source assay id, and the curation-flag tokens from
+  the source assay id, the rules-provenance pair
+  ``pactivity_rules=<PACTIVITY_RULES_VERSION>`` +
+  ``call_rule=pActivity>=<threshold>`` (review round 1, F1 — every row
+  is auditable against the rules that computed it), for PubChem the
+  ``pubchem_sid``/``store_record_id`` tokens making the store→ledger
+  join explicit (F9), and the curation-flag tokens from
   :func:`bromodomain_triage.targets.flags.row_flags` with the archived
   confidence cap when attribution is unverified;
 - ``confidence_reason`` names the source, the assay type and the
   normalisation basis.
 
 Attribution (design decision 4 / the prompt's multi-domain warning): a
-protein assay whose description names a resolvable measured domain
+protein assay whose description names ONE resolvable measured domain
 (``BD2``, "second bromodomain", …) is attributed to THAT seeded domain
-(``domain_attribution=domain_construct``); anything else is attributed
-at protein level to EVERY seeded domain of the accession — one ledger
-row per domain — carrying the archived
+(``domain_attribution=domain_construct``); an assay naming a TANDEM
+multi-domain construct (the canonical ``BD1,2``, ``BD1/BD2``,
+``BD1+BD2`` formats — review round 1, F4) or no domain at all is
+attributed at protein level to EVERY seeded domain of the accession —
+one ledger row per domain — carrying the archived
 ``domain_attribution_unverified`` flag and its confidence cap.
 
-Skip/reject triad (decision 4): a classification-only record with NO
-stated cutoff anywhere (``missing_value``) is NEVER ledger-written — it
-stays store-retained as ``skipped:classification_no_threshold``; any
-other unresolvable record is ``rejected:<rejection_reason>``; SMILES-
-less/uncuratable compounds and provenance-colliding records are the
-audited ledger skips (``no_smiles`` / ``uncuratable_smiles`` /
-``already_ledgered``). Writes are batch-atomic per invocation (the
-miner invokes per (source, target) shard) and idempotent by
-provenance: a (provenance, compound, domain) triple already carrying a
-non-superseded direct_measurement row is skipped.
+Skip/reject triad (decision 4, extended review round 1): a
+classification-only record with NO stated cutoff anywhere
+(``missing_value``) is NEVER ledger-written — it stays store-retained
+as ``skipped:classification_no_threshold``; a value-carrying record
+whose relation bound certifies NO definitive call (e.g.
+``> 10 nM`` → pActivity 8.0 is ``inconclusive``) is the distinct
+``skipped:no_definitive_call`` (F7); any other unresolvable record is
+``rejected:<rejection_reason>``; unseeded accessions are the audited
+skip ``skipped:unseeded_accession`` (F12); SMILES-less/uncuratable
+compounds and provenance-colliding records are the audited ledger
+skips (``no_smiles`` / ``uncuratable_smiles`` / ``already_ledgered``).
+
+Idempotency and rules provenance (F1/F2/F8, review round 1). Writes
+are batch-atomic per invocation (the miner invokes per (source,
+target) shard; supersessions are per-row ledger transactions). The
+existing rows are queried with ``include_superseded=True`` so a
+supersession is NEVER silently un-done:
+
+- a live row written under the CURRENT rules tokens
+  (``pactivity_rules``/``call_rule`` match) ⇒ the store record is
+  ``skipped:already_ledgered``;
+- a live row carrying a STALE rules token (a rules/threshold bump
+  re-mined the shard) ⇒ the stale row is replaced through
+  :meth:`Ledger.supersede` — the append-only trail keeps the old-rule
+  row visible via ``include_superseded`` and the store/ledger never
+  diverge on rules provenance;
+- a live row at the triple carrying NO rules token (pre-fix or
+  foreign/manual row) ⇒ the write HALTS loudly (:class:`LedgerError`
+  with a mismatch report, naming provenance and row id) — never a
+  blanket-skip and never a silent overwrite;
+- ALL rows at the (provenance, compound, domain) triple superseded
+  (e.g. a human correction) ⇒ the record is
+  ``skipped:superseded`` and NO fresh live row is inserted over the
+  supersession (F2).
+
+Duplicate rule (F8): within one write batch, records sharing
+(provenance_kind, provenance_ref, compound_id, target_domain_id,
+outcome) are IDENTICAL duplicates of one assertion — the first writes
+(or supersedes), the rest collapse to ``skipped:already_ledgered``
+(PubChem can serve the same AID/SID twice, e.g. under ED50 and Kd
+labels of one measurement); duplicates whose OUTCOME differs BOTH
+write — binding-mode disagreement between two source classifications
+is real evidence, never collapsed.
 """
 
 from __future__ import annotations
@@ -71,7 +111,13 @@ from bromodomain_triage.targets.attribution import (
 from bromodomain_triage.targets.flags import row_flags
 from bromodomain_triage.targets.seed import TargetSeed, load_seed
 
-from .pactivity import DEFAULT_CALL_COMPARATOR, DEFAULT_CALL_THRESHOLD
+from bromodomain_triage.ledger.errors import LedgerError
+
+from .pactivity import (
+    DEFAULT_CALL_COMPARATOR,
+    DEFAULT_CALL_THRESHOLD,
+    PACTIVITY_RULES_VERSION,
+)
 
 __all__ = [
     "AGENT",
@@ -108,6 +154,12 @@ _PROVENANCE_KINDS = {
 
 #: Named-domain ordinal extraction from assay descriptions ("BD2",
 #: "bromodomain 2", "second bromodomain", "N-terminal bromodomain").
+#: The BD-token regex accepts TIGHTLY-ATTACHED separator-digit
+#: continuations (no whitespace before the digit) so the canonical
+#: tandem constructs of the ChEMBL corpus — "BRD4-BD1,2 by FRET",
+#: "BD1/2", "BD1+2", "BD1&2" — yield BOTH ordinals; whitespace-separated
+#: prose ("BD1, 2024") is never misread as a tandem. Repeated "BD"
+#: tokens ("BD1/BD2", "BD1 + BD2") are found independently.
 _ORDINAL_WORDS = {
     "one": 1,
     "two": 2,
@@ -118,10 +170,12 @@ _ORDINAL_WORDS = {
     "third": 3,
     "fourth": 4,
 }
+_BD_ORDINAL_RE = re.compile(
+    r"\bbd\s*[-_]?\s*([1-9])((?:[,/+&][1-9])*)", re.IGNORECASE
+)
 _ORDINAL_PATTERNS = tuple(
     re.compile(pattern, re.IGNORECASE)
     for pattern in (
-        r"\bbd\s*[-_]?\s*([1-9])\b",
         r"\bbromodomain\s+([1-9])\b",
         r"\bbromodomain\s+(one|two|three|four|first|second|third|fourth)\b",
         r"\b(first|second|third|fourth)\s+bromodomain\b",
@@ -140,22 +194,34 @@ class _Attribution:
     flag_text: str
 
 
-def _extract_ordinal(description: str, domain_count: int) -> int | None:
-    """1-based ordinal of the named measured domain, or ``None``."""
+def _extract_ordinals(description: str, domain_count: int) -> frozenset:
+    """1-based ordinals of EVERY measured domain the text names.
+
+    A single named domain resolves as a one-element set; a TANDEM
+    construct ("BRD4-BD1,2 by FRET", "BD1/BD2", "BD1+BD2", "first and
+    second bromodomain") resolves to several (review round 1, F4) so it
+    is attributed at protein level, never silently to the FIRST matched
+    ordinal at full confidence. The seeded ``domain_count`` keys the
+    N-/C-terminal ordinals.
+    """
     text = description or ""
+    found: set[int] = set()
+    for match in _BD_ORDINAL_RE.finditer(text):
+        found.add(int(match.group(1)))
+        for extra in re.findall(r"[1-9]", match.group(2)):
+            found.add(int(extra))
     for pattern in _ORDINAL_PATTERNS:
-        match = pattern.search(text)
-        if not match:
-            continue
-        token = match.group(1).lower()
-        if token == "n-terminal":
-            return 1
-        if token == "c-terminal":
-            return domain_count
-        if token.isdigit():
-            return int(token)
-        return _ORDINAL_WORDS[token]
-    return None
+        for match in pattern.finditer(text):
+            token = match.group(1).lower()
+            if token == "n-terminal":
+                found.add(1)
+            elif token == "c-terminal":
+                found.add(domain_count)
+            elif token.isdigit():
+                found.add(int(token))
+            else:
+                found.add(_ORDINAL_WORDS[token])
+    return frozenset(found)
 
 
 def _attribute(
@@ -163,22 +229,24 @@ def _attribute(
 ) -> _Attribution:
     """Decide attribution for one record accession + description.
 
-    A resolvable named domain ⇒ that domain alone, attributed as a
-    domain construct; anything else ⇒ protein level across ALL seeded
-    domains, carrying the unverified flag (the prompt's warning:
-    protein-level attribution flags are the norm on this evidence).
+    ONE resolvable named domain ⇒ that domain alone, attributed as a
+    domain construct; a TANDEM multi-domain construct or anything else
+    ⇒ protein level across ALL seeded domains, carrying the unverified
+    flag (the prompt's warning: protein-level attribution flags are the
+    norm on this evidence).
     """
     ordered = sorted(domains, key=lambda d: d.start)
     accession = ordered[0].accession
-    ordinal = _extract_ordinal(assay_description or "", len(ordered))
-    if ordinal is not None and ordinal <= len(ordered):
-        return _Attribution(
-            domains=(ordered[ordinal - 1],),
-            token="domain_construct",
-            flagged=False,
-            flag_text="",
-        )
-    if ordinal is not None:
+    ordinals = _extract_ordinals(assay_description or "", len(ordered))
+    if len(ordinals) == 1:
+        ordinal = next(iter(ordinals))
+        if ordinal <= len(ordered):
+            return _Attribution(
+                domains=(ordered[ordinal - 1],),
+                token="domain_construct",
+                flagged=False,
+                flag_text="",
+            )
         return _Attribution(
             domains=tuple(ordered),
             token="protein_level",
@@ -188,6 +256,20 @@ def _attribute(
                 f" bromodomain {ordinal} but the curated seed holds"
                 f" {len(ordered)} domain(s) for {accession} — attribution"
                 " unverified; confidence downgraded accordingly"
+            ),
+        )
+    if len(ordinals) > 1:
+        named = ", ".join(f"BD{n}" for n in sorted(ordinals))
+        return _Attribution(
+            domains=tuple(ordered),
+            token="protein_level",
+            flagged=True,
+            flag_text=(
+                f"{FLAG_DOMAIN_ATTRIBUTION_UNVERIFIED}: the assay names"
+                f" a tandem multi-domain construct ({named}) — the"
+                " measured value is a pan-domain or unresolved readout"
+                " attributed at protein level to every seeded domain of"
+                f" {accession}; confidence downgraded accordingly"
             ),
         )
     verdict = check_attribution(ordered, assay_description or "")
@@ -219,6 +301,22 @@ def _truncate(text: str, limit: int = 160) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+_RULES_TOKEN_RE = re.compile(r"(?:^|\s)pactivity_rules=(\S+)")
+_CALL_TOKEN_RE = re.compile(r"(?:^|\s)call_rule=(\S+)")
+
+
+def _row_rules_tokens(row: Mapping[str, object]) -> tuple[str | None, str | None]:
+    """The (pactivity_rules, call_rule) tokens of one stored ledger row
+    (``(None, ...)`` when unstamped — pre-fix or foreign rows, F1)."""
+    note = str(row.get("infra_note") or "")
+    rules = _RULES_TOKEN_RE.search(note)
+    call = _CALL_TOKEN_RE.search(note)
+    return (
+        rules.group(1) if rules else None,
+        call.group(1) if call else None,
+    )
+
+
 def write_bioactivity_rows(
     records: Sequence[Mapping[str, object]],
     ledger: Ledger,
@@ -229,27 +327,60 @@ def write_bioactivity_rows(
     run_id: str,
     config_hash: str | None = None,
     code_version: str | None = None,
+    rules_version: str = PACTIVITY_RULES_VERSION,
+    call_threshold: float = DEFAULT_CALL_THRESHOLD,
+    call_comparator: str = DEFAULT_CALL_COMPARATOR,
 ) -> LedgerWriteReport:
     """Write direct_measurement rows for mined records through the ledger.
 
     Rows are validated by the canonical ledger write path (archived
-    ``validate_row`` — the batch fails atomically listing every
-    violation). Every record's ``ledger_status`` is stamped (the
-    committed store's statuses stay factual): ``written``,
-    ``skipped:classification_no_threshold | no_smiles |
-    uncuratable_smiles | already_ledgered``, or
+    ``validate_row`` — appended batches fail atomically listing every
+    violation; per-row supersessions are their own ledger transactions
+    and run before the batch append). Every record's ``ledger_status``
+    is stamped (the committed store's statuses stay factual):
+    ``written``, ``skipped:classification_no_threshold |
+    no_definitive_call | no_smiles | uncuratable_smiles |
+    already_ledgered | superseded | unseeded_accession``, or
     ``rejected:<rejection_reason>``. ``records`` are store-schema dicts
     from the miner (mutated in place — the store is compiled after).
+    ``rules_version``/``call_threshold``/``call_comparator`` are the
+    rules provenance stamped on every row (F1) and matched against the
+    existing live rows for supersession (see the module docstring).
     """
     seed = seed or load_seed()
     by_accession: dict[str, list] = {}
     for domain in seed.records:
         by_accession.setdefault(domain.accession, []).append(domain)
+    rules_token = f"pactivity_rules={rules_version}"
+    call_value = f"pActivity{call_comparator}{call_threshold}"
+    call_token = f"call_rule={call_value}"
     report = LedgerWriteReport()
     rows: list[dict] = []
-    pending: list[tuple[Mapping[str, object], str]] = []
+    # In-batch duplicate tracking (F8): (provenance_kind, provenance_ref,
+    # compound_id, target_domain_id, outcome) keys written or superseded
+    # by THIS invocation — appends commit at the end, so the DB query
+    # alone cannot see them. The provenance pair stays in the key:
+    # DISTINCT records of one shard (two ChEMBL activity ids, two AIDs)
+    # reporting the same compound with the same outcome are separate
+    # assertions and must BOTH write.
+    batch_keys: set[tuple[str, str, str, str, str]] = set()
+    # Per-invocation cache of queried provenance rows (kept in sync with
+    # this batch's own supersessions) — a PubChem AID ref is shared by
+    # every record of one assay.
+    rows_by_ref: dict[str, list[dict]] = {}
+
+    def _skip(record, status: str, **extra: object) -> None:
+        record["ledger_status"] = status  # type: ignore[index]
+        report.skipped.append(
+            {
+                "source_record_id": record.get("source_record_id"),
+                "source": record.get("source"),
+                "reason": status,
+                **extra,
+            }
+        )
+
     for record in records:
-        status: str | None = None
         pactivity = record.get("normalised_pactivity")
         rejection = record.get("rejection_reason")
         classification = record.get("classification")
@@ -258,27 +389,21 @@ def write_bioactivity_rows(
             # is NEVER written; anything else unresolvable is a hard,
             # machine-readable rejection (never guessed).
             if rejection == "missing_value":
-                status = "skipped:classification_no_threshold"
+                _skip(record, "skipped:classification_no_threshold")
             else:
-                status = f"rejected:{rejection}"
-        elif classification not in ("active", "inactive"):
-            # Relation-bounded value certifying no definitive call versus
-            # the call rule — not a ledger outcome (decision 4).
-            status = "skipped:classification_no_threshold"
-        elif not record.get("smiles"):
-            status = "skipped:no_smiles"
-        if status is None:
-            pending.append((record, "candidate"))
-        else:
-            record["ledger_status"] = status  # type: ignore[index]
-            report.skipped.append(
-                {
-                    "source_record_id": record.get("source_record_id"),
-                    "source": record.get("source"),
-                    "reason": status,
-                }
-            )
-    for record, _ in pending:
+                _skip(record, f"rejected:{rejection}")
+            continue
+        if classification not in ("active", "inactive"):
+            # F7: the record CARRIES a value but its relation bound
+            # certifies no definitive outcome under the call rule (e.g.
+            # ">10 nM" -> pActivity 8.0 is inconclusive) — distinct
+            # from "no stated cutoff anywhere" so the census reports
+            # the two volumes separately.
+            _skip(record, "skipped:no_definitive_call")
+            continue
+        if not record.get("smiles"):
+            _skip(record, "skipped:no_smiles")
+            continue
         source = str(record["source"])
         accession = str(record["target_accession"])
         domains = by_accession.get(accession)
@@ -287,14 +412,9 @@ def write_bioactivity_rows(
         if domains and record.get("target_protein_name") is None:
             record["target_protein_name"] = domains[0].protein_name
         if not domains:
-            record["ledger_status"] = f"rejected:unseeded_accession:{accession}"
-            report.skipped.append(
-                {
-                    "source_record_id": record.get("source_record_id"),
-                    "source": source,
-                    "reason": record["ledger_status"],
-                }
-            )
+            # F12: a store-retained skip (never a pseudo-rejection —
+            # ``rejected:`` must equal ``rejected:<rejection_reason>``).
+            _skip(record, "skipped:unseeded_accession", accession=accession)
             continue
         attribution = _attribute(
             domains, record.get("assay_description") or None
@@ -316,40 +436,9 @@ def write_bioactivity_rows(
                 ),
             )
         except ChemistryError:
-            record["ledger_status"] = "skipped:uncuratable_smiles"
-            report.skipped.append(
-                {
-                    "source_record_id": record.get("source_record_id"),
-                    "source": source,
-                    "reason": record["ledger_status"],
-                }
-            )
+            _skip(record, "skipped:uncuratable_smiles")
             continue
-        existing = ledger.query(
-            {
-                "provenance_kind": provenance_kind,
-                "provenance_ref": provenance_ref,
-                "evidence_type": EVIDENCE_TYPE,
-            }
-        )
-        ledgered = {
-            (row["compound_id"], row["target_domain_id"]) for row in existing
-        }
-        missing_domains = [
-            domain
-            for domain in attribution.domains
-            if (compound_id, domain.target_domain_id) not in ledgered
-        ]
-        if not missing_domains:
-            record["ledger_status"] = "skipped:already_ledgered"
-            report.skipped.append(
-                {
-                    "source_record_id": record.get("source_record_id"),
-                    "source": source,
-                    "reason": record["ledger_status"],
-                }
-            )
-            continue
+        outcome = str(classification)
         flags = row_flags(
             _UnverifiedCarrier(
                 FLAG_DOMAIN_ATTRIBUTION_UNVERIFIED if attribution.flagged else None,
@@ -369,18 +458,34 @@ def write_bioactivity_rows(
                 if part
             )
         )
-        infra_note = " ".join(
-            [
-                f"reported_type={record.get('reported_type') or 'none'}",
-                f"reported_value={record.get('reported_value') or 'none'}",
-                f"reported_relation={record.get('reported_relation') or 'none'}",
-                f"reported_units={record.get('reported_units') or 'none'}",
-                f"source_db={source}",
-                f"organism={record.get('organism')}",
-                f"domain_attribution={attribution.token}",
-                f"assay={assay_id}",
-            ]
-        )
+        assay_observable = str(record.get("reported_type") or "untyped-activity")
+        infra_tokens = [
+            f"reported_type={record.get('reported_type') or 'none'}",
+            f"reported_value={record.get('reported_value') or 'none'}",
+            f"reported_relation={record.get('reported_relation') or 'none'}",
+            f"reported_units={record.get('reported_units') or 'none'}",
+            f"source_db={source}",
+            f"organism={record.get('organism')}",
+            f"domain_attribution={attribution.token}",
+            f"assay={assay_id}",
+            # F1: rules provenance on every row (auditable against the
+            # rules that computed it; staleness drives supersession).
+            rules_token,
+            call_token,
+        ]
+        if source == "pubchem":
+            # F9: the store's compile-time id can carry a ``#<n>``
+            # panel-dup suffix the bare provenance AID lacks; the
+            # writer-visible id + the SID token keep the store→ledger
+            # audit join explicit for every PubChem row.
+            pubchem_sid = (
+                str(record["source_record_id"])
+                .split("/", 1)[-1]
+                .split("#", 1)[0]
+            )
+            infra_tokens.append(f"pubchem_sid={pubchem_sid}")
+            infra_tokens.append(f"store_record_id={record['source_record_id']}")
+        infra_note = " ".join(infra_tokens)
         confidence_reason = (
             f"public bioactivity record from {source} (assay {assay_id},"
             f" type={record.get('assay_type') or 'unreported'},"
@@ -390,41 +495,158 @@ def write_bioactivity_rows(
         if flags:
             infra_note = f"{infra_note} {flags['infra_note']}"
             confidence_reason = f"{flags['confidence_reason']}; {confidence_reason}"
-        for domain in missing_domains:
-            rows.append(
+        existing = rows_by_ref.get(provenance_ref)
+        if existing is None:
+            # F2: full history — a supersession is NEVER invisible, so a
+            # routine re-run can never silently un-correct it.
+            existing = ledger.query(
                 {
-                    "compound_id": compound_id,
-                    "target_domain_id": domain.target_domain_id,
-                    "target_sequence": domain.domain_sequence,
-                    "assay_method": assay_method,
-                    "assay_observable": str(
-                        record.get("reported_type") or "untyped-activity"
-                    ),
-                    "outcome": str(record["classification"]),
-                    "value": float(record["normalised_pactivity"]),
-                    "units": UNITS,
-                    "threshold_value": DEFAULT_CALL_THRESHOLD,
-                    "threshold_comparator": DEFAULT_CALL_COMPARATOR,
-                    "measured_on": domain.target_domain_id,
-                    "evidence_type": EVIDENCE_TYPE,
-                    "confidence_reason": confidence_reason,
                     "provenance_kind": provenance_kind,
                     "provenance_ref": provenance_ref,
-                    "infra_note": infra_note,
-                    "agent": agent,
-                    "run_id": run_id,
-                    "config_hash": config_hash,
-                    "code_version": code_version,
-                    **(
-                        {"confidence_value": flags["confidence_value"]}
-                        if "confidence_value" in flags
-                        else {}
-                    ),
-                }
+                    "evidence_type": EVIDENCE_TYPE,
+                },
+                include_superseded=True,
             )
-        record["ledger_status"] = "written"
+            rows_by_ref[provenance_ref] = existing
+
+        def build_row(domain) -> dict:
+            return {
+                "compound_id": compound_id,
+                "target_domain_id": domain.target_domain_id,
+                "target_sequence": domain.domain_sequence,
+                "assay_method": assay_method,
+                "assay_observable": assay_observable,
+                "outcome": outcome,
+                "value": float(record["normalised_pactivity"]),
+                "units": UNITS,
+                "threshold_value": call_threshold,
+                "threshold_comparator": call_comparator,
+                "measured_on": domain.target_domain_id,
+                "evidence_type": EVIDENCE_TYPE,
+                "confidence_reason": confidence_reason,
+                "provenance_kind": provenance_kind,
+                "provenance_ref": provenance_ref,
+                "infra_note": infra_note,
+                "agent": agent,
+                "run_id": run_id,
+                "config_hash": config_hash,
+                "code_version": code_version,
+                **(
+                    {"confidence_value": flags["confidence_value"]}
+                    if "confidence_value" in flags
+                    else {}
+                ),
+            }
+
+        domain_statuses: list[str] = []
+        for domain in attribution.domains:
+            key = (
+                provenance_kind,
+                provenance_ref,
+                compound_id,
+                domain.target_domain_id,
+                outcome,
+            )
+            triple = [
+                row
+                for row in existing
+                if row["compound_id"] == compound_id
+                and row["target_domain_id"] == domain.target_domain_id
+            ]
+            live = [row for row in triple if row["superseded_by"] is None]
+            superseded_rows = [
+                row for row in triple if row["superseded_by"] is not None
+            ]
+            if key in batch_keys:
+                # F8: an identical duplicate inside this batch collapses
+                # (a differing OUTCOME has a different key and writes —
+                # binding-mode disagreement is real evidence).
+                domain_statuses.append("already_ledgered")
+                continue
+            if not live:
+                if superseded_rows:
+                    # F2: never re-insert over a supersession.
+                    domain_statuses.append("superseded")
+                    continue
+                rows.append(build_row(domain))
+                batch_keys.add(key)
+                domain_statuses.append("written")
+                continue
+            current, stale = [], []
+            for row in live:
+                row_rules, row_call = _row_rules_tokens(row)
+                if row_rules is None:
+                    continue  # unversioned handled below
+                (current if (row_rules, row_call) == (
+                    rules_version, call_value
+                ) else stale).append(row)
+            unversioned = [
+                row for row in live if _row_rules_tokens(row)[0] is None
+            ]
+            if current:
+                if any(str(row["outcome"]) == outcome for row in current):
+                    domain_statuses.append("already_ledgered")
+                    continue
+                raise LedgerError(
+                    "bioactivity ledger write HALT (review round 1, F1):"
+                    f" provenance {provenance_kind}:{provenance_ref} holds"
+                    " live row(s) stamped with the CURRENT rules"
+                    f" ({rules_token}) but a DIFFERENT outcome"
+                    f" ({sorted({str(r['outcome']) for r in current})}"
+                    f" vs recomputed {outcome!r}) for compound"
+                    f" {compound_id}, domain {domain.target_domain_id},"
+                    f" row ids {[r['id'] for r in current]} — source"
+                    " drift or a manual edit under the current rules;"
+                    " refusing to reconcile silently"
+                )
+            if stale:
+                # F1: a rules/threshold bump recomputed this record —
+                # replace the stale rule-stamped rows through the
+                # append-only supersession trail (never a blanket-skip,
+                # the old-rule row stays visible via include_superseded).
+                pick = next(
+                    (
+                        row
+                        for row in stale
+                        if row["assay_method"] == assay_method
+                        and row["assay_observable"] == assay_observable
+                    ),
+                    stale[0],
+                )
+                new_row = build_row(domain)
+                new_id = ledger.supersede(str(pick["id"]), new_row)
+                pick["superseded_by"] = new_id  # keep the cache truthful
+                existing.append(
+                    {**new_row, "id": new_id, "superseded_by": None}
+                )
+                report.written_ids.append(new_id)
+                batch_keys.add(key)
+                domain_statuses.append("written")
+            else:
+                # F1: live rows at this provenance triple carry NO rules
+                # token — they predate the rules-provenance stamping or
+                # were written outside this writer (e.g. a manual row).
+                # Never blanket-skip and never overwrite: HALT loudly.
+                raise LedgerError(
+                    "bioactivity ledger write HALT (review round 1, F1):"
+                    f" provenance {provenance_kind}:{provenance_ref} holds"
+                    " live row(s) with NO pactivity_rules token for"
+                    f" compound {compound_id}, domain"
+                    f" {domain.target_domain_id}, row ids"
+                    f" {[r['id'] for r in unversioned]} — pre-fix or"
+                    " foreign rows; rebuild the local ledger from the"
+                    " committed stores or resolve the rows manually, but"
+                    " they are never silently skipped or overwritten"
+                )
+        if "written" in domain_statuses:
+            record["ledger_status"] = "written"  # type: ignore[index]
+        elif "already_ledgered" in domain_statuses:
+            _skip(record, "skipped:already_ledgered")
+        else:
+            # Every attributed domain's rows are superseded (F2).
+            _skip(record, "skipped:superseded")
     if rows:
-        report.written_ids = ledger.append(rows)
+        report.written_ids.extend(ledger.append(rows))
     return report
 
 
@@ -447,6 +669,9 @@ class LedgerSession:
         run_id: str | None = None,
         config_hash: str | None = None,
         code_version: str | None = None,
+        rules_version: str = PACTIVITY_RULES_VERSION,
+        call_threshold: float = DEFAULT_CALL_THRESHOLD,
+        call_comparator: str = DEFAULT_CALL_COMPARATOR,
     ) -> None:
         self._ledger_path = Path(ledger_path or DEFAULT_LEDGER_PATH)
         self._registry_path = Path(registry_path or DEFAULT_REGISTRY_PATH)
@@ -466,6 +691,9 @@ class LedgerSession:
         )
         self._config_hash = config_hash
         self._code_version = code_version
+        self._rules_version = rules_version
+        self._call_threshold = call_threshold
+        self._call_comparator = call_comparator
         self.written_rows = 0
         self.skipped_census: dict[str, int] = {}
 
@@ -481,11 +709,20 @@ class LedgerSession:
             run_id=self._run_id,
             config_hash=self._config_hash,
             code_version=self._code_version,
+            rules_version=self._rules_version,
+            call_threshold=self._call_threshold,
+            call_comparator=self._call_comparator,
         )
         self.written_rows += len(report.written_ids)
         for skip in report.skipped:
-            key = str(skip["reason"]).split(":", 1)[0]
-            self.skipped_census[key] = self.skipped_census.get(key, 0) + 1
+            # F7 (review round 1): the census splits by the FULL skipped
+            # reason (``skipped:classification_no_threshold`` vs
+            # ``skipped:no_definitive_call`` are never conflated);
+            # rejected reasons split by their machine-readable class.
+            reason = str(skip["reason"])
+            if reason.startswith("rejected:"):
+                reason = ":".join(reason.split(":", 2)[:2])
+            self.skipped_census[reason] = self.skipped_census.get(reason, 0) + 1
         return report
 
     def close(self) -> None:

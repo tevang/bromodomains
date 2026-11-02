@@ -159,3 +159,39 @@ committed stores.
   `domain_construct` with the construct note.
 - **Licence drift** → pinned licence strings with retrieval date; changes are
   reviewable diffs.
+
+## Review round 1 amendments (2026-11-01)
+
+Post-review hardening folded into the implementations of decisions 1/2/4/10
+(findings F1–F14; tasks 7.1–7.9):
+
+- **Rules provenance (F1/F2/F8).** Every ledger row is stamped
+  `pactivity_rules=<version>` + `call_rule=pActivity>=<threshold>`; a rules bump
+  re-mining a shard supersedes the stale-rule rows via the append-only trail (the
+  old-rule rows stay visible via `include_superseded`); a live row with NO rules
+  token HALTs the write loudly rather than being silently skipped or overwritten.
+  Idempotency queries see full history, so an all-superseded triple yields
+  `skipped:superseded` — a human correction is never resurrected. Identical
+  in-batch duplicates collapse to `skipped:already_ledgered`; duplicates with a
+  differing outcome both write (binding-mode disagreement is real evidence).
+- **Compile safety (F3/F13).** The committed per-target shards are snapshotted at
+  run start; a failed query for one aborts that source's compile with
+  `report["compile_aborted"]`, leaving the previous store byte-intact. The PubChem
+  manifest durably records `truncated_aids` (scale-excluded assays), not only the
+  gitignored report.
+- **Failure taxonomy (F5/F6/F7/F12).** Only PubChem's structured
+  `PUGREST.NotFound` fault body is an authoritative no-match — every other terminal
+  404 body is a counted failure, and a zero-record compile with failed queries
+  HALTs the inactive-retention anchor. New audited statuses:
+  `skipped:ledger_disabled`, `skipped:no_definitive_call` (value-carrying
+  inconclusive), `skipped:unseeded_accession` — each registered in the store
+  contract and censused separately.
+- **Attribution + relations (F4/F11).** Tandem constructs ("BD1,2", "BD1/BD2",
+  "BD1+BD2") attribute at protein level to EVERY seeded domain, flagged and
+  confidence-capped (never silently to the first matched ordinal); Unicode
+  `≤`/`≥` relations are accepted verbatim with the ASCII bound semantics.
+- **Store auditability (F9/F10/F14).** PubChem rows carry `pubchem_sid=` +
+  `store_record_id=` tokens (the `#<n>` panel-dup suffix the bare AID lacks);
+  `read_records` re-verifies per-target manifest entries (stale shards, per-target
+  counts, missing shards); the soft pChEMBL anchor machinery is factored so both
+  its warn and satisfied paths are truly asserted (tautology removed).

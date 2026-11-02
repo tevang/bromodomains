@@ -63,3 +63,43 @@
       anchored — the F10 lesson)
 - [x] 6.3 Run `~/.local/bin/uv run pytest -q -m "not online"` and `openspec validate
       add-bioactivity-db-mining --strict --no-interactive`; both green
+
+## 7. Review round 1 fixes (post-review hardening, F1–F14)
+
+- [x] 7.1 F1/F2/F8 — ledger-write rules provenance (`pactivity_rules` + `call_rule`
+      infra-note tokens; a rules bump supersedes stale-rule rows via the append-only
+      trail; a token-less live row HALTs the write), full-history idempotency
+      (`include_superseded=True`; all-superseded triple ⇒ `skipped:superseded`, never
+      resurrected) and in-batch duplicate collapse (`skipped:already_ledgered`;
+      differing outcomes both write); tests: rules-bump supersession, HALT on
+      token-less rows, supersession memory, duplicate/outcome split
+- [x] 7.2 F3 — snapshot committed (source, target) shards at run start; a failed
+      query for a committed target aborts that source's compile with `SourceError`
+      + `report["compile_aborted"]`, previous store byte-intact; offline tests
+      (committed ⇒ abort + byte-intact, fresh store ⇒ audited, non-fatal)
+- [x] 7.3 F4 — tandem-construct attribution: `BD1,2` / `BD1/BD2` / `BD1+BD2`
+      extract BOTH ordinals ⇒ flagged protein-level rows on every seeded domain;
+      whitespace-separated prose is never a tandem; tests over the real ChEMBL
+      fixture phrasings
+- [x] 7.4 F5 — only PubChem's `PUGREST.NotFound` fault body is an authoritative
+      no-match (bare/foreign 404 bodies ⇒ counted `SourceError`); a zero-record
+      compile with failed queries HALTs the inactive-retention anchor; transport,
+      client and miner tests
+- [x] 7.5 F6/F7/F12 — new audited store statuses `skipped:ledger_disabled`,
+      `skipped:no_definitive_call` (value-carrying inconclusive) and
+      `skipped:unseeded_accession`, registered in the store contract with the
+      session census splitting by the full reason; tests incl. store validation
+- [x] 7.6 F9/F13 — PubChem ledger rows carry `pubchem_sid=` / `store_record_id=`
+      tokens; the committed PubChem manifest records the durable `truncated_aids`
+      exclusion census; tests
+- [x] 7.7 F10 — `read_records` re-verifies the committed per-target layout against
+      the manifest (stale extra shards, per-target counts, missing shards) with the
+      global census kept consistent so only the new checks fire; new test module
+- [x] 7.8 F11/F14 — Unicode `≤`/`≥` relations accepted verbatim with ASCII bound
+      semantics; soft pChEMBL anchor machinery factored with real warn/no-warn
+      assertions (the `assert o60885 or not o60885` tautology removed)
+- [x] 7.9 Refresh the committed artefacts: live F5 re-check of the 4 PubChem-unmapped
+      accessions (A0AAW0VEM6, P35817, Q5A4W8, Q5HYC2), ledger rebuilt from the
+      committed stores (two offline resume runs), stores recompiled with the manifest
+      census verified, offline suite + `openspec validate --strict --no-interactive`
+      green

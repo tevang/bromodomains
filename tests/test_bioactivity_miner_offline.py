@@ -232,6 +232,32 @@ def test_pipeline_records_the_truncation_census(pipeline):
     assert "50000" in entry["reason"]
 
 
+def test_pipeline_manifest_records_truncated_aids(pipeline):
+    """F13 (review round 1): the COMMITTED PubChem manifest carries the
+    durable truncation census of scale-excluded assays — not only the
+    gitignored mining report."""
+    _, _, out_root, _, _ = pipeline
+    manifest = json.loads(
+        (out_root / "pubchem" / "manifest.json").read_text(encoding="utf-8")
+    )
+    truncated = manifest["truncated_aids"]
+    assert len(truncated) == 1
+    entry = truncated[0]
+    assert entry["aid"] == 2662
+    assert entry["accession"] == "O60885"
+    assert entry["sid_count_all"] == 372245
+    assert entry["name"] == (
+        "qHTS assay for inhibitors of the bromodomain protein BRD4"
+    )
+    assert "PUBCHEM_MAX_ROWS_PER_AID=50000" in entry["reason"]
+    # the other sources' manifests carry no truncation census
+    for source in ("chembl", "bindingdb"):
+        other = json.loads(
+            (out_root / source / "manifest.json").read_text(encoding="utf-8")
+        )
+        assert "truncated_aids" not in other
+
+
 def test_pipeline_ledger_statuses_are_factual(pipeline):
     report, seed, out_root, work_dir, tmp_path = pipeline
     chembl_records = read_records(out_root / "chembl")
@@ -245,10 +271,13 @@ def test_pipeline_ledger_statuses_are_factual(pipeline):
         "rejected:missing_unit",
     }
     # PubChem: active rows written; the empty-value inactive row is a
-    # classification-only skip; the other-target's row never reached us
+    # classification-only skip; the other-target's row never reached us;
+    # the duplicate SID (same compound + outcome, F8 review round 1) is
+    # an audited in-batch skip while both records stay store-retained.
     assert {r["ledger_status"] for r in pubchem_records} == {
         "written",
         "skipped:classification_no_threshold",
+        "skipped:already_ledgered",
     }
     assert len(pubchem_records) == 3  # 4 concise rows minus the Q92793-scoped one
     # BindingDB: the doi rows written; the pmid row written; "" pmid fine
@@ -354,3 +383,167 @@ def test_pipeline_outside_seed_target_is_unmapped_not_failed(pipeline):
     report, seed, out_root, *_ = pipeline
     assert "Q5A4W8" in report["mapping_status"]["pubchem"]
     assert report["sources"]["pubchem"]["failed_queries"] == {}
+
+
+# ---------------------------------------------------------------------------
+# Review round 1: compile-abort on durable-evidence risk (F3), vacuous-anchor
+# HALT (F5), no-ledger runs (F6).
+# ---------------------------------------------------------------------------
+
+
+def test_failed_query_aborts_compile_preserving_committed_store(tmp_path):
+    """F3 (review round 1): a failed query for a target whose shard is
+    ALREADY committed must abort that source's compile loudly — the
+    previous store stays byte-intact; durable evidence never shrinks on
+    a transient source failure."""
+    from bromodomain_triage.bioactivity.errors import SourceError
+
+    seed = make_seed()
+    out_root = tmp_path / "bioactivity"
+    first = mine_bioactivity_dbs(
+        seed=seed,
+        out_root=out_root,
+        work_dir=tmp_path / "work1",
+        ledger_path=tmp_path / "ledger.sqlite",
+        registry_path=tmp_path / "compounds.sqlite",
+        sources=("chembl",),
+        sleep_seconds=0.0,
+        request=fake_request,
+    )
+    assert first["sources"]["chembl"]["store_rows"] > 0
+    committed = {
+        path.name: path.read_bytes()
+        for path in sorted((out_root / "chembl").glob("*"))
+    }
+    assert "O60885.jsonl" in committed
+
+    def failing_request(url: str) -> bytes:
+        raise SourceError(f"synthetic sustained failure at {url}")
+
+    with pytest.raises(SourceError, match="aborting the chembl compile"):
+        mine_bioactivity_dbs(
+            seed=seed,
+            out_root=out_root,
+            work_dir=tmp_path / "work2",
+            ledger_path=tmp_path / "ledger.sqlite",
+            registry_path=tmp_path / "compounds.sqlite",
+            sources=("chembl",),
+            force=True,
+            sleep_seconds=0.0,
+            request=failing_request,
+        )
+    after = {
+        path.name: path.read_bytes()
+        for path in sorted((out_root / "chembl").glob("*"))
+    }
+    assert after == committed, (
+        "the previous committed store must stay byte-intact"
+    )
+    reports = sorted(out_root.glob("mining_report_*.json"))
+    latest = json.loads(reports[-1].read_text(encoding="utf-8"))
+    aborted = latest["compile_aborted"]
+    assert [entry["accession"] for entry in aborted] == ["O60885"]
+    assert aborted[0]["source"] == "chembl"
+    assert aborted[0]["preserved_targets"] == ["O60885"]
+    assert latest["mapping_status"]["chembl"]["O60885"] == "failed:SourceError"
+
+
+def test_failed_query_without_committed_shard_is_audited_not_fatal(tmp_path):
+    """F3 caveat: with NO committed shard at stake the failed query is
+    audited in the report and the compile still succeeds — nothing
+    durable could shrink."""
+    from bromodomain_triage.bioactivity.errors import SourceError
+
+    def request(url: str) -> bytes:
+        if "target.json?" in url and "Q5A4W8" in url:
+            raise SourceError(f"synthetic sustained 503 burst at {url}")
+        return fake_request(url)
+
+    seed = make_seed()
+    out_root = tmp_path / "bioactivity"
+    report = mine_bioactivity_dbs(
+        seed=seed,
+        out_root=out_root,
+        work_dir=tmp_path / "work",
+        ledger_path=tmp_path / "ledger.sqlite",
+        registry_path=tmp_path / "compounds.sqlite",
+        sources=("chembl",),
+        sleep_seconds=0.0,
+        request=request,
+    )
+    assert report["mapping_status"]["chembl"]["Q5A4W8"] == "failed:SourceError"
+    assert report["sources"]["chembl"]["failed_queries"] != {}
+    assert "compile_aborted" not in report
+    records = read_records(out_root / "chembl")
+    assert records  # O60885 rows compiled despite the sibling failure
+    assert report["sources"]["chembl"]["store_rows"] == len(records)
+
+
+def test_zero_compile_with_failed_queries_halts_the_anchor(tmp_path):
+    """F5 (review round 1): an EMPTY compile while ANY curated target
+    query failed leaves the inactive-retention anchor without an
+    evidentiary basis — HALT loudly, never a vacuous record."""
+    import re as _re
+
+    from bromodomain_triage.bioactivity.errors import (
+        AnchorMismatchError,
+        SourceError,
+        SourceNotFoundError,
+    )
+
+    aids_body = json.dumps({"IdentifierList": {"AID": [1806433]}}).encode()
+
+    def request(url: str) -> bytes:
+        if "/assay/target/accession/" in url:
+            accession = _re.search(r"/accession/([^/]+)/", url).group(1)
+            if accession == "O60885":
+                return aids_body
+            raise SourceError(f"sustained 404 burst at {url} (failure)")
+        if "/summary/JSON" in url or "/concise/JSON" in url:
+            # Per-AID failures (withdrawn detail endpoints) are a census,
+            # not a target failure — the target still "maps".
+            raise SourceNotFoundError(f"no match at {url} (HTTP 404)")
+        raise AssertionError(f"unexpected URL in offline test: {url}")
+
+    with pytest.raises(AnchorMismatchError, match="no evidentiary basis"):
+        mine_bioactivity_dbs(
+            seed=make_seed(),
+            out_root=tmp_path / "bioactivity",
+            work_dir=tmp_path / "work",
+            ledger_path=tmp_path / "ledger.sqlite",
+            registry_path=tmp_path / "compounds.sqlite",
+            sources=("pubchem",),
+            sleep_seconds=0.0,
+            request=request,
+        )
+
+
+def test_write_ledger_false_compiles_with_legible_statuses(tmp_path):
+    """F6 (review round 1): a ``write_ledger=False`` run stamps every
+    freshly mined record ``skipped:ledger_disabled`` (a store-contract
+    status), compiles cleanly, and never touches a ledger/registry."""
+    seed = make_seed()
+    out_root = tmp_path / "bioactivity"
+    report = mine_bioactivity_dbs(
+        seed=seed,
+        out_root=out_root,
+        work_dir=tmp_path / "work",
+        ledger_path=tmp_path / "ledger.sqlite",
+        registry_path=tmp_path / "compounds.sqlite",
+        sources=("chembl",),
+        write_ledger=False,
+        sleep_seconds=0.0,
+        request=fake_request,
+    )
+    assert "ledger_write" not in report
+    records = read_records(out_root / "chembl")
+    assert records
+    assert all(
+        record["ledger_status"] == "skipped:ledger_disabled"
+        for record in records
+    )
+    ledger = report["sources"]["chembl"]["ledger"]
+    assert ledger["written"] == 0 and ledger["rejected"] == 0
+    assert ledger["skipped"] == len(records)
+    assert not (tmp_path / "ledger.sqlite").exists()
+    assert not (tmp_path / "compounds.sqlite").exists()

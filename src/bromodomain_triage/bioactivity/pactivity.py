@@ -95,11 +95,20 @@ NON_MOLAR_TYPES = frozenset(
 )
 
 #: Reported relation semantics on the CONCENTRATION (bound from above
-#: means potency is at least / at most the point value).
+#: means potency is at least / at most the point value). The Unicode
+#: forms ``≤``/``≥`` are accepted verbatim (design decision 5 lists them)
+#: and NORMALISED to their ASCII equivalents for the bound semantics in
+#: :func:`outcome_call` — the store preserves the reported glyph.
 POINT_RELATIONS = frozenset({"=", "~"})
 LOWER_BOUND_RELATIONS = frozenset({"<", "<="})
 UPPER_BOUND_RELATIONS = frozenset({">", ">="})
-RELATIONS = POINT_RELATIONS | LOWER_BOUND_RELATIONS | UPPER_BOUND_RELATIONS
+RELATIONS = (
+    POINT_RELATIONS | LOWER_BOUND_RELATIONS | UPPER_BOUND_RELATIONS | {"≤", "≥"}
+)
+
+#: Verbatim Unicode relation glyphs → their ASCII bound-semantics
+#: equivalents (design decision 5, review round 1 F11).
+_RELATION_NORMALISED = {"≤": "<=", "≥": ">="}
 
 #: The call rule in force for ledger direct_measurement outcomes
 #: (design decision 4, "default pActivity >= 6.0, recorded per
@@ -222,6 +231,8 @@ def outcome_call(
     if pactivity is None:
         return "inconclusive"
     relation = (reported_relation or "=").strip() or "="
+    # Unicode bound glyphs carry the ASCII semantics (design decision 5).
+    relation = _RELATION_NORMALISED.get(relation, relation)
     if relation in POINT_RELATIONS:
         return "active" if pactivity >= threshold else "inactive"
     if relation in LOWER_BOUND_RELATIONS:
