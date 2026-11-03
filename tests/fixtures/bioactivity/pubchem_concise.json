@@ -1,0 +1,86 @@
+{
+ "Table": {
+  "Columns": {
+   "Column": [
+    "AID",
+    "SID",
+    "CID",
+    "Activity Outcome",
+    "Target Accession",
+    "Target GeneID",
+    "Activity Value [uM]",
+    "Activity Name",
+    "Assay Name",
+    "Assay Type",
+    "PubMed ID",
+    "RNAi"
+   ]
+  },
+  "Row": [
+   {
+    "Cell": [
+     "1806433",
+     "469681418",
+     "138479657",
+     "Inactive",
+     "O60885",
+     "23476",
+     "50.5",
+     "IC50",
+     "HTRF Biochemical Assay for CBP and BRD4 Activity from US Patent US11292791B2: \"Tetrahydro-imidazo quinoline compositions as CBP/P300 inhibitors\"",
+     "Confirmatory",
+     "",
+     ""
+    ]
+   },
+   {
+    "Cell": [
+     "1806433",
+     "469681419",
+     "138479656",
+     "Active",
+     "Q92793",
+     "1387",
+     "0.55",
+     "IC50",
+     "HTRF Biochemical Assay for CBP and BRD4 Activity from US Patent US11292791B2: \"Tetrahydro-imidazo quinoline compositions as CBP/P300 inhibitors\"",
+     "Confirmatory",
+     "",
+     ""
+    ]
+   },
+   {
+    "Cell": [
+     "1806433",
+     "469681419",
+     "138479656",
+     "Inactive",
+     "O60885",
+     "23476",
+     "50.5",
+     "IC50",
+     "HTRF Biochemical Assay for CBP and BRD4 Activity from US Patent US11292791B2: \"Tetrahydro-imidazo quinoline compositions as CBP/P300 inhibitors\"",
+     "Confirmatory",
+     "",
+     ""
+    ]
+   },
+   {
+    "Cell": [
+     "1806433",
+     "999999999",
+     "138479657",
+     "Inactive",
+     "O60885",
+     "23476",
+     "",
+     "IC50",
+     "HTRF Biochemical Assay for CBP and BRD4 Activity from US Patent US11292791B2: \"Tetrahydro-imidazo quinoline compositions as CBP/P300 inhibitors\"",
+     "Confirmatory",
+     "",
+     ""
+    ]
+   }
+  ]
+ }
+}

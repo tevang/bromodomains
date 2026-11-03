@@ -1,0 +1,477 @@
+{
+ "failed_aids": [
+  {
+   "accession": "Q03164",
+   "aid": 2076,
+   "reason": "no match at https://pubchem.ncbi.nlm.nih.gov/rest/pug/assay/aid/2076/concise/JSON (HTTP 404, retried 3x)",
+   "retrieval_date": "2026-11-01"
+  },
+  {
+   "accession": "Q03164",
+   "aid": 2698,
+   "reason": "no match at https://pubchem.ncbi.nlm.nih.gov/rest/pug/assay/aid/2698/concise/JSON (HTTP 404, retried 3x)",
+   "retrieval_date": "2026-11-01"
+  },
+  {
+   "accession": "Q92830",
+   "aid": 504398,
+   "reason": "no match at https://pubchem.ncbi.nlm.nih.gov/rest/pug/assay/aid/504398/concise/JSON (HTTP 404, retried 3x)",
+   "retrieval_date": "2026-11-01"
+  },
+  {
+   "accession": "P51531",
+   "aid": 652022,
+   "reason": "no match at https://pubchem.ncbi.nlm.nih.gov/rest/pug/assay/aid/652022/concise/JSON (HTTP 404, retried 3x)",
+   "retrieval_date": "2026-11-01"
+  },
+  {
+   "accession": "Q86U86",
+   "aid": 1845129,
+   "reason": "no match at https://pubchem.ncbi.nlm.nih.gov/rest/pug/assay/aid/1845129/concise/JSON (HTTP 404, retried 3x)",
+   "retrieval_date": "2026-11-01"
+  },
+  {
+   "accession": "P51531",
+   "aid": 1845130,
+   "reason": "no match at https://pubchem.ncbi.nlm.nih.gov/rest/pug/assay/aid/1845130/concise/JSON (HTTP 404, retried 3x)",
+   "retrieval_date": "2026-11-01"
+  },
+  {
+   "accession": "P51532",
+   "aid": 1845131,
+   "reason": "no match at https://pubchem.ncbi.nlm.nih.gov/rest/pug/assay/aid/1845131/concise/JSON (HTTP 404, retried 3x)",
+   "retrieval_date": "2026-11-01"
+  },
+  {
+   "accession": "Q12830",
+   "aid": 1912481,
+   "reason": "no match at https://pubchem.ncbi.nlm.nih.gov/rest/pug/assay/aid/1912481/concise/JSON (HTTP 404, retried 3x)",
+   "retrieval_date": "2026-11-01"
+  }
+ ],
+ "layout": "per-target-jsonl-v1",
+ "max_shard_bytes": 67108864,
+ "n_records": 65155,
+ "n_targets": 42,
+ "schema_version": 1,
+ "sources": [
+  "pubchem"
+ ],
+ "targets": {
+  "O15016": {
+   "files": [
+    "O15016.jsonl"
+   ],
+   "n_records": 7,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "O15164": {
+   "files": [
+    "O15164.jsonl"
+   ],
+   "n_records": 1747,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "O60885": {
+   "files": [
+    "O60885.jsonl"
+   ],
+   "n_records": 31003,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "O95696": {
+   "files": [
+    "O95696.jsonl"
+   ],
+   "n_records": 348,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "P21675": {
+   "files": [
+    "P21675.jsonl"
+   ],
+   "n_records": 1684,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "P25440": {
+   "files": [
+    "P25440.jsonl"
+   ],
+   "n_records": 2492,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "P51531": {
+   "files": [
+    "P51531.jsonl"
+   ],
+   "n_records": 1068,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "P51532": {
+   "files": [
+    "P51532.jsonl"
+   ],
+   "n_records": 1163,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "P55201": {
+   "files": [
+    "P55201.jsonl"
+   ],
+   "n_records": 1857,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q03164": {
+   "files": [
+    "Q03164.jsonl"
+   ],
+   "n_records": 1499,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q09472": {
+   "files": [
+    "Q09472.jsonl"
+   ],
+   "n_records": 3577,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q12830": {
+   "files": [
+    "Q12830.jsonl"
+   ],
+   "n_records": 263,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q13263": {
+   "files": [
+    "Q13263.jsonl"
+   ],
+   "n_records": 41,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q13342": {
+   "files": [
+    "Q13342.jsonl"
+   ],
+   "n_records": 59,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q15059": {
+   "files": [
+    "Q15059.jsonl"
+   ],
+   "n_records": 2244,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q15326": {
+   "files": [
+    "Q15326.jsonl"
+   ],
+   "n_records": 1,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q58F21": {
+   "files": [
+    "Q58F21.jsonl"
+   ],
+   "n_records": 1059,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q6PL18": {
+   "files": [
+    "Q6PL18.jsonl"
+   ],
+   "n_records": 642,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q6RI45": {
+   "files": [
+    "Q6RI45.jsonl"
+   ],
+   "n_records": 22,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q86U86": {
+   "files": [
+    "Q86U86.jsonl"
+   ],
+   "n_records": 901,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q8IZX4": {
+   "files": [
+    "Q8IZX4.jsonl"
+   ],
+   "n_records": 174,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q8WWQ0": {
+   "files": [
+    "Q8WWQ0.jsonl"
+   ],
+   "n_records": 89,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q92793": {
+   "files": [
+    "Q92793.jsonl"
+   ],
+   "n_records": 6882,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q92830": {
+   "files": [
+    "Q92830.jsonl"
+   ],
+   "n_records": 216,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q92831": {
+   "files": [
+    "Q92831.jsonl"
+   ],
+   "n_records": 1133,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q9BXF3": {
+   "files": [
+    "Q9BXF3.jsonl"
+   ],
+   "n_records": 418,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q9H0E9": {
+   "files": [
+    "Q9H0E9.jsonl"
+   ],
+   "n_records": 48,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q9H8M2": {
+   "files": [
+    "Q9H8M2.jsonl"
+   ],
+   "n_records": 2027,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q9H930": {
+   "files": [
+    "Q9H930.jsonl"
+   ],
+   "n_records": 18,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q9HB58": {
+   "files": [
+    "Q9HB58.jsonl"
+   ],
+   "n_records": 4,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q9NPI1": {
+   "files": [
+    "Q9NPI1.jsonl"
+   ],
+   "n_records": 353,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q9NR48": {
+   "files": [
+    "Q9NR48.jsonl"
+   ],
+   "n_records": 565,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q9NRL2": {
+   "files": [
+    "Q9NRL2.jsonl"
+   ],
+   "n_records": 60,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q9NSI6": {
+   "files": [
+    "Q9NSI6.jsonl"
+   ],
+   "n_records": 61,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q9UIF8": {
+   "files": [
+    "Q9UIF8.jsonl"
+   ],
+   "n_records": 542,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q9UIF9": {
+   "files": [
+    "Q9UIF9.jsonl"
+   ],
+   "n_records": 338,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q9UIG0": {
+   "files": [
+    "Q9UIG0.jsonl"
+   ],
+   "n_records": 29,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q9ULD4": {
+   "files": [
+    "Q9ULD4.jsonl"
+   ],
+   "n_records": 178,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q9ULI0": {
+   "files": [
+    "Q9ULI0.jsonl"
+   ],
+   "n_records": 137,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q9ULU4": {
+   "files": [
+    "Q9ULU4.jsonl"
+   ],
+   "n_records": 15,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q9UMN6": {
+   "files": [
+    "Q9UMN6.jsonl"
+   ],
+   "n_records": 16,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  },
+  "Q9UPN9": {
+   "files": [
+    "Q9UPN9.jsonl"
+   ],
+   "n_records": 175,
+   "retrieval_dates": [
+    "2026-11-01"
+   ]
+  }
+ },
+ "truncated_aids": [
+  {
+   "accession": "Q03164",
+   "aid": 1766,
+   "name": "qHTS Assay for Inhibitors Targeting the Menin-MLL Interaction in MLL Related Leukemias: Competition With Fluorescein Labeled MLL-derived Peptide",
+   "reason": "summary SID count exceeds PUBCHEM_MAX_ROWS_PER_AID=50000",
+   "sid_count_all": 292510
+  },
+  {
+   "accession": "Q03164",
+   "aid": 1768,
+   "name": "qHTS Assay for Inhibitors Targeting the Menin-MLL Interaction in MLL Related Leukemias: Competition With Texas Red Labeled MLL-derived Mutant Peptide",
+   "reason": "summary SID count exceeds PUBCHEM_MAX_ROWS_PER_AID=50000",
+   "sid_count_all": 266676
+  },
+  {
+   "accession": "Q03164",
+   "aid": 2662,
+   "name": "qHTS Fluorescence Polarization Assay for Inhibitors of MLL CXXC domain - DNA interaction",
+   "reason": "summary SID count exceeds PUBCHEM_MAX_ROWS_PER_AID=50000",
+   "sid_count_all": 294978
+  },
+  {
+   "accession": "Q92830",
+   "aid": 504327,
+   "name": "qHTS Assay for Inhibitors of GCN5L2",
+   "reason": "summary SID count exceeds PUBCHEM_MAX_ROWS_PER_AID=50000",
+   "sid_count_all": 387585
+  },
+  {
+   "accession": "P51531",
+   "aid": 652017,
+   "name": "Luminescence-based cell-based primary high throughput screening assay to identify activators of the function of SWI/SNF related, matrix associated, actin dependent regulator of chromatin, subfamily a, member 2 (SMARCA2, BRM)",
+   "reason": "summary SID count exceeds PUBCHEM_MAX_ROWS_PER_AID=50000",
+   "sid_count_all": 369245
+  }
+ ]
+}

@@ -1,0 +1,383 @@
+{
+ "layout": "per-target-jsonl-v1",
+ "max_shard_bytes": 67108864,
+ "n_records": 181576,
+ "n_targets": 41,
+ "schema_version": 1,
+ "sources": [
+  "chembl"
+ ],
+ "targets": {
+  "O15016": {
+   "files": [
+    "O15016.jsonl"
+   ],
+   "n_records": 7,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "O15164": {
+   "files": [
+    "O15164.jsonl"
+   ],
+   "n_records": 1808,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "O60885": {
+   "files": [
+    "O60885.001.jsonl",
+    "O60885.002.jsonl"
+   ],
+   "n_records": 57336,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "O95696": {
+   "files": [
+    "O95696.jsonl"
+   ],
+   "n_records": 284,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "P21675": {
+   "files": [
+    "P21675.jsonl"
+   ],
+   "n_records": 468,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "P25440": {
+   "files": [
+    "P25440.jsonl"
+   ],
+   "n_records": 3478,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "P51531": {
+   "files": [
+    "P51531.jsonl"
+   ],
+   "n_records": 727,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "P51532": {
+   "files": [
+    "P51532.jsonl"
+   ],
+   "n_records": 504,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "P55201": {
+   "files": [
+    "P55201.jsonl"
+   ],
+   "n_records": 1867,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q03164": {
+   "files": [
+    "Q03164.jsonl"
+   ],
+   "n_records": 17353,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q09472": {
+   "files": [
+    "Q09472.jsonl"
+   ],
+   "n_records": 2637,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q12830": {
+   "files": [
+    "Q12830.jsonl"
+   ],
+   "n_records": 225,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q13263": {
+   "files": [
+    "Q13263.jsonl"
+   ],
+   "n_records": 38,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q13342": {
+   "files": [
+    "Q13342.jsonl"
+   ],
+   "n_records": 57,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q15059": {
+   "files": [
+    "Q15059.jsonl"
+   ],
+   "n_records": 2892,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q58F21": {
+   "files": [
+    "Q58F21.jsonl"
+   ],
+   "n_records": 1026,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q6PL18": {
+   "files": [
+    "Q6PL18.jsonl"
+   ],
+   "n_records": 610,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q6RI45": {
+   "files": [
+    "Q6RI45.jsonl"
+   ],
+   "n_records": 18,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q86U86": {
+   "files": [
+    "Q86U86.jsonl"
+   ],
+   "n_records": 778,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q8IZX4": {
+   "files": [
+    "Q8IZX4.jsonl"
+   ],
+   "n_records": 165,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q8WWQ0": {
+   "files": [
+    "Q8WWQ0.jsonl"
+   ],
+   "n_records": 91,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q92793": {
+   "files": [
+    "Q92793.jsonl"
+   ],
+   "n_records": 13174,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q92830": {
+   "files": [
+    "Q92830.jsonl"
+   ],
+   "n_records": 14285,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q92831": {
+   "files": [
+    "Q92831.jsonl"
+   ],
+   "n_records": 1391,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q9BXF3": {
+   "files": [
+    "Q9BXF3.jsonl"
+   ],
+   "n_records": 477,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q9H0E9": {
+   "files": [
+    "Q9H0E9.jsonl"
+   ],
+   "n_records": 46,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q9H8M2": {
+   "files": [
+    "Q9H8M2.jsonl"
+   ],
+   "n_records": 1943,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q9H930": {
+   "files": [
+    "Q9H930.jsonl"
+   ],
+   "n_records": 19,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q9HB58": {
+   "files": [
+    "Q9HB58.jsonl"
+   ],
+   "n_records": 4,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q9NPI1": {
+   "files": [
+    "Q9NPI1.jsonl"
+   ],
+   "n_records": 217,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q9NR48": {
+   "files": [
+    "Q9NR48.jsonl"
+   ],
+   "n_records": 542,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q9NRL2": {
+   "files": [
+    "Q9NRL2.jsonl"
+   ],
+   "n_records": 61,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q9NSI6": {
+   "files": [
+    "Q9NSI6.jsonl"
+   ],
+   "n_records": 57,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q9UIF8": {
+   "files": [
+    "Q9UIF8.001.jsonl",
+    "Q9UIF8.002.jsonl"
+   ],
+   "n_records": 56201,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q9UIF9": {
+   "files": [
+    "Q9UIF9.jsonl"
+   ],
+   "n_records": 293,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q9UIG0": {
+   "files": [
+    "Q9UIG0.jsonl"
+   ],
+   "n_records": 23,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q9ULD4": {
+   "files": [
+    "Q9ULD4.jsonl"
+   ],
+   "n_records": 170,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q9ULI0": {
+   "files": [
+    "Q9ULI0.jsonl"
+   ],
+   "n_records": 104,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q9ULU4": {
+   "files": [
+    "Q9ULU4.jsonl"
+   ],
+   "n_records": 15,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q9UMN6": {
+   "files": [
+    "Q9UMN6.jsonl"
+   ],
+   "n_records": 12,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  },
+  "Q9UPN9": {
+   "files": [
+    "Q9UPN9.jsonl"
+   ],
+   "n_records": 173,
+   "retrieval_dates": [
+    "2026-10-31"
+   ]
+  }
+ }
+}

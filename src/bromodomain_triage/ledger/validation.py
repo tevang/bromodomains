@@ -59,6 +59,19 @@ TARGET_DOMAIN_ID_RE = re.compile(
 #: Domain sequence: amino-acid letters only.
 SEQUENCE_RE = re.compile(r"^[A-Z]+$")
 
+#: ``provenance_ref`` formats of the provenance kinds introduced by
+#: ``add-bioactivity-db-mining`` (evidence-ledger MODIFIED requirement
+#: "Provenance is mandatory"; identifiers are fixed-format checked the
+#: same way ``chembl_activity_id``-style refs always were). PubChem assay
+#: IDs are the bare numeric AID; BindingDB identifiers are the entry's
+#: BDBM monomer ID with an optional ``#<token>`` discriminator carrying
+#: the affinity type and/or the publication reference (``#doi:…`` /
+#: ``#pmid:…``) so distinct reports of the same compound stay distinct.
+_PROVENANCE_REF_FORMATS = {
+    "pubchem_aid": re.compile(r"^[0-9]+$"),
+    "bindingdb_id": re.compile(r"^BDBM[0-9]+([#:]\S+)?$"),
+}
+
 #: Required non-empty string fields present on every row.
 _REQUIRED_STR_FIELDS = (
     "compound_id",
@@ -143,6 +156,22 @@ def validate_row(row: Mapping[str, object]) -> list[str]:
             violations.append(
                 f"{field}: invalid value {value!r}; allowed values: {', '.join(allowed)}"
             )
+
+    # provenance_ref: fixed-format checks for the kinds whose identifier
+    # formats are recorded (the bioactivity-mining kinds; legacy kinds
+    # stay non-empty-only, unchanged — MODIFIED requirement wording).
+    provenance_kind = row.get("provenance_kind")
+    provenance_ref = row.get("provenance_ref")
+    if (
+        provenance_kind in _PROVENANCE_REF_FORMATS
+        and _is_nonempty_str(provenance_ref)
+        and not _PROVENANCE_REF_FORMATS[provenance_kind].match(provenance_ref)
+    ):
+        violations.append(
+            f"provenance_ref: invalid {provenance_kind} format"
+            f" {provenance_ref!r} (expected"
+            f" { _PROVENANCE_REF_FORMATS[provenance_kind].pattern})"
+        )
 
     # compound_id: InChIKey fixed format check (no RDKit, design decision #1).
     compound_id = row.get("compound_id")

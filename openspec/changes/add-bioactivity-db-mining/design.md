@@ -21,8 +21,9 @@ committed stores.
 
 **Goals**
 
-- Three committed, text-only per-source stores (`data/bioactivity/chembl.jsonl`,
-  `pubchem.jsonl`, `bindingdb.jsonl`) holding EVERY mined record — retained, rejected
+- Three committed, text-only per-source stores (`data/bioactivity/<source>/` —
+  per-(source, target) shards + manifest, decision 2 as amended 2026-11-01) holding
+  EVERY mined record — retained, rejected
   (with reason), or ledger-skipped (with reason) — each with retrieval date, source
   identifiers, assay metadata, reported value/units, organism, target linkage, licence
   attribution, and a rule-fingerprint token (structure-mining precedent).
@@ -64,6 +65,19 @@ committed stores.
    rule-fingerprint token. Records are append/replace keyed per (source, target)
    shard; full refresh is resumable and fingerprint-gated (H1 lesson: a shard whose
    fingerprint is stale can never silently compile).
+   **Committed layout (amended 2026-11-01):** per store, a DIRECTORY
+   `data/bioactivity/<source>/` holding one `<accession>.jsonl` shard per target —
+   split into deterministic sequential `<accession>.<NNN>.jsonl` parts (chunks over
+   the `(target_accession, assay_id, source_record_id)`-sorted records) whenever a
+   target file would exceed 64 MiB — plus a small checked-in `manifest.json`
+   (per-target file list, record counts, retrieval dates; derived from the records,
+   no wall clock, byte-identical on re-compile). Rationale for the amendment: the
+   originally-planned single files (`data/bioactivity/{chembl,pubchem,bindingdb}.jsonl`)
+   totalled 425MB and `chembl.jsonl` alone was 293MB — over GitHub's 100MB per-file
+   push limit, so the push would fail. The AUDIT CONTENT is unchanged (same records,
+   same fields, same sort order); only the on-disk layout is sharded. The READ API is
+   layout-transparent (`read_records(dir)`), re-compiles are deterministic and
+   idempotent, and stale shard files are removed on compile.
 3. **Target scoping = every curated seed target, any organism.** Mining iterates the
    whole seeded target table (43 human proteins incl. 59 domains' parent proteins,
    plus non-human entries: C. albicans Q5A4W8, C. auris A0AAW0VEM6, S. cerevisiae
@@ -145,3 +159,39 @@ committed stores.
   `domain_construct` with the construct note.
 - **Licence drift** → pinned licence strings with retrieval date; changes are
   reviewable diffs.
+
+## Review round 1 amendments (2026-11-01)
+
+Post-review hardening folded into the implementations of decisions 1/2/4/10
+(findings F1–F14; tasks 7.1–7.9):
+
+- **Rules provenance (F1/F2/F8).** Every ledger row is stamped
+  `pactivity_rules=<version>` + `call_rule=pActivity>=<threshold>`; a rules bump
+  re-mining a shard supersedes the stale-rule rows via the append-only trail (the
+  old-rule rows stay visible via `include_superseded`); a live row with NO rules
+  token HALTs the write loudly rather than being silently skipped or overwritten.
+  Idempotency queries see full history, so an all-superseded triple yields
+  `skipped:superseded` — a human correction is never resurrected. Identical
+  in-batch duplicates collapse to `skipped:already_ledgered`; duplicates with a
+  differing outcome both write (binding-mode disagreement is real evidence).
+- **Compile safety (F3/F13).** The committed per-target shards are snapshotted at
+  run start; a failed query for one aborts that source's compile with
+  `report["compile_aborted"]`, leaving the previous store byte-intact. The PubChem
+  manifest durably records `truncated_aids` (scale-excluded assays), not only the
+  gitignored report.
+- **Failure taxonomy (F5/F6/F7/F12).** Only PubChem's structured
+  `PUGREST.NotFound` fault body is an authoritative no-match — every other terminal
+  404 body is a counted failure, and a zero-record compile with failed queries
+  HALTs the inactive-retention anchor. New audited statuses:
+  `skipped:ledger_disabled`, `skipped:no_definitive_call` (value-carrying
+  inconclusive), `skipped:unseeded_accession` — each registered in the store
+  contract and censused separately.
+- **Attribution + relations (F4/F11).** Tandem constructs ("BD1,2", "BD1/BD2",
+  "BD1+BD2") attribute at protein level to EVERY seeded domain, flagged and
+  confidence-capped (never silently to the first matched ordinal); Unicode
+  `≤`/`≥` relations are accepted verbatim with the ASCII bound semantics.
+- **Store auditability (F9/F10/F14).** PubChem rows carry `pubchem_sid=` +
+  `store_record_id=` tokens (the `#<n>` panel-dup suffix the bare AID lacks);
+  `read_records` re-verifies per-target manifest entries (stale shards, per-target
+  counts, missing shards); the soft pChEMBL anchor machinery is factored so both
+  its warn and satisfied paths are truly asserted (tautology removed).
