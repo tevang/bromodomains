@@ -9,7 +9,11 @@
   no query-side MMP fragment keys (``core``/``transform``/``query_variable``);
 - the committed acceptance artefact covers the 8 disclosed fixture hits and
   carries every field the dossier vocabulary needs (task 5.2 verification);
-- F8: ``binder_coverage`` block + ``evidence_missing`` hit markers.
+- F8: ``binder_coverage`` block + ``evidence_missing`` hit markers;
+- H1 (citation-chain acceptance anchor for change 8): every evidence_ref in the
+  COMMITTED artefact resolves exactly-once against a FRESH full-corpus replay;
+- H2: the ChEMBL per-record ``ChemistryError`` guard skips + counts instead of
+  aborting the pipeline.
 """
 
 from __future__ import annotations
@@ -20,7 +24,11 @@ from pathlib import Path
 import pytest
 
 from bromodomain_triage.chemotypes import census as census_module
+from bromodomain_triage.chemotypes import matches as matches_module
 from bromodomain_triage.bioactivity.store import LICENCES
+from bromodomain_triage.chemistry.errors import ChemistryError
+from bromodomain_triage.chemistry.schema import init_db as init_registry_db
+from bromodomain_triage.chemistry.store import CompoundRegistry
 from bromodomain_triage.chemotypes.library import LIBRARY_PATH, load_library
 from bromodomain_triage.chemotypes.matches import (
     FIXTURE_HITS_CSV,
@@ -28,12 +36,14 @@ from bromodomain_triage.chemotypes.matches import (
     MATCHES_DIR,
     build_match_rows,
     load_fixture_hits,
+    replay_stores_into_ledger,
     resolve_evidence_refs,
     run_pipeline,
     write_match_rows,
 )
 from bromodomain_triage.chemotypes.matching import BinderSet
 from bromodomain_triage.chemistry.standardise import standardise_structure
+from bromodomain_triage.ledger.schema import init_db as init_ledger_db
 from bromodomain_triage.ledger.store import Ledger
 
 
@@ -513,3 +523,115 @@ def test_committed_artefact_supports_dossier_vocabulary(committed_rows, library,
             ]
             assert len(keys) == len(set(keys))
             assert keys == sorted(keys, key=lambda k: (k[0], k[1], k[2]))
+
+
+def test_committed_artefact_refs_resolve_in_fresh_ledger_replay(tmp_path):
+    """H1 — the change-8 citation-chain acceptance anchor on the REAL corpus.
+
+    Replay the COMMITTED stores into a FRESH ledger + registry, load the
+    COMMITTED artefact ``data/chemotypes/matches_<universe>.jsonl``, and assert
+    EVERY evidence_ref in EVERY row resolves to exactly one ledger row via
+    ``resolve_evidence_refs``. Fail hard if the artefact or stores are missing
+    (all paths are ``__file__``-anchored).
+
+    Intentionally the slow offline acceptance test: a full-corpus replay is the
+    point (registry curation dominates, ~15 min wall). Cheap-fixture variants
+    would not prove the committed citations survive an independent replay of
+    the real stores.
+    """
+
+    artefact = MATCHES_DIR / f"matches_{FIXTURE_UNIVERSE_ID}.jsonl"
+    assert artefact.exists(), f"committed matches artefact missing: {artefact}"
+    for required in (
+        census_module.DEFAULT_STRUCTURE_STORE,
+        Path(census_module.DEFAULT_CHEMBL_DIR) / "manifest.json",
+        census_module.DEFAULT_SEED_PATH,
+    ):
+        assert Path(required).exists(), f"committed store missing: {required}"
+
+    rows = [
+        json.loads(line) for line in artefact.read_text().splitlines() if line.strip()
+    ]
+    assert len(rows) == 8  # the acceptance-facing disclosed fixture set
+    refs: list[dict] = []
+    for row in rows:
+        for set_doc in row["sets"].values():
+            for section in ("containment", "mmp"):
+                for hit in set_doc[section]["hits"]:
+                    for association in hit["associations"]:
+                        for ref in association["evidence_refs"]:
+                            assert set(ref) == REF_KEYS
+                            refs.append(ref)
+    assert refs, "committed artefact carries no evidence refs"
+
+    ledger_path = tmp_path / "ledger.sqlite"
+    registry_path = tmp_path / "compounds.sqlite"
+    init_ledger_db(ledger_path)
+    init_registry_db(registry_path)
+    with Ledger(ledger_path) as ledger, CompoundRegistry(registry_path) as registry:
+        # fresh full replay of the committed stores (default __file__-anchored paths)
+        summary = replay_stores_into_ledger(ledger, registry)
+        assert summary["structure_skipped_uncuratable"] == 13
+        assert summary["chembl_skipped_uncuratable"] == 0
+        resolved = resolve_evidence_refs(ledger, refs)
+    # every committed citation resolves to EXACTLY ONE row in the fresh replay
+    bad = [(ref, ids) for ref, ids in resolved if len(ids) != 1]
+    assert not bad, f"{len(bad)}/{len(refs)} refs did not resolve exactly-once: {bad[:3]}"
+
+
+def test_chembl_replay_record_level_chemistry_error_skips_and_counts(
+    tmp_path, monkeypatch
+):
+    """H2 (F7): a record-level ``ChemistryError`` escaping the ChEMBL write
+    path must skip-and-count at the replay site (matches.py guard) — the
+    pipeline completes, the count is reported, remaining records are written.
+
+    The bioactivity writer already skips uncuratable SMILES internally
+    (``ledger_writer.py`` per-row guard), so no real input exercises the outer
+    guard today; the raise is simulated AT THE WRITER SEAM via monkeypatch —
+    precisely the contract the replay-site guard guarantees.
+    """
+
+    structure_store_path = _write_fixture_structures(tmp_path)
+    chembl_dir = _write_fixture_chembl(tmp_path)
+    # a second, poisoned ChEMBL active in the same shard: it passes every
+    # replay pre-filter, so it reaches the per-record write call.
+    good = json.loads((chembl_dir / "O15164.jsonl").read_text().strip())
+    poison = dict(
+        good, source_record_id="poison-1", assay_id="CHEMBL999", smiles="c1ccccc1"
+    )
+    (chembl_dir / "O15164.jsonl").write_text(
+        json.dumps(good) + "\n" + json.dumps(poison) + "\n"
+    )
+    manifest = json.loads((chembl_dir / "manifest.json").read_text())
+    manifest["n_records"] = 2
+    manifest["targets"]["O15164"]["n_records"] = 2
+    (chembl_dir / "manifest.json").write_text(json.dumps(manifest))
+
+    real_write = matches_module.write_bioactivity_rows
+
+    def guarded(records, *args, **kwargs):
+        if any(r.get("source_record_id") == "poison-1" for r in records):
+            raise ChemistryError("simulated record-level write failure (H2)")
+        return real_write(records, *args, **kwargs)
+
+    monkeypatch.setattr(matches_module, "write_bioactivity_rows", guarded)
+
+    ledger_path = tmp_path / "ledger.sqlite"
+    registry_path = tmp_path / "compounds.sqlite"
+    init_ledger_db(ledger_path)
+    init_registry_db(registry_path)
+    with Ledger(ledger_path) as ledger, CompoundRegistry(registry_path) as registry:
+        # completes WITHOUT raising despite the poisoned record
+        summary = replay_stores_into_ledger(
+            ledger,
+            registry,
+            structure_store_path=structure_store_path,
+            chembl_dir=chembl_dir,
+        )
+        # the poisoned record is counted, not fatal
+        assert summary["chembl_skipped_uncuratable"] == 1
+        # the good record is written normally (plus the fixture structure pose)
+        measurements = ledger.query({"evidence_type": "direct_measurement"})
+    assert [m["provenance_ref"] for m in measurements] == ["1"]
+    assert measurements[0]["provenance_kind"] == "chembl_activity_id"
