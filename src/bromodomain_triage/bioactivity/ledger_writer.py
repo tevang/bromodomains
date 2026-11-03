@@ -38,7 +38,10 @@ protein assay whose description names ONE resolvable measured domain
 (``BD2``, "second bromodomain", …) is attributed to THAT seeded domain
 (``domain_attribution=domain_construct``); an assay naming a TANDEM
 multi-domain construct (the canonical ``BD1,2``, ``BD1/BD2``,
-``BD1+BD2`` formats — review round 1, F4), a WORD-PHRASED multi-domain
+``BD1+BD2`` formats — review round 1, F4), a DIGIT-CONJUNCTIVE tandem
+phrasing spanning both bromodomains ("bromodomain 1 and 2 (N44 to E460
+residues)" — the BROMOscan family, review cap-extension H1, verified
+live in BOTH committed stores), a WORD-PHRASED multi-domain
 assay on a multi-bromodomain protein ("first and second bromodomains",
 "both bromodomains", "N-terminal and C-terminal bromodomain", "tandem
 bromodomains" — review round 3, G4, verified live in the ChEMBL
@@ -90,7 +93,12 @@ supersession is NEVER silently un-done:
 - a live row at the triple carrying NO rules token (pre-fix or
   foreign/manual row) ⇒ the write HALTS loudly (:class:`LedgerError`
   with a mismatch report, naming provenance and row id) — never a
-  blanket-skip and never a silent overwrite;
+  blanket-skip and never a silent overwrite. This gate is DOMINANT
+  (review cap-extension, H2): it is checked BEFORE the current-rules
+  skip and the stale-row supersession above, so a MIXED triple (a
+  token-less live row plus stale/current siblings) can never proceed
+  to supersede+append alongside the foreign row and leave two live
+  identical assertions on the triple;
 - ALL rows at the (provenance, compound, domain) triple superseded
   (e.g. a human correction) ⇒ the record is
   ``skipped:superseded`` and NO fresh live row is inserted over the
@@ -172,12 +180,25 @@ _PROVENANCE_KINDS = {
 
 #: Named-domain ordinal extraction from assay descriptions ("BD2",
 #: "bromodomain 2", "second bromodomain", "N-terminal bromodomain").
-#: The BD-token regex accepts TIGHTLY-ATTACHED separator-digit
+#: Both digit-ordinal patterns accept TIGHTLY-ATTACHED separator-digit
 #: continuations (no whitespace before the digit) so the canonical
 #: tandem constructs of the ChEMBL corpus — "BRD4-BD1,2 by FRET",
 #: "BD1/2", "BD1+2", "BD1&2" — yield BOTH ordinals; whitespace-separated
 #: prose ("BD1, 2024") is never misread as a tandem. Repeated "BD"
 #: tokens ("BD1/BD2", "BD1 + BD2") are found independently.
+#:
+#: Review cap-extension (H1): the continuation class also admits the
+#: conjunctive prose joiner " and "/" or " — the BROMOscan family of
+#: the committed corpus ("BRD4 long isoform bromodomain 1 and 2 (N44
+#: to E460 residues)", "BRD3 bromodomain 1 and 2 (P24 to P416
+#: residues)") spans BOTH bromodomains in its residue range and must
+#: resolve BOTH ordinals, never silently attribute the pan-domain
+#: readout to the first matched digit at full confidence. ONE shared
+#: continuation fragment keeps "bromodomain N and M" and "BD N and M"
+#: on the same code path (no regex sprawl). Every continuation digit
+#: carries a ``(?![0-9])`` guard so assay-volume prose — corpus-
+#: verified "20 μL for BD1 and 40 μL for BD2" — never misreads the
+#: leading digit of a multi-digit quantity as a continuation ordinal.
 _ORDINAL_WORDS = {
     "one": 1,
     "two": 2,
@@ -188,13 +209,21 @@ _ORDINAL_WORDS = {
     "third": 3,
     "fourth": 4,
 }
+_DIGIT_CONTINUATION = r"(?:[,/+&]|\s+(?:and|or)\s+)[1-9](?![0-9])"
 _BD_ORDINAL_RE = re.compile(
-    r"\bbd\s*[-_]?\s*([1-9])((?:[,/+&][1-9])*)", re.IGNORECASE
+    r"\bbd\s*[-_]?\s*([1-9])((?:" + _DIGIT_CONTINUATION + r")*)",
+    re.IGNORECASE,
 )
+_BROMODOMAIN_DIGIT_ORDINAL_RE = re.compile(
+    r"\bbromodomain\s+([1-9])((?:" + _DIGIT_CONTINUATION + r")*)\b",
+    re.IGNORECASE,
+)
+#: The digit-extracting ordinal patterns: one code path (H1) — the
+#: first captured digit plus every captured continuation ordinal.
+_DIGIT_ORDINAL_RES = (_BD_ORDINAL_RE, _BROMODOMAIN_DIGIT_ORDINAL_RE)
 _ORDINAL_PATTERNS = tuple(
     re.compile(pattern, re.IGNORECASE)
     for pattern in (
-        r"\bbromodomain\s+([1-9])\b",
         r"\bbromodomain\s+(one|two|three|four|first|second|third|fourth)\b",
         r"\b(first|second|third|fourth)\s+bromodomain\b",
         r"\b(n-terminal|c-terminal)(?:-most)?\s+bromodomain\b",
@@ -246,17 +275,20 @@ def _extract_ordinals(description: str, domain_count: int) -> frozenset:
 
     A single named domain resolves as a one-element set; a TANDEM
     construct ("BRD4-BD1,2 by FRET", "BD1/BD2", "BD1+BD2", "first and
-    second bromodomain") resolves to several (review round 1, F4) so it
-    is attributed at protein level, never silently to the FIRST matched
-    ordinal at full confidence. The seeded ``domain_count`` keys the
-    N-/C-terminal ordinals.
+    second bromodomain", "bromodomain 1 and 2" — the latter the
+    BROMOscan digit-conjunctive family, review cap-extension H1)
+    resolves to several (review round 1, F4) so it is attributed at
+    protein level, never silently to the FIRST matched ordinal at full
+    confidence. The seeded ``domain_count`` keys the N-/C-terminal
+    ordinals.
     """
     text = description or ""
     found: set[int] = set()
-    for match in _BD_ORDINAL_RE.finditer(text):
-        found.add(int(match.group(1)))
-        for extra in re.findall(r"[1-9]", match.group(2)):
-            found.add(int(extra))
+    for pattern in _DIGIT_ORDINAL_RES:
+        for match in pattern.finditer(text):
+            found.add(int(match.group(1)))
+            for extra in re.findall(r"[1-9]", match.group(2)):
+                found.add(int(extra))
     for pattern in _ORDINAL_PATTERNS:
         for match in pattern.finditer(text):
             token = match.group(1).lower()
@@ -264,8 +296,6 @@ def _extract_ordinals(description: str, domain_count: int) -> frozenset:
                 found.add(1)
             elif token == "c-terminal":
                 found.add(domain_count)
-            elif token.isdigit():
-                found.add(int(token))
             else:
                 found.add(_ORDINAL_WORDS[token])
     # G4 (review round 3): word-phrased multi-domain forms. The
@@ -648,13 +678,35 @@ def write_bioactivity_rows(
             for row in live:
                 row_rules, row_call = _row_rules_tokens(row)
                 if row_rules is None:
-                    continue  # unversioned handled below
+                    continue  # unversioned HALTs immediately below (H2)
                 (current if (row_rules, row_call) == (
                     rules_version, call_value
                 ) else stale).append(row)
             unversioned = [
                 row for row in live if _row_rules_tokens(row)[0] is None
             ]
+            if unversioned:
+                # F1, DOMINANT on mixed triples (review cap-extension,
+                # H2): as soon as ANY live row at this triple carries NO
+                # rules token — pre-fix or foreign/manual — the write
+                # HALTs loudly, BEFORE the current-rules skip or the
+                # stale-row supersession below can silently proceed
+                # alongside the token-less row: superseding the stale
+                # sibling and appending fresh while a foreign manual row
+                # stays live would leave two live identical assertions
+                # on the triple (no unique index stops it). Never a
+                # blanket-skip and never a silent overwrite.
+                raise LedgerError(
+                    "bioactivity ledger write HALT (review round 1, F1):"
+                    f" provenance {provenance_kind}:{provenance_ref} holds"
+                    " live row(s) with NO pactivity_rules token for"
+                    f" compound {compound_id}, domain"
+                    f" {domain.target_domain_id}, row ids"
+                    f" {[r['id'] for r in unversioned]} — pre-fix or"
+                    " foreign rows; rebuild the local ledger from the"
+                    " committed stores or resolve the rows manually, but"
+                    " they are never silently skipped or overwritten"
+                )
             if any(str(row["outcome"]) == outcome for row in current):
                 domain_statuses.append("already_ledgered")
                 continue
@@ -706,11 +758,15 @@ def write_bioactivity_rows(
                 report.written_ids.append(new_id)
                 batch_keys.add(key)
                 domain_statuses.append("written")
-            elif current:
+            else:
                 # G1: HALT only when NO stale sibling on the triple can
                 # absorb the recomputed assertion — a live CURRENT-rules
                 # row with a DIFFERENT outcome and nothing stale means
                 # source drift or a manual edit under the current rules.
+                # (A live token-less row HALTs FIRST, above — H2 — so
+                # this branch is reached only with ``current``
+                # non-empty: ``stale`` empty + ``current`` empty +
+                # ``unversioned`` empty contradicts ``live`` non-empty.)
                 raise LedgerError(
                     "bioactivity ledger write HALT (review round 1, F1):"
                     f" provenance {provenance_kind}:{provenance_ref} holds"
@@ -722,22 +778,6 @@ def write_bioactivity_rows(
                     f" row ids {[r['id'] for r in current]} — source"
                     " drift or a manual edit under the current rules;"
                     " refusing to reconcile silently"
-                )
-            else:
-                # F1: live rows at this provenance triple carry NO rules
-                # token — they predate the rules-provenance stamping or
-                # were written outside this writer (e.g. a manual row).
-                # Never blanket-skip and never overwrite: HALT loudly.
-                raise LedgerError(
-                    "bioactivity ledger write HALT (review round 1, F1):"
-                    f" provenance {provenance_kind}:{provenance_ref} holds"
-                    " live row(s) with NO pactivity_rules token for"
-                    f" compound {compound_id}, domain"
-                    f" {domain.target_domain_id}, row ids"
-                    f" {[r['id'] for r in unversioned]} — pre-fix or"
-                    " foreign rows; rebuild the local ledger from the"
-                    " committed stores or resolve the rows manually, but"
-                    " they are never silently skipped or overwritten"
                 )
         if "written" in domain_statuses:
             record["ledger_status"] = "written"  # type: ignore[index]

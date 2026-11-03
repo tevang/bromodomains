@@ -768,6 +768,196 @@ def test_word_phrased_tandem_descriptions_flag_protein_level(session):
     assert "domain_attribution_unverified" not in rows[0]["infra_note"]
 
 
+# ---------------------------------------------------------------------------
+# Review cap-extension (final batch): digit-conjunctive tandem attribution
+# (H1), unversioned-row HALT dominance on mixed triples (H2).
+# ---------------------------------------------------------------------------
+
+
+def test_digit_conjunctive_tandem_descriptions_flag_protein_level(session):
+    """H1 (review cap-extension): DIGIT-conjunctive tandem phrasings —
+    verbatim committed-corpus strings GLM enumerated (the BROMOscan
+    residue-spanning family: chembl/O60885.001.jsonl:7596,
+    chembl/Q15059.jsonl:685, chembl/P25440.jsonl:895,
+    chembl/Q58F21.jsonl:267; identical assay text mined into
+    pubchem/Q15059.jsonl:443 and pubchem/P25440.jsonl:657) — span BOTH
+    bromodomains in their residue ranges and must resolve BOTH
+    ordinals: protein-level flagged rows on every seeded domain, NEVER
+    a full-confidence single-domain ``domain_construct`` row won by the
+    first matched digit."""
+    session_obj, tmp_path = session
+    variants = {
+        # chembl/O60885.001.jsonl:7596 (source_record_id 20638651)
+        "h1-brd4-and": (
+            "Binding affinity to human partial length BRD4 long isoform"
+            " bromodomain 1 and 2 (N44 to E460 residues) expressed in"
+            " bacterial expression system by BROMOscan assay by"
+            " BROMOscan assay"
+        ),
+        # chembl/Q15059.jsonl:685 (20638648); identical assay text on
+        # pubchem/Q15059.jsonl:443 (1652238/442062792)
+        "h1-brd3-and": (
+            "Binding affinity to human partial length BRD3 bromodomain"
+            " 1 and 2 (P24 to P416 residues) expressed in bacterial"
+            " expression system by BROMOscan assay"
+        ),
+        # chembl/P25440.jsonl:895 (20638645); identical assay text on
+        # pubchem/P25440.jsonl:657 (1652235/442062792)
+        "h1-brd2-and": (
+            "Binding affinity to human BRD2 isoform 1 bromodomain 1"
+            " and 2 (K71 to D455 residues) expressed in bacterial"
+            " expression system by BROMOscan assay"
+        ),
+        # chembl/Q58F21.jsonl:267 (20638654)
+        "h1-brdt-and": (
+            "Binding affinity to human partial length BRDT isoform b"
+            " bromodomain 1 and 2 (N21 to E382 residues) expressed in"
+            " bacterial expression system by BROMOscan assay"
+        ),
+        # chembl/O60885.001.jsonl:632 (15091472) — the slash-joined
+        # sibling of the same digit-conjunctive family
+        "h1-brd4-slash": (
+            "Inhibition of human BRD4 bromodomain 1/2 by BROMOscan assay"
+        ),
+        # the parallel "BD N and M" gap reachable from the same code
+        # path (H1: one shared continuation class)
+        "h1-bd-and": "BRD4-BD1 and 2 counter-screen assay",
+    }
+    for record_id, description in variants.items():
+        records = _chembl_records()
+        record = next(r for r in records if r["source_record_id"] == "8046397")
+        record["source_record_id"] = record_id
+        record["assay_description"] = description
+        report = session_obj.write_bioactivity_rows([record])
+        assert record["ledger_status"] == "written", record_id
+        assert len(report.written_ids) == 2, record_id
+        with Ledger(tmp_path / "ledger.sqlite") as ledger:
+            rows = ledger.query({"provenance_ref": record_id})
+        assert {r["target_domain_id"] for r in rows} == {
+            "O60885:58-169",
+            "O60885:349-460",
+        }, record_id
+        for row in rows:
+            assert "domain_attribution=protein_level" in row["infra_note"], record_id
+            assert "domain_attribution_unverified" in row["infra_note"], record_id
+            assert (
+                "tandem multi-domain construct (BD1, BD2)"
+                in row["confidence_reason"]
+            ), record_id
+            assert row["confidence_value"] == FLAG_CONFIDENCE_CAP, record_id
+    # Guard 1: a genuinely single-domain digit mention with a
+    # single-domain residue range (BRD4 BD1 = N44…S168) still
+    # attributes the domain construct at full confidence.
+    records = _chembl_records()
+    single = next(r for r in records if r["source_record_id"] == "8046397")
+    single["source_record_id"] = "h1-single"
+    single["assay_description"] = (
+        "Binding affinity to human partial length BRD4 bromodomain 1"
+        " (N44 to S168 residues) expressed in bacterial expression"
+        " system by BROMOscan assay"
+    )
+    report = session_obj.write_bioactivity_rows([single])
+    assert single["ledger_status"] == "written"
+    assert len(report.written_ids) == 1
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        rows = ledger.query({"provenance_ref": "h1-single"})
+    assert [r["target_domain_id"] for r in rows] == ["O60885:58-169"]
+    assert "domain_attribution=domain_construct" in rows[0]["infra_note"]
+    assert "domain_attribution_unverified" not in rows[0]["infra_note"]
+    # Guard 2 (corpus-verbatim, chembl/O60885.001.jsonl:24065 family):
+    # assay-VOLUME prose "…40 μL for BD2" — the leading digit of a
+    # multi-digit quantity is NEVER a continuation ordinal, so the
+    # tandem verdict stays exactly (BD1, BD2), not (BD1, BD2, BD4).
+    records = _chembl_records()
+    volume = next(r for r in records if r["source_record_id"] == "8046397")
+    volume["source_record_id"] = "h1-volume"
+    volume["assay_description"] = (
+        "AlphaScreen Assay: BRD4-BD1 and BRD4-BD2 assays were conducted"
+        " in white 384-well polystyrene plate in a final volume of 20"
+        " μL for BD1 and 40 μL for BD2."
+    )
+    report = session_obj.write_bioactivity_rows([volume])
+    assert volume["ledger_status"] == "written"
+    assert len(report.written_ids) == 2
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        rows = ledger.query({"provenance_ref": "h1-volume"})
+    assert {r["target_domain_id"] for r in rows} == {
+        "O60885:58-169",
+        "O60885:349-460",
+    }
+    for row in rows:
+        assert (
+            "tandem multi-domain construct (BD1, BD2)"
+            in row["confidence_reason"]
+        )
+        assert "BD4" not in row["confidence_reason"]
+
+
+def test_unversioned_live_row_halts_before_mixed_triple_reconciliation(tmp_path):
+    """H2 (review cap-extension): the token-less-row HALT is DOMINANT —
+    on a MIXED triple (a live UNVERSIONED row plus a live STALE
+    versioned row) the write HALTs BEFORE the stale-row reconciliation
+    can supersede the stale sibling and append fresh alongside the
+    foreign row (which would leave two live identical assertions on
+    the triple; no unique index stops it)."""
+    seed = make_seed()
+    paths = {
+        "ledger_path": tmp_path / "ledger.sqlite",
+        "registry_path": tmp_path / "compounds.sqlite",
+        "seed": seed,
+    }
+    with LedgerSession(**paths, run_id="run-1") as session:
+        report = session.write_bioactivity_rows(_chembl_records())
+    assert len(report.written_ids) == 4  # 2 records x 2 BRD4 domains
+    # Mixed triple surgery: append a token-less legacy TWIN of the
+    # 8046397/BD1 live row (same compound/domain/outcome) — the triple
+    # now holds one live versioned (soon-stale) row AND one live
+    # unversioned row.
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        target = next(
+            row
+            for row in ledger.query({"provenance_ref": "8046397"})
+            if row["target_domain_id"] == "O60885:58-169"
+        )
+        legacy = {
+            key: value
+            for key, value in target.items()
+            if key not in ("id", "superseded_by", "created_at")
+        }
+        legacy["run_id"] = "legacy-import-run-1"
+        legacy["agent"] = AGENT
+        legacy["infra_note"] = (
+            str(target["infra_note"])
+            .replace(f" pactivity_rules={PACTIVITY_RULES_VERSION}", "")
+            .replace(" call_rule=pActivity>=6.0", "")
+        )
+        assert "pactivity_rules=" not in legacy["infra_note"]
+        legacy_id = ledger.append(legacy)[0]
+    # A rules-bump re-write must HALT on the mixed triple — BEFORE the
+    # stale v1 sibling is superseded — never reconcile silently.
+    with LedgerSession(
+        **paths, run_id="run-2", rules_version="pactivity_v999"
+    ) as session:
+        with pytest.raises(LedgerError, match="NO pactivity_rules token"):
+            session.write_bioactivity_rows(_chembl_records())
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        history = ledger.query(
+            {"provenance_kind": "chembl_activity_id"}, include_superseded=True
+        )
+        live = ledger.query({"provenance_kind": "chembl_activity_id"})
+    # Nothing moved: the batch is atomic on the HALT — the stale v1
+    # sibling is NOT superseded, no fresh v999 rows, the token-less row
+    # untouched; the ledger holds exactly the pre-audit rows.
+    assert len(history) == 5
+    assert len(live) == 5
+    assert all(row["superseded_by"] is None for row in live)
+    assert {row["id"] for row in live} >= {legacy_id}
+    assert all(
+        "pactivity_rules=pactivity_v999" not in str(row["infra_note"])
+        for row in history
+    )
+
+
 def test_value_carrying_inconclusive_row_is_no_definitive_call(session):
     """F7: a record CARRYING a value whose relation bound certifies no
     definitive call (e.g. `>10 nM` -> pActivity 8.0 is inconclusive) is

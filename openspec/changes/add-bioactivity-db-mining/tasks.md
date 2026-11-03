@@ -133,3 +133,29 @@
       classes — manifest `failed_aids` + work-shard id restamps — counts reported),
       before→after numbers per fix, full offline suite + `openspec validate --strict
       --no-interactive` + the 3 `@online` anchor tests green
+
+## 9. Review cap-extension fixes (final batch: H1–H2)
+
+- [x] 9.1 H1 — digit-conjunctive tandem attribution: "bromodomain 1 and 2" /
+      "bromodomain 1/2 (residues spanning both domains)" and the parallel
+      "BD N and M" gap union ALL continuation ordinals through ONE shared
+      continuation class (`(?:[,/+&]|\s+(?:and|or)\s+)[1-9](?![0-9])` — the
+      `(?![0-9])` guard keeps assay-volume prose like "40 μL for BD2" from
+      misreading a quantity's leading digit); residue-spanning BROMOscan
+      phrasings resolve protein-level + unverified flag, never a full-confidence
+      single-domain row; tests: corpus-VERBATIM fixtures from the six
+      reviewer-named records + single-domain guard ("bromodomain 1 (N44 to
+      S168)") + multi-digit quantity guard
+- [x] 9.2 H2 — unversioned-row HALT is dominant: the token-less-row HALT gates
+      BEFORE the current-rules skip and stale-row supersession on the triple, so
+      a mixed triple (unversioned + stale/current live rows) can never
+      supersede+append alongside a foreign row; test: one unversioned + one
+      stale live row on the triple asserts the HALT and that nothing moved
+- [x] 9.3 Refresh: ledger rebuilt from the committed stores with the fixed
+      parser/gate (delete `data/ledger.sqlite*`; clean RUN1 + RUN2 idempotency
+      audit — RUN2 0 writes/0 supersessions), stores restamped (byte-level
+      changes limited to the explainable classes — counts reported), before→after
+      numbers per finding incl. per-named-record flip verification for the six
+      GLM-enumerated records, full offline suite + `openspec validate --strict
+      --no-interactive` green
+
