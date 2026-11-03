@@ -7,17 +7,24 @@ Artefact discipline:
   compound, keyed by registry ``compound_id`` (parent InChIKey); rows carry
   library version + census fingerprint + census date, motif matches with
   prevalence refs, containment/MMP hit lists citing binder compound ids and
-  **local ledger row ids**, NN top-k numbers, and the scaffold record;
-- **structure-free**: query SMILES never reach the artefact (confidentiality
-  convention); write fails if any structure-bearing key appears in a row;
+  STABLE ``evidence_refs`` content keys ``{evidence_type, provenance_kind,
+  provenance_ref, compound_id, target_domain_id}``, NN top-k numbers, and the
+  scaffold record;
+- **structure-free**: query structures never reach the artefact — the
+  confidentiality convention extends to query-side MMP fragments: no ``core``,
+  no query-side ``transform``/``query_variable`` SMILES, only a heavy-atom
+  count and a deterministic ``transform_hash`` (design decision 5 as amended
+  2026-11-03); write fails if any structure-bearing key appears in a row;
 - **group placeholder**: every precedent association is keyed on the evidence
   row's ``target_domain_id`` and carries ``domain_group="ungrouped"`` (the seam
   ``pocket-homology-transfer`` will populate);
-- deterministic re-runs: given the same stores/ledger/registry the artefact is
-  byte-identical. The local ledger (``data/ledger.sqlite``, gitignored,
-  environment-local) assigns random row ids on FIRST replay, so committed
-  artefacts cite one environment's row ids; the census and motif audit are the
-  artefacts that reconcile against the committed stores.
+- deterministic ACROSS replays: the ledger (``data/ledger.sqlite``, gitignored,
+  environment-local) assigns random row ids on each fresh replay, so citing raw
+  ids would dangle every committed citation. Committed artefacts therefore cite
+  ONLY the stable content keys above, each resolving to exactly one ledger row
+  via :func:`resolve_evidence_refs` in ANY fresh replay (CI, another clone,
+  the change-8 renderer); the full pipeline re-run twice into two FRESH
+  ledgers yields byte-identical artefacts (the determinism test).
 
 Pipeline: replay the two committed stores into the local ledger + registry via
 the canonical ledger writers (structure poses for the PDB universe; active
@@ -68,8 +75,20 @@ REPLAY_STRUCTURE_RUN_ID = "replay-structure-evidence-v1"
 REPLAY_BIOACTIVITY_RUN_ID = "replay-bioactivity-chembl-v1"
 CODE_VERSION = "bromodomain_triage.chemotypes.matches v1"
 
-#: Keys that must NEVER appear in a committed match row (structure-free rule).
-_BLOCKED_ROW_KEYS = frozenset({"smiles", "source_form", "parent_smiles", "pre_tautomer_mol"})
+#: Keys that must NEVER appear in a committed match row (structure-free rule):
+#: query structures AND query-side MMP fragments alike (the public binder-side
+#: ``binder_variable`` SMILES is allowed — design decision 5 as amended; F3).
+_BLOCKED_ROW_KEYS = frozenset(
+    {
+        "smiles",
+        "source_form",
+        "parent_smiles",
+        "pre_tautomer_mol",
+        "core",
+        "transform",
+        "query_variable",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -136,7 +155,9 @@ def replay_stores_into_ledger(
     writer's own filters drop excluded/contact-free/unresolvable records and
     unstandardisable SMILES are pre-filtered with the census skip rule; the
     ChEMBL replay offers ledgered active records on seeded accessions — exactly
-    the census universe rule.
+    the census universe rule. Both replays are per-record: a record that raises
+    :class:`ChemistryError` during its write is skipped and counted (F7), never
+    aborting the pipeline.
     """
 
     seed = load_seed(seed_path)
@@ -172,6 +193,7 @@ def replay_stores_into_ledger(
 
     manifest = json.loads((Path(chembl_dir) / "manifest.json").read_text())
 
+    chembl_skipped = 0
     for accession in sorted(manifest["targets"]):
         if accession not in seed_accessions:
             continue
@@ -183,16 +205,24 @@ def replay_stores_into_ledger(
                 and r.get("ledger_status") in census_module.LEDGERED_STATUSES
                 and r.get("smiles")
             ]
-            if records:
-                write_bioactivity_rows(
-                    records,
-                    ledger,
-                    registry,
-                    seed=seed,
-                    run_id=REPLAY_BIOACTIVITY_RUN_ID,
-                    config_hash=None,
-                    code_version=CODE_VERSION,
-                )
+            for record in records:
+                # Per-record replay (F7), mirroring the structure replay above:
+                # the bioactivity writer already skips uncuratable SMILES
+                # internally, but any residual per-record ChemistryError must
+                # skip-and-count rather than abort the whole pipeline.
+                try:
+                    write_bioactivity_rows(
+                        [record],
+                        ledger,
+                        registry,
+                        seed=seed,
+                        run_id=REPLAY_BIOACTIVITY_RUN_ID,
+                        config_hash=None,
+                        code_version=CODE_VERSION,
+                    )
+                except ChemistryError:
+                    chembl_skipped += 1
+    curatable_summary["chembl_skipped_uncuratable"] = chembl_skipped
     return curatable_summary
 
 
@@ -203,7 +233,14 @@ def build_binder_sets(
     chembl_dir: str | Path = census_module.DEFAULT_CHEMBL_DIR,
     seed_path: str | Path = census_module.DEFAULT_SEED_PATH,
 ) -> dict[str, BinderSet]:
-    """Assemble the two binder sets with their ledger citation chains."""
+    """Assemble the two binder sets with their STABLE citation chains.
+
+    Each binder's evidence is captured as content keys
+    ``{evidence_type, provenance_kind, provenance_ref, compound_id,
+    target_domain_id}`` — never the per-environment ledger row uuid (design
+    decision 5 as amended; F1). The keys resolve to exactly one ledger row in
+    any fresh replay via :func:`resolve_evidence_refs`.
+    """
 
     universes = census_module.compile_universes(structure_store_path, chembl_dir, seed_path)
 
@@ -212,7 +249,10 @@ def build_binder_sets(
         for row in ledger.query({"evidence_type": evidence_type}):
             table.setdefault(str(row["compound_id"]), []).append(
                 BinderEvidence(
-                    ledger_row_id=str(row["id"]),
+                    evidence_type=str(row["evidence_type"]),
+                    provenance_kind=str(row["provenance_kind"]),
+                    provenance_ref=str(row["provenance_ref"]),
+                    compound_id=str(row["compound_id"]),
                     target_domain_id=str(row["target_domain_id"]),
                 )
             )
@@ -231,6 +271,60 @@ def build_binder_sets(
         )
         sets[name] = BinderSet(name=name, compounds=compounds)
     return sets
+
+
+def evidence_ref_key(ref: Mapping[str, object]) -> tuple[str, str, str, str, str]:
+    """The canonical 5-tuple form of one committed evidence ref (F1)."""
+
+    return (
+        str(ref["evidence_type"]),
+        str(ref["provenance_kind"]),
+        str(ref["provenance_ref"]),
+        str(ref["compound_id"]),
+        str(ref["target_domain_id"]),
+    )
+
+
+def resolve_evidence_refs(
+    ledger: Ledger, refs: Iterable[Mapping[str, object]]
+) -> list[tuple[Mapping[str, object], list[str]]]:
+    """Resolve committed ``evidence_refs`` content keys against a ledger.
+
+    Returns ``(ref, [ledger_row_id, ...])`` pairs in input order. A committed
+    citation is valid iff it resolves to EXACTLY one row — in ANY fresh replay
+    (F1 acceptance: the content key is the citation; raw ledger uuids never
+    leave the environment that made them).
+    """
+
+    refs = list(refs)
+    if not refs:
+        return []
+    resolved: list[list[str]] = [[] for _ in refs]
+    index: dict[tuple[str, str, str, str, str], list[int]] = {}
+    for i, ref in enumerate(refs):
+        index.setdefault(evidence_ref_key(ref), []).append(i)
+    for evidence_type in sorted({key[0] for key in index}):
+        for row in ledger.query({"evidence_type": evidence_type}):
+            key = evidence_ref_key(row)
+            for i in index.get(key, []):
+                resolved[i].append(str(row["id"]))
+    return list(zip(refs, resolved))
+
+
+def _evidence_coverage(binder_set: BinderSet) -> dict:
+    """F8: the binder-set evidence-coverage block threaded into artefact rows.
+
+    Binders whose ledger evidence failed to write (uncuratable ligands) remain
+    matchable but are flagged per hit; the set-level block records their count
+    and ids so the gap is measurable from the artefact alone.
+    """
+
+    missing = sorted(c.compound_id for c in binder_set.compounds if not c.evidence)
+    return {
+        "n_compounds": len(binder_set.compounds),
+        "n_missing_evidence": len(missing),
+        "missing_evidence_compound_ids": missing,
+    }
 
 
 def _assert_structure_free(row: Mapping[str, object], path: tuple = ()) -> None:
@@ -272,6 +366,7 @@ def build_match_rows(
 ) -> list[dict]:
     """Match every query against both binder sets and assemble artefact rows."""
 
+    coverage = {name: _evidence_coverage(binder_sets[name]) for name in sorted(binder_sets)}
     rows = []
     for compound_id, query_mol, _hit in queries:
         document = match_query(query_mol, binder_sets, library, census)
@@ -282,6 +377,9 @@ def build_match_rows(
                 "library_version": library.version,
                 "census_fingerprint": census["fingerprint"],
                 "census_date": census["date"],
+                # F8: set-level evidence-coverage gap, threaded per row (the
+                # JSONL artefact has no header/manifest).
+                "binder_coverage": coverage,
                 "motifs": document["motifs"],
                 "sets": document["sets"],
             }

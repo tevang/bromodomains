@@ -2,8 +2,11 @@
 
 Anchors: (b) the 201-Da pyridine-scaffold scenario — trivial scaffold identity is
 recorded as uninformative and never evidence-facing; containment true/false
-fixtures; an MMP fixture; NN numbers present and non-gating; the sub-300-Da
-suppression vs >=300-Da informative contrast; motif matches carry prevalence refs.
+fixtures; an MMP fixture (F3 non-structural hit shape); F2 fragment-vs-drug MMP
+recall with the parameterised relative delta cap; NN numbers present and
+non-gating (F6 concrete assertion); the sub-300-Da suppression vs >=300-Da
+informative contrast; motif matches carry prevalence refs; F8 missing-evidence
+marker on binder hits without ledger evidence.
 """
 
 from __future__ import annotations
@@ -23,12 +26,25 @@ from bromodomain_triage.chemotypes.matching import (
 from rdkit import Chem
 
 
-def _binder(compound_id: str, smiles: str, rows=()) -> BinderCompound:
+def _binder(compound_id: str, smiles: str, rows=(), evidence_type="structural_pose") -> BinderCompound:
     mol = standardise_structure(smiles).parent_mol
     return BinderCompound(
         compound_id=compound_id,
         mol=mol,
-        evidence=tuple(BinderEvidence(ledger_row_id=r, target_domain_id=d) for r, d in rows),
+        # F1: evidence is a stable content key {evidence_type, provenance_kind,
+        # provenance_ref, compound_id, target_domain_id} — never a raw uuid.
+        evidence=tuple(
+            BinderEvidence(
+                evidence_type=evidence_type,
+                provenance_kind=(
+                    "pdbe" if evidence_type == "structural_pose" else "chembl"
+                ),
+                provenance_ref=ref,
+                compound_id=compound_id,
+                target_domain_id=domain,
+            )
+            for ref, domain in rows
+        ),
     )
 
 
@@ -106,21 +122,35 @@ def test_containment_true_and_false(library, census):
     result = match_query(queries_contained, {"pdb": binder_set}, library, census)
     containment = result["sets"]["pdb"]["containment"]
     assert containment["n_total"] == 1
-    assert containment["hits"][0]["binder_compound_id"] == "CMPD-ISO"
-    assert containment["hits"][0]["associations"] == [
+    hit = containment["hits"][0]
+    assert hit["binder_compound_id"] == "CMPD-ISO"
+    # F1: stable content-key evidence refs (never raw per-environment row ids)
+    assert hit["associations"] == [
         {
             "target_domain_id": "O60885:56-166",
             "domain_group": "ungrouped",
-            "ledger_row_ids": ["row-9"],
+            "evidence_refs": [
+                {
+                    "evidence_type": "structural_pose",
+                    "provenance_kind": "pdbe",
+                    "provenance_ref": "row-9",
+                    "compound_id": "CMPD-ISO",
+                    "target_domain_id": "O60885:56-166",
+                }
+            ],
         }
     ]
+    # F8: hits on evidence-backed binders carry NO missing-evidence marker
+    assert "evidence_missing" not in hit
 
     result_no = match_query(_query("C(CC)=O"), {"pdb": binder_set}, library, census)
     assert result_no["sets"]["pdb"]["containment"]["n_total"] == 0
 
 
 def test_mmp_fixture(library, census):
-    """Toluene -> ethylbenzene single-cut matched pair with ledger citation chain."""
+    """Toluene -> ethylbenzene single-cut matched pair with a stable citation
+    chain and the F3 non-structural hit shape: no shared context, no query-side
+    variable SMILES — identity lives in the deterministic ``transform_hash``."""
 
     binder_set = BinderSet(
         name="chembl",
@@ -129,20 +159,56 @@ def test_mmp_fixture(library, census):
                 "CMPD-ETHYLBENZENE",
                 "CCc1ccccc1",
                 (("ledger-1", "O15164:899-1006"), ("ledger-0", "O15164:899-1006")),
+                evidence_type="direct_measurement",
             ),
         ),
     )
     result = match_query(_query("Cc1ccccc1"), {"chembl": binder_set}, library, census)
     mmp = result["sets"]["chembl"]["mmp"]
-    assert mmp["n_total"] >= 1
+    assert mmp["n_total"] == 1
+    assert mmp["n_pairs_considered"] == 1  # pre-cap pair count (F5 measurability)
     hit = next(h for h in mmp["hits"] if h["binder_compound_id"] == "CMPD-ETHYLBENZENE")
-    assert hit["transform"] == "C[*:1]>>CC[*:1]"  # methyl -> ethyl (RDKit-canonical form)
-    # ledger row ids cited, domain-group placeholder threaded, sorted + deduped
+    # F3: exactly the non-structural shape — no ``core``/``transform``/
+    # ``query_variable``; the transform is identified only by hash + HA counts.
+    assert set(hit) == {
+        "binder_compound_id",
+        "transform_hash",
+        "query_variable_heavy_atoms",
+        "binder_variable",
+        "binder_variable_heavy_atoms",
+        "associations",
+    }
+    assert len(hit["transform_hash"]) == 16
+    assert all(c in "0123456789abcdef" for c in hit["transform_hash"])
+    # methyl -> ethyl: the PUBLIC binder-side fragment may keep its structure
+    assert hit["query_variable_heavy_atoms"] == 1
+    assert hit["binder_variable"] == "CC[*:1]"  # RDKit-canonical form
+    assert hit["binder_variable_heavy_atoms"] == 2
+    # deterministic: the same inputs reproduce hash and rows exactly
+    again = match_query(_query("Cc1ccccc1"), {"chembl": binder_set}, library, census)
+    assert again["sets"]["chembl"]["mmp"] == mmp
+    # stable content-key refs cited, domain-group placeholder threaded,
+    # sorted + deduped by (evidence_type, provenance_kind, provenance_ref)
     assert hit["associations"] == [
         {
             "target_domain_id": "O15164:899-1006",
             "domain_group": "ungrouped",
-            "ledger_row_ids": ["ledger-0", "ledger-1"],
+            "evidence_refs": [
+                {
+                    "evidence_type": "direct_measurement",
+                    "provenance_kind": "chembl",
+                    "provenance_ref": "ledger-0",
+                    "compound_id": "CMPD-ETHYLBENZENE",
+                    "target_domain_id": "O15164:899-1006",
+                },
+                {
+                    "evidence_type": "direct_measurement",
+                    "provenance_kind": "chembl",
+                    "provenance_ref": "ledger-1",
+                    "compound_id": "CMPD-ETHYLBENZENE",
+                    "target_domain_id": "O15164:899-1006",
+                },
+            ],
         }
     ]
 
@@ -166,8 +232,77 @@ def test_nearest_neighbours_numbers_present_and_non_gating(library, census):
     assert len(nn) == 3
     assert all(0.0 <= entry["tanimoto"] <= 1.0 for entry in nn)
     assert [e["tanimoto"] for e in nn] == sorted((e["tanimoto"] for e in nn), reverse=True)
-    # NN is a reported number only: the query need not match anything else
-    assert result["sets"]["chembl"]["mmp"]["n_total"] == 0 or True
+    # F6: NN never gates — containment and MMP are BOTH empty for this query and
+    # the NN row still carries real, positive similarity NUMBERS.
+    assert result["sets"]["chembl"]["containment"]["n_total"] == 0
+    assert result["sets"]["chembl"]["mmp"]["n_total"] == 0
+    assert any(entry["tanimoto"] > 0.0 for entry in nn)
+
+
+def test_mmp_fragment_vs_drug_recall_and_parameterised_delta(library, census):
+    """F2: fragment-scale queries MUST pair with drug-scale binders — the MMP
+    variable-swap cap is RELATIVE to the query and parameterised, with no
+    absolute binder-side cap silently discarding elaborations."""
+
+    # 3-picoline query (7 heavy atoms): fragment-scale.
+    query = _query("Cc1ccncc1")
+    # small elaboration: ethyl-pyridine (binder variable 2 heavy; delta 1).
+    ethyl = _binder(
+        "CMPD-ETHYL-PYR", "CCc1ccncc1", (), evidence_type="direct_measurement"
+    )
+    # drug-scale elaboration: Ar-CH2-CONHPh (binder variable 10 heavy; delta 9).
+    elaborated = _binder(
+        "CMPD-DRUG-LIKE",
+        "O=C(Nc1ccccc1)Cc1ccncc1",
+        (("ref-1", "O15164:899-1006"),),
+        evidence_type="direct_measurement",
+    )
+    binder_set = BinderSet(name="chembl", compounds=(ethyl, elaborated))
+
+    default = match_query(query, {"chembl": binder_set}, library, census)
+    mmp = default["sets"]["chembl"]["mmp"]
+    # default cap = the query's own heavy count (7): delta-1 recalled, delta-9
+    # NOT (an ABSOLUTE <=13-HA binder-side cap would be a bug here only by
+    # accident of this fixture — the relative rule is what scales).
+    assert {h["binder_compound_id"] for h in mmp["hits"]} == {"CMPD-ETHYL-PYR"}
+    # pre-cap considered count records the ruled-out pair (F5 measurability)...
+    assert mmp["n_pairs_considered"] == 2
+
+    widened = match_query(
+        query, {"chembl": binder_set}, library, census, mmp_max_delta_heavy_atoms=16
+    )
+    wide = widened["sets"]["chembl"]["mmp"]
+    # ...and widening the parameterised cap recalls the drug-scale pair.
+    assert {h["binder_compound_id"] for h in wide["hits"]} == {
+        "CMPD-ETHYL-PYR",
+        "CMPD-DRUG-LIKE",
+    }
+    # considered is cap-independent; only the emission gate moves (no explosion:
+    # emitted hits never exceed the considered pairs, and the list stays capped).
+    assert wide["n_pairs_considered"] == mmp["n_pairs_considered"] == 2
+    assert wide["n_total"] == 2 <= wide["n_pairs_considered"]
+    drug_hit = next(h for h in wide["hits"] if h["binder_compound_id"] == "CMPD-DRUG-LIKE")
+    assert drug_hit["query_variable_heavy_atoms"] == 1
+    assert drug_hit["binder_variable_heavy_atoms"] == 10
+    assert "core" not in drug_hit and "transform" not in drug_hit
+    assert "query_variable" not in drug_hit
+
+
+def test_evidence_missing_marker_on_no_evidence_binder_hits(library, census):
+    """F8: a binder whose ledger evidence never landed still matches — flagged
+    explicitly instead of emitting a bare ``associations: []``."""
+
+    binder_set = BinderSet(
+        name="pdb",
+        compounds=(_binder("CMPD-ORPHAN", "CC(=O)c1ccc(Br)nc1"),),  # evidence=()
+    )
+    result = match_query(_query("c1ccncc1"), {"pdb": binder_set}, library, census)
+    containment = result["sets"]["pdb"]["containment"]
+    assert containment["n_total"] == 1
+    hit = containment["hits"][0]
+    assert hit["binder_compound_id"] == "CMPD-ORPHAN"
+    assert hit["associations"] == []
+    assert hit["evidence_missing"] is True
 
 
 def test_sub_300_suppression_vs_ge_300_informative_contrast(library, census):

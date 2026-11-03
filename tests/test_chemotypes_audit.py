@@ -2,7 +2,9 @@
 
 Normative anchor a: every justification entry must resolve to a retained
 committed-store record whose standardised ligand matches the motif SMARTS and
-which carries ``contacts_kac_asn=true``; any contradiction fails hard.
+which carries ``contacts_kac_asn=true``; any contradiction fails hard. F4: the
+anchor record must ALSO carry the justification's exact ``kac_asn_position``,
+``ligand_instance`` and ``target_domain_id`` ("no invented positions").
 """
 
 from __future__ import annotations
@@ -56,6 +58,32 @@ def test_audit_fails_on_non_matching_smarts():
     ]
     tampered = Library(version=library.version, created=library.created, motifs=tuple(tampered_motifs))
     with pytest.raises(AuditError, match="matches no retained kac-contact ligand"):
+        audit_library(tampered)
+
+
+# F4 ("no invented positions"): tampering with any of the three anchor fields on
+# otherwise-resolving justifications must fail the audit — a pdb_id/ccd +
+# SMARTS + kac=true match alone must NOT be enough.
+
+
+def test_audit_fails_on_tampered_kac_asn_position():
+    library = load_library(LIBRARY_PATH)
+    tampered = _tampered_library(library, "acetamide", kac_asn_position=9999)
+    with pytest.raises(AuditError, match=r"acetamide.*kac_asn_position"):
+        audit_library(tampered)
+
+
+def test_audit_fails_on_tampered_ligand_instance():
+    library = load_library(LIBRARY_PATH)
+    tampered = _tampered_library(library, "acetamide", ligand_instance="Z/ZZZ")
+    with pytest.raises(AuditError, match=r"acetamide.*ligand_instance"):
+        audit_library(tampered)
+
+
+def test_audit_fails_on_tampered_target_domain_id():
+    library = load_library(LIBRARY_PATH)
+    tampered = _tampered_library(library, "acetamide", target_domain_id="O15164:1-2")
+    with pytest.raises(AuditError, match=r"acetamide.*target_domain_id"):
         audit_library(tampered)
 
 

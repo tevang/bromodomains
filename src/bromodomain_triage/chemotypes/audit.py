@@ -4,9 +4,11 @@ Halt-on-contradiction rule 1 of the capability: for every motif, *every*
 justification entry must resolve to a retained record in the COMMITTED structure
 evidence store (``data/structures/structure_evidence.jsonl``), the motif SMARTS must
 match that record's ligand after chemistry-curation standardisation
-(``standardise_structure(...).parent_mol``), and the record must carry
-``contacts_kac_asn=true``. Any contradiction fails the audit hard, listing every
-violation.
+(``standardise_structure(...).parent_mol``), the record must carry
+``contacts_kac_asn=true``, AND — the "no invented positions" anchor (F4) — that
+SAME record must carry the justification's exact ``kac_asn_position``,
+``ligand_instance`` and ``target_domain_id``. Any contradiction fails the audit
+hard, listing every violation.
 
 Offline: the default store path is ``__file__``-anchored; there is no network I/O.
 """
@@ -74,13 +76,40 @@ def audit_library(
                 for r in good_rows
                 if r.get("retained") and r.get("contacts_kac_asn") is True
             ]
-            if not any(
-                standardise_structure(str(r["smiles"])).parent_mol.HasSubstructMatch(pattern)
+            smarts_hits = [
+                r
                 for r in anchors
-            ):
+                if standardise_structure(str(r["smiles"])).parent_mol.HasSubstructMatch(
+                    pattern
+                )
+            ]
+            if not smarts_hits:
                 errors.append(
                     f"{label}: motif SMARTS matches no retained kac-contact ligand "
                     f"after standardisation"
+                )
+                continue
+            # F4 ("no invented positions"): the anchor record the justification
+            # resolves to must carry the justification's EXACT claimed position,
+            # ligand instance and target domain — a pdb_id/ccd + SMARTS match
+            # alone is not enough.
+            def _position(value: object) -> int | None:
+                try:
+                    return None if value is None else int(value)  # type: ignore[arg-type]
+                except (TypeError, ValueError):
+                    return None
+
+            if not any(
+                _position(r.get("kac_asn_position")) == just.kac_asn_position
+                and str(r.get("ligand_instance")) == just.ligand_instance
+                and str(r.get("target_domain_id")) == just.target_domain_id
+                for r in smarts_hits
+            ):
+                errors.append(
+                    f"{label}: claimed kac_asn_position={just.kac_asn_position} "
+                    f"ligand_instance={just.ligand_instance!r} "
+                    f"target_domain_id={just.target_domain_id!r} match no retained "
+                    f"kac-contact SMARTS-matching store record"
                 )
 
     if errors:

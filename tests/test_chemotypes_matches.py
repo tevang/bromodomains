@@ -2,11 +2,14 @@
 
 - artefact schema + ``group = "ungrouped"`` placeholder threaded on every
   association (spec scenario: "Group placeholder before pocket-homology-transfer");
-- structure-free discipline (no query SMILES anywhere in the artefact);
-- byte-identical determinism, including a full mini-pipeline re-run over the real
-  replay writers (provenance idempotence keeps row ids stable);
+- F1: stable content-key ``evidence_refs``; byte-identical artefacts across TWO
+  FRESH-ledger replays, with every committed ref resolving to exactly one row in
+  each replay (the raw row uuids differ; the refs do not);
+- F3: structure-free discipline — no query SMILES anywhere in the artefact and
+  no query-side MMP fragment keys (``core``/``transform``/``query_variable``);
 - the committed acceptance artefact covers the 8 disclosed fixture hits and
-  carries every field the dossier vocabulary needs (task 5.2 verification).
+  carries every field the dossier vocabulary needs (task 5.2 verification);
+- F8: ``binder_coverage`` block + ``evidence_missing`` hit markers.
 """
 
 from __future__ import annotations
@@ -25,11 +28,13 @@ from bromodomain_triage.chemotypes.matches import (
     MATCHES_DIR,
     build_match_rows,
     load_fixture_hits,
+    resolve_evidence_refs,
     run_pipeline,
     write_match_rows,
 )
 from bromodomain_triage.chemotypes.matching import BinderSet
 from bromodomain_triage.chemistry.standardise import standardise_structure
+from bromodomain_triage.ledger.store import Ledger
 
 
 @pytest.fixture(scope="module")
@@ -42,13 +47,25 @@ def census():
     return census_module.load_census(census_module.CENSUS_PATH, load_library(LIBRARY_PATH))
 
 
-def _binder(compound_id, smiles, rows):
+def _binder(compound_id, smiles, rows, evidence_type="structural_pose"):
     from bromodomain_triage.chemotypes.matching import BinderCompound, BinderEvidence
 
     return BinderCompound(
         compound_id=compound_id,
         mol=standardise_structure(smiles).parent_mol,
-        evidence=tuple(BinderEvidence(ledger_row_id=r, target_domain_id=d) for r, d in rows),
+        # F1: stable content keys, never raw per-environment ledger row ids.
+        evidence=tuple(
+            BinderEvidence(
+                evidence_type=evidence_type,
+                provenance_kind=(
+                    "pdbe" if evidence_type == "structural_pose" else "chembl"
+                ),
+                provenance_ref=ref,
+                compound_id=compound_id,
+                target_domain_id=domain,
+            )
+            for ref, domain in rows
+        ),
     )
 
 
@@ -71,10 +88,20 @@ def _tiny_binder_sets():
                     "CMPD-CH",
                     "CC(=O)c1ccc(Br)nc1",
                     (("row-chembl-1", "O60885:56-166"), ("row-chembl-2", "O60885:348-459")),
+                    evidence_type="direct_measurement",
                 ),
             ),
         ),
     }
+
+
+REF_KEYS = {
+    "evidence_type",
+    "provenance_kind",
+    "provenance_ref",
+    "compound_id",
+    "target_domain_id",
+}
 
 
 def _associations(row: dict):
@@ -97,22 +124,48 @@ def test_match_row_schema_and_group_placeholder(library, census, tmp_path):
         "library_version",
         "census_fingerprint",
         "census_date",
+        "binder_coverage",
         "motifs",
         "sets",
     }
     assert row["universe_id"] == "fixture_v1"
     assert row["compound_id"] == "QQCDAMDAERICSZ-UHFFFAOYSA-N"
+    # F8: set-level evidence coverage threaded per row
+    assert row["binder_coverage"] == {
+        "pdb": {
+            "n_compounds": 1,
+            "n_missing_evidence": 0,
+            "missing_evidence_compound_ids": [],
+        },
+        "chembl": {
+            "n_compounds": 1,
+            "n_missing_evidence": 0,
+            "missing_evidence_compound_ids": [],
+        },
+    }
     # spec scenario: every association keyed on target_domain_id + ungrouped marker
     assoc = list(_associations(row))
     assert assoc, "expected at least one precedent association"
     for association in assoc:
         assert association["domain_group"] == "ungrouped"
         assert association["target_domain_id"]
-        assert association["ledger_row_ids"]
+        # F1: stable content-key refs only — no per-environment uuid keys
+        assert set(association) == {"target_domain_id", "domain_group", "evidence_refs"}
+        assert association["evidence_refs"]
+        for ref in association["evidence_refs"]:
+            assert set(ref) == REF_KEYS
     # containment of the acetamido-aryl query in the GWA-like binder is cited
     hit = row["sets"]["pdb"]["containment"]["hits"][0]
     assert hit["binder_compound_id"] == "CMPD-GWA-LIKE"
-    assert hit["associations"][0]["ledger_row_ids"] == ["row-pdb-1"]
+    assert hit["associations"][0]["evidence_refs"] == [
+        {
+            "evidence_type": "structural_pose",
+            "provenance_kind": "pdbe",
+            "provenance_ref": "row-pdb-1",
+            "compound_id": "CMPD-GWA-LIKE",
+            "target_domain_id": "Q6PL18:980-1094",
+        }
+    ]
 
 
 def test_structure_free_artefact(library, census, tmp_path):
@@ -123,10 +176,55 @@ def test_structure_free_artefact(library, census, tmp_path):
     text = out.read_text()
     assert query_smiles not in text
     assert '"smiles"' not in text
-    # writer itself refuses structure-bearing rows
-    bad = dict(rows[0], smiles="CC")
-    with pytest.raises(ValueError, match="structure-bearing"):
-        write_match_rows([bad], tmp_path / "bad.jsonl")
+    # F3: no query-side MMP fragment keys anywhere in the artefact either
+    # (quoted, so "transform_hash" does not trip the "transform" check).
+    assert '"core"' not in text
+    assert '"transform"' not in text
+    assert '"query_variable"' not in text
+    # writer itself refuses structure-bearing rows — all blocked key classes
+    for bad_key in ("smiles", "core", "transform", "query_variable"):
+        bad = dict(rows[0], **{bad_key: "CC"})
+        with pytest.raises(ValueError, match="structure-bearing"):
+            write_match_rows([bad], tmp_path / f"bad-{bad_key}.jsonl")
+
+
+def test_binder_coverage_marks_missing_evidence(library, census, tmp_path):
+    """F8: the coverage block records binder compounds whose evidence never
+    landed (ids sorted), and their hits are flagged ``evidence_missing``."""
+
+    sets = {
+        "pdb": BinderSet(
+            name="pdb",
+            compounds=(
+                _binder("CMPD-ORPHAN-B", "CNC(C)=O", ()),
+                _binder("CMPD-ORPHAN-A", "OC(=O)c1ccccc1", ()),
+                _binder(
+                    "CMPD-BACKED",
+                    "CC(=O)N",
+                    (("row-p1", "O60885:56-166"),),
+                ),
+            ),
+        ),
+        "chembl": _tiny_binder_sets()["chembl"],
+    }
+    query = ("QID-COV", standardise_structure("CC(=O)N").parent_mol, "Plate 9 Z9")
+    rows = build_match_rows([query], sets, library, census, "cov_v1")
+    out = write_match_rows(rows, tmp_path / "matches.jsonl")
+    row = json.loads(out.read_text().strip())
+    assert row["binder_coverage"]["pdb"] == {
+        "n_compounds": 3,
+        "n_missing_evidence": 2,
+        "missing_evidence_compound_ids": ["CMPD-ORPHAN-A", "CMPD-ORPHAN-B"],
+    }
+    assert row["binder_coverage"]["chembl"]["n_missing_evidence"] == 0
+    # the evidence-backed containment hit is unflagged; an orphan MMP/NN-free
+    # path must never sneak an unflagged empty-association hit through
+    hits = row["sets"]["pdb"]["containment"]["hits"]
+    flagged = {h["binder_compound_id"]: h.get("evidence_missing", False) for h in hits}
+    assert flagged.get("CMPD-BACKED") is False
+    orphan_hits = [h for h in hits if h["binder_compound_id"].startswith("CMPD-ORPHAN")]
+    assert all(h.get("evidence_missing") is True for h in orphan_hits)
+    assert all(h["associations"] == [] for h in orphan_hits)
 
 
 def test_determinism(library, census, tmp_path):
@@ -245,40 +343,68 @@ def _write_fixture_csv(tmp_path: Path) -> Path:
     return path
 
 
-def test_mini_pipeline_replay_and_determinism(tmp_path, library, census):
+def test_mini_pipeline_fresh_replay_determinism_and_ref_resolution(tmp_path, library, census):
+    """F1 acceptance: the full pipeline run TWICE into two INDEPENDENT fresh
+    ledgers (different random row uuids) yields byte-identical artefacts, and
+    every committed evidence ref resolves to exactly one row in EACH replay."""
+
     structure_path = _write_fixture_structures(tmp_path)
     chembl_dir = _write_fixture_chembl(tmp_path)
     fixture_csv = _write_fixture_csv(tmp_path)
 
-    kwargs = dict(
-        universe_id="mini_v1",
-        fixture_csv=fixture_csv,
-        ledger_path=tmp_path / "ledger.sqlite",
-        registry_path=tmp_path / "compounds.sqlite",
-        structure_store_path=structure_path,
-        chembl_dir=chembl_dir,
-        seed_path=census_module.DEFAULT_SEED_PATH,
-        library_path=LIBRARY_PATH,
-        census_path=census_module.CENSUS_PATH,
-    )
-    first = run_pipeline(**{**kwargs, "out_path": tmp_path / "first.jsonl"})
+    def run(tag: str, *, ledger_tag: str | None = None) -> Path:
+        return run_pipeline(
+            universe_id="mini_v1",
+            fixture_csv=fixture_csv,
+            ledger_path=tmp_path / f"ledger_{ledger_tag or tag}.sqlite",
+            registry_path=tmp_path / f"compounds_{ledger_tag or tag}.sqlite",
+            structure_store_path=structure_path,
+            chembl_dir=chembl_dir,
+            seed_path=census_module.DEFAULT_SEED_PATH,
+            library_path=LIBRARY_PATH,
+            census_path=census_module.CENSUS_PATH,
+            out_path=tmp_path / f"out_{tag}.jsonl",
+        )
+
+    first = run("a")
+    second = run("b")  # entirely fresh ledger + registry — new random row uuids
+    assert first.read_bytes() == second.read_bytes()
+
     rows = [json.loads(line) for line in first.read_text().splitlines()]
     assert {r["universe_id"] for r in rows} == {"mini_v1"}
     assert len(rows) == 2
     # the N-methylacetamide query is contained in both fixture binders, cited via
-    # the replayed ledger row ids (the canonical writers' provenance chain)
+    # stable content-key evidence refs (the canonical writers' provenance chain)
     nmaced = standardise_structure("CNC(C)=O").inchikey
     row = next(r for r in rows if r["compound_id"] == nmaced)
-    for set_name in ("pdb", "chembl"):
+    resolved_uuid_sets: dict[str, dict[str, str]] = {}
+    for set_name, evidence_type in (("pdb", "structural_pose"), ("chembl", "direct_measurement")):
         containment = row["sets"][set_name]["containment"]
         assert containment["n_total"] == 1
         assoc = containment["hits"][0]["associations"][0]
         assert assoc["domain_group"] == "ungrouped"
         assert assoc["target_domain_id"] == "O15164:899-1006"
-        assert len(assoc["ledger_row_ids"]) == 1
-    # re-run is replay-idempotent -> byte-identical artefact
-    second = run_pipeline(**{**kwargs, "out_path": tmp_path / "second.jsonl"})
-    assert first.read_bytes() == (tmp_path / "second.jsonl").read_bytes()
+        refs = assoc["evidence_refs"]
+        assert len(refs) == 1
+        ref = refs[0]
+        assert set(ref) == REF_KEYS
+        assert ref["evidence_type"] == evidence_type
+        # the SAME committed ref resolves to EXACTLY ONE row in each fresh replay
+        for tag in ("a", "b"):
+            with Ledger(tmp_path / f"ledger_{tag}.sqlite") as led:
+                resolution = resolve_evidence_refs(led, [ref])
+            assert len(resolution) == 1
+            assert len(resolution[0][1]) == 1
+            resolved_uuid_sets.setdefault(set_name, {})[tag] = resolution[0][1][0]
+    # the underlying raw row ids genuinely differ across replays — the artefact
+    # is byte-identical BECAUSE it cites content keys, not uuids.
+    for set_name in ("pdb", "chembl"):
+        ids = resolved_uuid_sets[set_name]
+        assert ids["a"] != ids["b"]
+    # replay-idempotent: re-running against the FIRST ledger is a provenance
+    # no-op and still reproduces the artefact byte-for-byte.
+    again = run("a2", ledger_tag="a")
+    assert again.read_bytes() == first.read_bytes()
 
 
 # -- committed acceptance artefact (task 5.2 verification) ---------------------
@@ -299,6 +425,16 @@ def test_committed_artefact_covers_disclosed_hits(committed_rows, census):
     assert {r["universe_id"] for r in committed_rows} == {FIXTURE_UNIVERSE_ID}
 
 
+MMP_HIT_KEYS = {
+    "binder_compound_id",
+    "transform_hash",
+    "query_variable_heavy_atoms",
+    "binder_variable",
+    "binder_variable_heavy_atoms",
+    "associations",
+}
+
+
 def test_committed_artefact_supports_dossier_vocabulary(committed_rows, library, census):
     """Every field hit-triage-report (change 8) renders must be present."""
 
@@ -307,8 +443,22 @@ def test_committed_artefact_supports_dossier_vocabulary(committed_rows, library,
         for motif in row["motifs"]:
             assert motif["motif_id"] in library.by_id
             assert set(motif["prevalence"]) == {"pdb", "chembl"}
+        # F8: coverage block present and internally consistent
+        coverage = row["binder_coverage"]
+        assert set(coverage) == {"pdb", "chembl"}
+        for set_name in ("pdb", "chembl"):
+            block = coverage[set_name]
+            assert block["n_missing_evidence"] == len(block["missing_evidence_compound_ids"])
+            assert block["missing_evidence_compound_ids"] == sorted(
+                block["missing_evidence_compound_ids"]
+            )
+            assert block["n_compounds"] >= block["n_missing_evidence"]
+        # the known committed-store gap (13 uncuratable PDB records -> 4 compounds)
+        assert coverage["pdb"]["n_missing_evidence"] == 4
+        assert coverage["chembl"]["n_missing_evidence"] == 0
         for set_name in ("pdb", "chembl"):
             set_doc = row["sets"][set_name]
+            missing_ids = set(coverage[set_name]["missing_evidence_compound_ids"])
             # nn_tanimoto_PDB / nn_tanimoto_ChEMBL: numbers, non-gating
             neighbours = set_doc["nearest_neighbours"]
             assert len(neighbours) >= 1
@@ -316,7 +466,24 @@ def test_committed_artefact_supports_dossier_vocabulary(committed_rows, library,
             # is_substructure_of_PDB_BRD / is_substructure_of_ChEMBL_BRD
             assert isinstance(set_doc["containment"]["n_total"], int)
             for hit in set_doc["containment"]["hits"]:
-                assert set(hit) == {"binder_compound_id", "associations"}
+                assert {"binder_compound_id", "associations"} <= set(hit) <= {
+                    "binder_compound_id",
+                    "associations",
+                    "evidence_missing",
+                }
+                # F8 marker <=> the binder is in the coverage gap
+                assert hit.get("evidence_missing", False) == (
+                    hit["binder_compound_id"] in missing_ids
+                )
+            # F3/F5: MMP hits are non-structural (hash + counts only) and the
+            # pre-cap considered count is measurable
+            assert set_doc["mmp"]["n_pairs_considered"] >= set_doc["mmp"]["n_total"]
+            for hit in set_doc["mmp"]["hits"]:
+                assert MMP_HIT_KEYS <= set(hit) <= MMP_HIT_KEYS | {"evidence_missing"}
+                assert len(hit["transform_hash"]) == 16
+                assert hit.get("evidence_missing", False) == (
+                    hit["binder_compound_id"] in missing_ids
+                )
             # scaffold record present + sub-300 suppression shape
             scaffold = set_doc["scaffold"]
             assert set(scaffold) == {
@@ -325,6 +492,24 @@ def test_committed_artefact_supports_dossier_vocabulary(committed_rows, library,
                 "reason",
                 "n_binder_scaffold_matches",
             }
-        # every precedent association threads the group placeholder
+        # every precedent association threads the group placeholder and cites
+        # ONLY stable content-key evidence refs (F1)
         for association in _associations(row):
             assert association["domain_group"] == "ungrouped"
+            assert set(association) == {"target_domain_id", "domain_group", "evidence_refs"}
+            for ref in association["evidence_refs"]:
+                assert set(ref) == REF_KEYS
+        # refs are sorted + unique per association (deterministic content keys)
+        for association in _associations(row):
+            keys = [
+                (
+                    r["evidence_type"],
+                    r["provenance_kind"],
+                    r["provenance_ref"],
+                    r["compound_id"],
+                    r["target_domain_id"],
+                )
+                for r in association["evidence_refs"]
+            ]
+            assert len(keys) == len(set(keys))
+            assert keys == sorted(keys, key=lambda k: (k[0], k[1], k[2]))

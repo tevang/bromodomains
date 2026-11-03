@@ -66,3 +66,31 @@
 - [x] 6.1 `~/.local/bin/uv run pytest -q -m "not online"` green;
       `openspec validate add-chemotype-matching --strict --no-interactive` clean
 - [x] 6.2 Update tasks.md as items complete; document any reconciliations in Notes
+
+### Notes / reconciliations (6.2)
+
+- **Ledger-id locality (round 1) → resolved by F1 (2026-11-03).** Round 1 conceded
+  that committed matches cited `data/ledger.sqlite` row ids, which are
+  environment-local (uuid4 at first replay). Review finding F1 made this a
+  blocking defect and it is FIXED: artefacts now cite stable content-key
+  `evidence_refs` `{evidence_type, provenance_kind, provenance_ref, compound_id,
+  target_domain_id}` that resolve to exactly one ledger row in ANY fresh replay
+  (`resolve_evidence_refs`); the acceptance — full pipeline run twice into two
+  fresh ledgers → byte-identical artefact, 80/80 refs resolving exactly-once in
+  both replays — passes, and the ledger's append-only semantics are untouched.
+  Nothing remains of this reconciliation.
+- **13 skipped ligands → F8 (2026-11-03).** The 13 uncuratable PDB ligand records
+  (of 2011 retained candidates) cover 4 distinct compounds; they stay in the
+  binder set (census universe is store-derived, evidence-independent) but their
+  hits are flagged `evidence_missing: true`, and every artefact row's
+  `binder_coverage` block records the gap
+  (`pdb: n_missing_evidence=4`, chembl `0`). Replay prints the skip counts
+  (`structure_skipped_uncuratable=13`, `chembl_skipped_uncuratable=0`).
+- **MMP cap reconciliation (F2/F5, 2026-11-03).** The round-1 absolute ≤13-HA
+  binder-side cap is replaced by the documented restriction set (design decision
+  4 amendment): context-majority + query-relative delta cap (default = query
+  heavy count, parameterised). Fixture MMP recall improved from 1/8 rows to 4/8
+  rows with hits (24 hits total; ≤24 considered pairs per (row, set) — bounded);
+  dropped pairs are measurable per row via `n_pairs_considered`.
+- **Review round 1 (2026-11-03)** addressed findings F1–F9; design.md carries
+  the in-place amendments under decisions 1, 4, 5 and anchor 9(a).

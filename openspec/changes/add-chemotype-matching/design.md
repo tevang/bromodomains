@@ -51,6 +51,11 @@ which this capability must be able to produce (tiering and rendering are
    N-methyl pyrazole, thiazole amide, thiadiazole amide. **Normative anchor: no
    invented PDB ids/positions** — the audit test (task 2.2) validates every entry
    against the committed store and fails hard on violation.
+   **Amendment (2026-11-03, review round 1, F4):** justifications additionally carry
+   `ligand_instance` and `target_domain_id`, and the audit asserts ALL THREE anchor
+   fields (`kac_asn_position`, `ligand_instance`, `target_domain_id`) equal the
+   anchor store record's — a pdb_id/ccd + retained + kac + SMARTS match alone is not
+   sufficient ("no invented positions" is now enforced, not just documented).
 2. **Prevalence census = committed derived artefact**
    `data/chemotypes/motif_prevalence.json`: for each motif, count + fraction of
    ligands carrying it in each binder set — (a) PDB set = retained structure-store
@@ -75,6 +80,30 @@ which this capability must be able to produce (tiering and rendering are
      this is the citation chain change 8 renders.
    - *Matched molecular pairs*: RDKit `rdMMPA` single-cut fragmentation; a query MMP
      to a binder is recorded with the transform SMARTS and the binder's ledger rows.
+     **Amendment (2026-11-03, review round 1, F2/F3/F5) — final MMP restriction
+     set and committed-hit shape:**
+     1. single-cut `rdMMPA.FragmentMol(maxCuts=1)`, both fragment directions;
+     2. context-majority: `2 * context_heavy >= query_heavy` — the cut point must
+        leave a shared context carrying at least half the query's heavy atoms;
+        this is the noise bound that replaces the naive full index (2.5M
+        transforms/hit measured during curation);
+     3. relative size gate: `abs(binder_variable_heavy − query_variable_heavy) ≤
+        mmp_max_delta_heavy_atoms` (engine parameter; default = the query's own
+        heavy-atom count). The earlier absolute Hussain–Rea ≤13-HA cap on the
+        BINDER-side variable is REMOVED: it silently discarded exactly the
+        fragment→drug elaborations this capability exists to find; the
+        query-relative cap both recalls those pairs and stays bounded (measured
+        on the acceptance fixture: ≤ 24 considered pairs per (row, set), ≤ 10
+        emitted hits);
+     4. tightness is measurable in the artefact: every row's `mmp` block records
+        `n_pairs_considered` (context-matched candidates BEFORE the delta cap) so
+        dropped-pair counts (`considered − n_total`) are auditable per row;
+     5. committed MMP hits carry ONLY: binder compound id, `transform_hash`
+        (sha256 of `context>>query_variable>>binder_variable`, first 16 hex
+        chars), both variable heavy-atom counts, the PUBLIC binder-side variable
+        SMILES, and the evidence associations. The shared context (`core`) and
+        the query-side variable are NEVER committed — decision 5's
+        confidentiality extends to query structure **fragments** (F3).
    - *Nearest-neighbour similarity*: Morgan FP (radius 2, 2048 bits) Tanimoto vs each
      binder set; reported as the top-k **numbers** with binder identity — never a
      gate, never a tier input by itself.
@@ -90,6 +119,26 @@ which this capability must be able to produce (tiering and rendering are
    (confidentiality convention; the 8 disclosed acceptance hits are public via the
    fixture, everything else stays id-keyed and the registry stays gitignored).
    Artefact is deterministically recomputed; consumed by hit-triage-report.
+   **Amendment (2026-11-03, review round 1, F1/F3/F8):**
+   - Precedent citations are `evidence_refs` — STABLE content keys
+     `{evidence_type, provenance_kind, provenance_ref, compound_id,
+     target_domain_id}` grouped per target domain — NEVER the per-environment
+     ledger row uuids (uuid4 assigned at each environment's first replay) that
+     the round-1 artefact cited. The key resolves to exactly one ledger row in
+     ANY fresh replay (`chemotypes.matches.resolve_evidence_refs`); the
+     acceptance is the full pipeline run twice into two fresh ledgers producing
+     byte-identical artefacts with every ref resolving exactly-once in each
+     replay. The append-only ledger semantics are untouched — this is an
+     additive consumer-side keying change, no store migration.
+   - MMP rows are non-structural on the query side (decision 4 amendment):
+     `_assert_structure_free` additionally blocks `core` / `transform` /
+     `query_variable` keys anywhere in a row; only the PUBLIC binder-side
+     variable SMILES remains (public data).
+   - `binder_coverage {n_compounds, n_missing_evidence,
+     missing_evidence_compound_ids}` is threaded into every row (JSONL has no
+     header), recording binders whose ledger evidence failed to write
+     (13 uncuratable PDB records → 4 compounds); per-hit
+     `evidence_missing: true` marks hits on those binders (F8).
 6. **Group placeholder**: every precedent association carries
    `domain_group = "ungrouped"` and the association key is the evidence row's
    `target_domain_id`; the field name is the seam `pocket-homology-transfer` will
@@ -109,7 +158,9 @@ which this capability must be able to produce (tiering and rendering are
    it is a one-off human/dev action, never a runtime path.
 9. **Anchors**: NORMATIVE (halt-on-contradiction): (a) motif audit — every library
      entry validates against the committed structure store (SMARTS matches the
-     justifying ligand AND `contacts_kac_asn=true` on that record); (b) the 201-Da
+     justifying ligand AND `contacts_kac_asn=true` on that record AND the record's
+     `kac_asn_position`, `ligand_instance`, `target_domain_id` all equal the
+     justification's — amended 2026-11-03, F4); (b) the 201-Da
      pyridine scaffold scenario; (c) minimum motif coverage present and
      RDKit-parseable; (d) dossier-fixture motif vocabulary correspondence: the
      fixture's two observed motif display names (`acetamido-aryl`,
