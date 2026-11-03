@@ -1,0 +1,156 @@
+{
+  "census_rules_version": "1",
+  "library_version": "1",
+  "fingerprint": "99af20f456d81519b4e4b73e7e16244e9616dceda9d5783e8dcad70a62bb1632",
+  "date": "2026-10-31",
+  "binder_set_universe": {
+    "chembl": "chembl store records with classification=='active' (the pActivity call rule in force) and ledger_status in {'written', 'skipped:already_ledgered'} for seeded target accessions; distinct compounds by chemistry-curation standardisation InChIKey",
+    "pdb": "structure_evidence.jsonl records with retained==true, a resolved SMILES, contact_count>0, and target_domain_id in the seeded domain set (data/targets/targets_seed.json); distinct ligands by chemistry-curation standardisation InChIKey"
+  },
+  "sets": {
+    "chembl": {
+      "n_records": 28725,
+      "n_distinct_compounds": 14496,
+      "n_skipped_unparseable": 0
+    },
+    "pdb": {
+      "n_records": 2103,
+      "n_distinct_compounds": 1192,
+      "n_skipped_unparseable": 3
+    }
+  },
+  "motifs": [
+    {
+      "id": "acetamide",
+      "pdb": {
+        "count": 90,
+        "fraction": 0.075503
+      },
+      "chembl": {
+        "count": 887,
+        "fraction": 0.061189
+      }
+    },
+    {
+      "id": "n-methyl-amide",
+      "pdb": {
+        "count": 47,
+        "fraction": 0.03943
+      },
+      "chembl": {
+        "count": 538,
+        "fraction": 0.037114
+      }
+    },
+    {
+      "id": "acetamido-aryl",
+      "pdb": {
+        "count": 33,
+        "fraction": 0.027685
+      },
+      "chembl": {
+        "count": 204,
+        "fraction": 0.014073
+      }
+    },
+    {
+      "id": "3,5-dimethylisoxazole",
+      "pdb": {
+        "count": 64,
+        "fraction": 0.053691
+      },
+      "chembl": {
+        "count": 1447,
+        "fraction": 0.099821
+      }
+    },
+    {
+      "id": "methyl-triazole",
+      "pdb": {
+        "count": 16,
+        "fraction": 0.013423
+      },
+      "chembl": {
+        "count": 693,
+        "fraction": 0.047806
+      }
+    },
+    {
+      "id": "2-pyridone",
+      "pdb": {
+        "count": 51,
+        "fraction": 0.042785
+      },
+      "chembl": {
+        "count": 1850,
+        "fraction": 0.127621
+      }
+    },
+    {
+      "id": "quinolinone",
+      "pdb": {
+        "count": 17,
+        "fraction": 0.014262
+      },
+      "chembl": {
+        "count": 100,
+        "fraction": 0.006898
+      }
+    },
+    {
+      "id": "benzimidazolone",
+      "pdb": {
+        "count": 23,
+        "fraction": 0.019295
+      },
+      "chembl": {
+        "count": 361,
+        "fraction": 0.024903
+      }
+    },
+    {
+      "id": "dihydroquinazolinone",
+      "pdb": {
+        "count": 9,
+        "fraction": 0.00755
+      },
+      "chembl": {
+        "count": 74,
+        "fraction": 0.005105
+      }
+    },
+    {
+      "id": "1-methyl-pyrazole",
+      "pdb": {
+        "count": 43,
+        "fraction": 0.036074
+      },
+      "chembl": {
+        "count": 1161,
+        "fraction": 0.080091
+      }
+    },
+    {
+      "id": "thiazole-amide",
+      "pdb": {
+        "count": 23,
+        "fraction": 0.019295
+      },
+      "chembl": {
+        "count": 98,
+        "fraction": 0.00676
+      }
+    },
+    {
+      "id": "thiadiazole-amide",
+      "pdb": {
+        "count": 2,
+        "fraction": 0.001678
+      },
+      "chembl": {
+        "count": 30,
+        "fraction": 0.00207
+      }
+    }
+  ]
+}
