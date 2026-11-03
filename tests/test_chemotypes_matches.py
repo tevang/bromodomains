@@ -554,15 +554,32 @@ def test_committed_artefact_refs_resolve_in_fresh_ledger_replay(tmp_path):
     ]
     assert len(rows) == 8  # the acceptance-facing disclosed fixture set
     refs: list[dict] = []
+    by_type: dict[str, int] = {}
+    by_set_section: dict[tuple[str, str], int] = {}
     for row in rows:
-        for set_doc in row["sets"].values():
+        for set_name, set_doc in row["sets"].items():
             for section in ("containment", "mmp"):
                 for hit in set_doc[section]["hits"]:
                     for association in hit["associations"]:
                         for ref in association["evidence_refs"]:
                             assert set(ref) == REF_KEYS
                             refs.append(ref)
-    assert refs, "committed artefact carries no evidence refs"
+                            by_type[ref["evidence_type"]] = (
+                                by_type.get(ref["evidence_type"], 0) + 1
+                            )
+                            key = (set_name, section)
+                            by_set_section[key] = by_set_section.get(key, 0) + 1
+    # pin the full citation volume AND structurally-meaningful per-class
+    # volumes of the committed artefact: a NON-empty-only check would let a
+    # partial loss of citations pass unnoticed (review H1-tail finding).
+    assert len(refs) == 80
+    assert by_type == {"direct_measurement": 69, "structural_pose": 11}
+    assert by_set_section == {
+        ("chembl", "containment"): 39,
+        ("chembl", "mmp"): 30,
+        ("pdb", "containment"): 3,
+        ("pdb", "mmp"): 8,
+    }
 
     ledger_path = tmp_path / "ledger.sqlite"
     registry_path = tmp_path / "compounds.sqlite"
