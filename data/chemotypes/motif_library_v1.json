@@ -1,0 +1,421 @@
+{
+  "library_version": "1",
+  "comment": "Curated acetyl-lysine (KAc) mimetic motif library v1. SMARTS conventions follow the NonadditivityAnalysis motif-library conventions (Apache-2.0), adapted: motifs are matched against the chemistry-curation parent standard form (canonical tautomer), not the raw input SMILES. Every justification entry is mined from this repository's committed structure evidence store (design decision 1: justification from our own mined data only).",
+  "created": "2026-10-31",
+  "source_stores": {
+    "structure_evidence": "data/structures/structure_evidence.jsonl"
+  },
+  "motifs": [
+    {
+      "id": "acetamide",
+      "class": "acetamide",
+      "smarts": "[CH3][CX3](=O)[NX3]",
+      "rationale": "Acetamide: the acetyl-lysine head group itself; minimal C=O...N(Asn) pharmacophore.",
+      "citation_dois": [
+        "10.1038/20974",
+        "10.1021/jm200640v"
+      ],
+      "justification": [
+        {
+          "pdb_id": "3P1C",
+          "ccd": "ALY",
+          "ligand_instance": "C/ALY",
+          "target_domain_id": "Q92793:1084-1194",
+          "kac_asn_position": 1168
+        },
+        {
+          "pdb_id": "4A9H",
+          "ccd": "TVP",
+          "ligand_instance": "F/TVP",
+          "target_domain_id": "P25440:72-182",
+          "kac_asn_position": 156
+        }
+      ],
+      "observed_domains": [
+        "O60885:348-459",
+        "O60885:56-166",
+        "O95696:560-668",
+        "P25440:344-455",
+        "P25440:72-182",
+        "P55201:626-734",
+        "Q12830:2925-3033",
+        "Q15059:306-417",
+        "Q58F21:267-378",
+        "Q6PL18:980-1094",
+        "Q92793:1084-1194",
+        "Q92831:721-829"
+      ]
+    },
+    {
+      "id": "n-methyl-amide",
+      "class": "n-methyl-amide",
+      "smarts": "[CH3][NX3H][CX3](=O)",
+      "rationale": "N-methyl amide: secondary acetamide donating N-H to the conserved water network.",
+      "citation_dois": [
+        "10.1038/nrd4286",
+        "10.1021/jm200640v"
+      ],
+      "justification": [
+        {
+          "pdb_id": "4IOO",
+          "ccd": "BAE",
+          "ligand_instance": "G/BAE",
+          "target_domain_id": "O60885:56-166",
+          "kac_asn_position": 140
+        },
+        {
+          "pdb_id": "4LZS",
+          "ccd": "L46",
+          "ligand_instance": "B/L46",
+          "target_domain_id": "O60885:56-166",
+          "kac_asn_position": 140
+        }
+      ],
+      "observed_domains": [
+        "O60885:348-459",
+        "O60885:56-166",
+        "O95696:560-668",
+        "P25440:344-455",
+        "Q09472:1048-1158",
+        "Q58F21:25-135",
+        "Q58F21:267-378",
+        "Q6PL18:980-1094",
+        "Q92793:1084-1194",
+        "Q92831:721-829"
+      ]
+    },
+    {
+      "id": "acetamido-aryl",
+      "class": "acetamide",
+      "smarts": "[CH3][CX3](=O)[NX3][c,n]",
+      "rationale": "Aryl acetamide (acetanilide-style): fixture-vocabulary id for the acetamide class.",
+      "citation_dois": [
+        "10.1021/jm200640v",
+        "10.1038/nrd4286"
+      ],
+      "justification": [
+        {
+          "pdb_id": "5R4Z",
+          "ccd": "GWA",
+          "ligand_instance": "B/GWA",
+          "target_domain_id": "Q6PL18:980-1094",
+          "kac_asn_position": 1064
+        },
+        {
+          "pdb_id": "4A9J",
+          "ccd": "TYL",
+          "ligand_instance": "E/TYL",
+          "target_domain_id": "P25440:72-182",
+          "kac_asn_position": 156
+        }
+      ],
+      "observed_domains": [
+        "O60885:348-459",
+        "O60885:56-166",
+        "P25440:344-455",
+        "P25440:72-182",
+        "P55201:626-734",
+        "Q12830:2925-3033",
+        "Q58F21:267-378",
+        "Q6PL18:980-1094",
+        "Q92793:1084-1194",
+        "Q92831:721-829"
+      ]
+    },
+    {
+      "id": "3,5-dimethylisoxazole",
+      "class": "3,5-dimethylisoxazole",
+      "smarts": "[CH3]c1cc([CH3])on1",
+      "rationale": "3,5-Dimethylisoxazole: the canonical BET KAc mimic of the I-BET/JQ1 series.",
+      "citation_dois": [
+        "10.1021/jm200640v",
+        "10.1021/jm201283q"
+      ],
+      "justification": [
+        {
+          "pdb_id": "3SVG",
+          "ccd": "ODR",
+          "ligand_instance": "E/ODR",
+          "target_domain_id": "O60885:56-166",
+          "kac_asn_position": 140
+        },
+        {
+          "pdb_id": "3SVH",
+          "ccd": "KRG",
+          "ligand_instance": "D/KRG",
+          "target_domain_id": "Q92793:1084-1194",
+          "kac_asn_position": 1168
+        }
+      ],
+      "observed_domains": [
+        "O60885:348-459",
+        "O60885:56-166",
+        "P25440:344-455",
+        "P25440:72-182",
+        "Q09472:1048-1158",
+        "Q6PL18:980-1094",
+        "Q92793:1084-1194"
+      ]
+    },
+    {
+      "id": "methyl-triazole",
+      "class": "methyl-triazole",
+      "smarts": "[CH3]n1ccnn1",
+      "rationale": "N-methyl triazole (incl. fused benzotriazole forms): N2 accepts the Asn H-bond.",
+      "citation_dois": [
+        "10.1021/acs.jmedchem.0c00075",
+        "10.1038/nrd4286"
+      ],
+      "justification": [
+        {
+          "pdb_id": "5OWM",
+          "ccd": "B0N",
+          "ligand_instance": "B/B0N",
+          "target_domain_id": "O60885:56-166",
+          "kac_asn_position": 140
+        },
+        {
+          "pdb_id": "5S9R",
+          "ccd": "YWA",
+          "ligand_instance": "B/YWA",
+          "target_domain_id": "O60885:56-166",
+          "kac_asn_position": 140
+        }
+      ],
+      "observed_domains": [
+        "O60885:56-166",
+        "P25440:344-455"
+      ]
+    },
+    {
+      "id": "2-pyridone",
+      "class": "2-pyridone",
+      "smarts": "[O]=[cR1]1[nR1][cR1][cR1][cR1][cR1]1",
+      "rationale": "2-Pyridone / N-methyl pyridone: cyclic amide presenting an isolated C=O to Asn.",
+      "citation_dois": [
+        "10.1021/acs.jmedchem.3c01837",
+        "10.1038/nrd4286"
+      ],
+      "justification": [
+        {
+          "pdb_id": "4MEP",
+          "ccd": "24Y",
+          "ligand_instance": "B/24Y",
+          "target_domain_id": "O60885:56-166",
+          "kac_asn_position": 140
+        },
+        {
+          "pdb_id": "5EP7",
+          "ccd": "5QR",
+          "ligand_instance": "B/5QR",
+          "target_domain_id": "Q92793:1084-1194",
+          "kac_asn_position": 1168
+        }
+      ],
+      "observed_domains": [
+        "O60885:348-459",
+        "O60885:56-166",
+        "P25440:344-455",
+        "P25440:72-182",
+        "Q12830:2925-3033",
+        "Q15059:306-417",
+        "Q6PL18:980-1094",
+        "Q92793:1084-1194"
+      ]
+    },
+    {
+      "id": "quinolinone",
+      "class": "quinolinone",
+      "smarts": "[O]=c1nc2ccccc2cc1",
+      "rationale": "Quinolin-2-one (LP99-class): bicyclic lactam KAc mimic, flagship ATAD2 chemotype.",
+      "citation_dois": [
+        "10.1002/anie.201501394",
+        "10.1038/nrd4286"
+      ],
+      "justification": [
+        {
+          "pdb_id": "4QST",
+          "ccd": "12Q",
+          "ligand_instance": "B/12Q",
+          "target_domain_id": "Q6PL18:980-1094",
+          "kac_asn_position": 1064
+        },
+        {
+          "pdb_id": "5FE1",
+          "ccd": "12Q",
+          "ligand_instance": "C/12Q",
+          "target_domain_id": "Q92831:721-829",
+          "kac_asn_position": 803
+        }
+      ],
+      "observed_domains": [
+        "O60885:56-166",
+        "O95696:560-668",
+        "P25440:344-455",
+        "P55201:626-734",
+        "Q09472:1048-1158",
+        "Q58F21:25-135",
+        "Q6PL18:980-1094",
+        "Q92831:721-829"
+      ]
+    },
+    {
+      "id": "benzimidazolone",
+      "class": "benzimidazolone",
+      "smarts": "[O,o]=[c,C]1[N,n]c2ccccc2[N,n]1",
+      "rationale": "Benzimidazolone / cyclic urea (GSK2801 BAZ2 chemotype): urea C=O contacts Asn.",
+      "citation_dois": [
+        "10.1021/acs.jmedchem.5b00209",
+        "10.1038/nrd4286"
+      ],
+      "justification": [
+        {
+          "pdb_id": "4TYL",
+          "ccd": "39O",
+          "ligand_instance": "D/39O",
+          "target_domain_id": "Q6PL18:980-1094",
+          "kac_asn_position": 1064
+        },
+        {
+          "pdb_id": "4UYD",
+          "ccd": "V1T",
+          "ligand_instance": "D/V1T",
+          "target_domain_id": "O60885:56-166",
+          "kac_asn_position": 140
+        }
+      ],
+      "observed_domains": [
+        "O60885:56-166",
+        "O95696:560-668",
+        "P55201:626-734",
+        "Q6PL18:980-1094"
+      ]
+    },
+    {
+      "id": "dihydroquinazolinone",
+      "class": "dihydroquinazolinone",
+      "smarts": "O=C1NCc2ccccc2N1",
+      "rationale": "3,4-Dihydroquinazolin-2-one (PFI-1 chemotype): cyclic urea lactam KAc mimic.",
+      "citation_dois": [
+        "10.1021/jm3010515",
+        "10.1038/nrd4286"
+      ],
+      "justification": [
+        {
+          "pdb_id": "4E96",
+          "ccd": "0NS",
+          "ligand_instance": "B/0NS",
+          "target_domain_id": "O60885:56-166",
+          "kac_asn_position": 140
+        },
+        {
+          "pdb_id": "3P1F",
+          "ccd": "3PF",
+          "ligand_instance": "G/3PF",
+          "target_domain_id": "Q92793:1084-1194",
+          "kac_asn_position": 1168
+        }
+      ],
+      "observed_domains": [
+        "O60885:56-166",
+        "P25440:72-182",
+        "Q92793:1084-1194"
+      ]
+    },
+    {
+      "id": "1-methyl-pyrazole",
+      "class": "1-methyl-pyrazole",
+      "smarts": "[CH3]n1cccn1",
+      "rationale": "N-methyl pyrazole: atypical (non-carbonyl) KAc mimic, pyrrole-like N2 acceptor.",
+      "citation_dois": [
+        "10.1021/acs.jmedchem.0c00075",
+        "10.1021/acs.jmedchem.6b01566"
+      ],
+      "justification": [
+        {
+          "pdb_id": "5EVA",
+          "ccd": "5S9",
+          "ligand_instance": "B/5S9",
+          "target_domain_id": "P55201:626-734",
+          "kac_asn_position": 708
+        },
+        {
+          "pdb_id": "5KTX",
+          "ccd": "6XH",
+          "ligand_instance": "B/6XH",
+          "target_domain_id": "Q92793:1084-1194",
+          "kac_asn_position": 1168
+        }
+      ],
+      "observed_domains": [
+        "O60885:348-459",
+        "O60885:56-166",
+        "O95696:560-668",
+        "P25440:344-455",
+        "P25440:72-182",
+        "P55201:626-734",
+        "Q09472:1048-1158",
+        "Q58F21:267-378",
+        "Q92793:1084-1194",
+        "Q9H8M2:134-242"
+      ]
+    },
+    {
+      "id": "thiazole-amide",
+      "class": "thiazole-amide",
+      "smarts": "[O]=[CX3][NX3]c1nccs1",
+      "rationale": "Acylamino-thiazole: amide carbonyl on a thiazole 2-amino substituent.",
+      "citation_dois": [
+        "10.1038/nrd4286"
+      ],
+      "justification": [
+        {
+          "pdb_id": "5F36",
+          "ccd": "5UE",
+          "ligand_instance": "B/5UE",
+          "target_domain_id": "Q6PL18:980-1094",
+          "kac_asn_position": 1064
+        },
+        {
+          "pdb_id": "5OWA",
+          "ccd": "B0H",
+          "ligand_instance": "E/B0H",
+          "target_domain_id": "P55201:626-734",
+          "kac_asn_position": 708
+        }
+      ],
+      "observed_domains": [
+        "P55201:626-734",
+        "Q6PL18:980-1094"
+      ]
+    },
+    {
+      "id": "thiadiazole-amide",
+      "class": "thiadiazole-amide",
+      "smarts": "[O]=[CX3][NX3][c,n]1nncs1",
+      "rationale": "Acylamino-thiadiazole: amide carbonyl on a thiadiazole amino substituent.",
+      "citation_dois": [
+        "10.1038/nrd4286"
+      ],
+      "justification": [
+        {
+          "pdb_id": "7RMD",
+          "ccd": "5Z0",
+          "ligand_instance": "C/5Z0",
+          "target_domain_id": "O60885:56-166",
+          "kac_asn_position": 140
+        },
+        {
+          "pdb_id": "9HT2",
+          "ccd": "A1IXF",
+          "ligand_instance": "B/A1IXF",
+          "target_domain_id": "O60885:56-166",
+          "kac_asn_position": 140
+        }
+      ],
+      "observed_domains": [
+        "O60885:56-166"
+      ]
+    }
+  ]
+}

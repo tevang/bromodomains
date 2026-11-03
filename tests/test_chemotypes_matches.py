@@ -1,0 +1,330 @@
+"""Offline tests for the match artefacts (task 5.3; design decisions 5/6).
+
+- artefact schema + ``group = "ungrouped"`` placeholder threaded on every
+  association (spec scenario: "Group placeholder before pocket-homology-transfer");
+- structure-free discipline (no query SMILES anywhere in the artefact);
+- byte-identical determinism, including a full mini-pipeline re-run over the real
+  replay writers (provenance idempotence keeps row ids stable);
+- the committed acceptance artefact covers the 8 disclosed fixture hits and
+  carries every field the dossier vocabulary needs (task 5.2 verification).
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from bromodomain_triage.chemotypes import census as census_module
+from bromodomain_triage.bioactivity.store import LICENCES
+from bromodomain_triage.chemotypes.library import LIBRARY_PATH, load_library
+from bromodomain_triage.chemotypes.matches import (
+    FIXTURE_HITS_CSV,
+    FIXTURE_UNIVERSE_ID,
+    MATCHES_DIR,
+    build_match_rows,
+    load_fixture_hits,
+    run_pipeline,
+    write_match_rows,
+)
+from bromodomain_triage.chemotypes.matching import BinderSet
+from bromodomain_triage.chemistry.standardise import standardise_structure
+
+
+@pytest.fixture(scope="module")
+def library():
+    return load_library(LIBRARY_PATH)
+
+
+@pytest.fixture(scope="module")
+def census():
+    return census_module.load_census(census_module.CENSUS_PATH, load_library(LIBRARY_PATH))
+
+
+def _binder(compound_id, smiles, rows):
+    from bromodomain_triage.chemotypes.matching import BinderCompound, BinderEvidence
+
+    return BinderCompound(
+        compound_id=compound_id,
+        mol=standardise_structure(smiles).parent_mol,
+        evidence=tuple(BinderEvidence(ledger_row_id=r, target_domain_id=d) for r, d in rows),
+    )
+
+
+def _tiny_binder_sets():
+    return {
+        "pdb": BinderSet(
+            name="pdb",
+            compounds=(
+                _binder(
+                    "CMPD-GWA-LIKE",
+                    "COCC(=O)Nc1cccc(NC(C)=O)c1",
+                    (("row-pdb-1", "Q6PL18:980-1094"),),
+                ),
+            ),
+        ),
+        "chembl": BinderSet(
+            name="chembl",
+            compounds=(
+                _binder(
+                    "CMPD-CH",
+                    "CC(=O)c1ccc(Br)nc1",
+                    (("row-chembl-1", "O60885:56-166"), ("row-chembl-2", "O60885:348-459")),
+                ),
+            ),
+        ),
+    }
+
+
+def _associations(row: dict):
+    for set_doc in row["sets"].values():
+        for section in ("containment", "mmp"):
+            for hit in set_doc[section]["hits"]:
+                yield from hit["associations"]
+
+
+def test_match_row_schema_and_group_placeholder(library, census, tmp_path):
+    query = ("QQCDAMDAERICSZ-UHFFFAOYSA-N", standardise_structure("COCC(=O)Nc1cccc(NC(C)=O)c1").parent_mol, "Plate 4 B5")
+    rows = build_match_rows([query], _tiny_binder_sets(), library, census, "fixture_v1")
+    out = write_match_rows(rows, tmp_path / "matches_fixture_v1.jsonl")
+    stored = [json.loads(line) for line in out.read_text().splitlines()]
+    assert len(stored) == 1
+    row = stored[0]
+    assert set(row) == {
+        "compound_id",
+        "universe_id",
+        "library_version",
+        "census_fingerprint",
+        "census_date",
+        "motifs",
+        "sets",
+    }
+    assert row["universe_id"] == "fixture_v1"
+    assert row["compound_id"] == "QQCDAMDAERICSZ-UHFFFAOYSA-N"
+    # spec scenario: every association keyed on target_domain_id + ungrouped marker
+    assoc = list(_associations(row))
+    assert assoc, "expected at least one precedent association"
+    for association in assoc:
+        assert association["domain_group"] == "ungrouped"
+        assert association["target_domain_id"]
+        assert association["ledger_row_ids"]
+    # containment of the acetamido-aryl query in the GWA-like binder is cited
+    hit = row["sets"]["pdb"]["containment"]["hits"][0]
+    assert hit["binder_compound_id"] == "CMPD-GWA-LIKE"
+    assert hit["associations"][0]["ledger_row_ids"] == ["row-pdb-1"]
+
+
+def test_structure_free_artefact(library, census, tmp_path):
+    query_smiles = "COCC(=O)Nc1cccc(NC(C)=O)c1"
+    query = ("QID-1", standardise_structure(query_smiles).parent_mol, "Plate 4 B5")
+    rows = build_match_rows([query], _tiny_binder_sets(), library, census, "fixture_v1")
+    out = write_match_rows(rows, tmp_path / "matches.jsonl")
+    text = out.read_text()
+    assert query_smiles not in text
+    assert '"smiles"' not in text
+    # writer itself refuses structure-bearing rows
+    bad = dict(rows[0], smiles="CC")
+    with pytest.raises(ValueError, match="structure-bearing"):
+        write_match_rows([bad], tmp_path / "bad.jsonl")
+
+
+def test_determinism(library, census, tmp_path):
+    queries = [
+        ("QID-2", standardise_structure("CC(=O)Nc1ccccc1").parent_mol, "Plate 1 A1"),
+        ("QID-1", standardise_structure("Cc1ccncc1").parent_mol, "Plate 1 A2"),
+    ]
+    first = write_match_rows(
+        build_match_rows(queries, _tiny_binder_sets(), library, census, "u"), tmp_path / "a.jsonl"
+    )
+    second = write_match_rows(
+        build_match_rows(queries, _tiny_binder_sets(), library, census, "u"), tmp_path / "b.jsonl"
+    )
+    assert first.read_bytes() == second.read_bytes()
+    # rows keyed + sorted by compound_id regardless of input order
+    assert [json.loads(l)["compound_id"] for l in first.read_text().splitlines()] == [
+        "QID-1",
+        "QID-2",
+    ]
+
+
+# -- mini-pipeline over the real replay writers --------------------------------
+
+def _write_fixture_chembl(tmp_path: Path) -> Path:
+    record = {
+        "schema_version": 1,
+        "source": "chembl",
+        "source_record_id": "1",
+        "retrieval_date": "2026-10-31",
+        "retrieved_at": "2026-10-31T00:00:00+00:00",
+        "licence": LICENCES["chembl"],
+        "target_accession": "O15164",
+        "organism": "Homo sapiens",
+        "target_protein_name": "Tripartite motif-containing protein 24",
+        "source_target_ref": "chembl:CHEMBL4523582",
+        "assay_id": "CHEMBL321",
+        "assay_type": "B",
+        "assay_description": "fixture assay",
+        "doc_ref": "10.0000/fixture",
+        "compound_ref": "CHEMBL1",
+        "smiles": "CNC(C)=O",
+        "reported_type": "IC50",
+        "reported_value": "1.0",
+        "reported_relation": "=",
+        "reported_units": "uM",
+        "reported_pchembl": "6.0",
+        "reported_comment": None,
+        "classification": "active",
+        "normalised_pactivity": 6.0,
+        "pactivity_basis": "molar_conversion",
+        "rejection_reason": None,
+        "ledger_status": "skipped:already_ledgered",
+        "miner": "fixture",
+    }
+    chembl_dir = tmp_path / "chembl"
+    chembl_dir.mkdir()
+    (chembl_dir / "O15164.jsonl").write_text(json.dumps(record) + "\n")
+    (chembl_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "layout": "per-target-jsonl-v1",
+                "max_shard_bytes": 67108864,
+                "n_records": 1,
+                "n_targets": 1,
+                "schema_version": 1,
+                "sources": ["chembl"],
+                "targets": {
+                    "O15164": {
+                        "files": ["O15164.jsonl"],
+                        "n_records": 1,
+                        "retrieval_dates": ["2026-10-31"],
+                    }
+                },
+            }
+        )
+    )
+    return chembl_dir
+
+
+def _write_fixture_structures(tmp_path: Path) -> Path:
+    record = {
+        "schema_version": 1,
+        "pdb_id": "9AAA",
+        "ccd": "TST",
+        "ligand_instance": "A/TST",
+        "entity_id": "2",
+        "retained": True,
+        "exclusion_reason": None,
+        "heavy_atom_count": 6,
+        "smiles": "CNC(C)=O",
+        "title": "'fixture structure'",
+        "campaign": None,
+        "campaign_basis": None,
+        "domain_chain": "A",
+        "domain_chain_label": "bromodomain",
+        "uniprot_accession": "O15164",
+        "target_domain_id": "O15164:899-1006",
+        "contact_residues": [980],
+        "contact_count": 1,
+        "contacts_kac_asn": True,
+        "kac_asn_position": 980,
+        "kac_asn_basis": "fixture",
+        "skip_reason": None,
+        "retrieval_date": "2026-10-31",
+        "retrieved_at": "2026-10-31T00:00:00+00:00",
+        "miner": "fixture",
+    }
+    path = tmp_path / "structure_evidence.jsonl"
+    path.write_text(json.dumps(record) + "\n")
+    return path
+
+
+def _write_fixture_csv(tmp_path: Path) -> Path:
+    path = tmp_path / "hits.csv"
+    path.write_text("hit,smiles\nPlate 9 A1,CC(=O)Nc1ccccc1\nPlate 9 A2,CNC(C)=O\n")
+    return path
+
+
+def test_mini_pipeline_replay_and_determinism(tmp_path, library, census):
+    structure_path = _write_fixture_structures(tmp_path)
+    chembl_dir = _write_fixture_chembl(tmp_path)
+    fixture_csv = _write_fixture_csv(tmp_path)
+
+    kwargs = dict(
+        universe_id="mini_v1",
+        fixture_csv=fixture_csv,
+        ledger_path=tmp_path / "ledger.sqlite",
+        registry_path=tmp_path / "compounds.sqlite",
+        structure_store_path=structure_path,
+        chembl_dir=chembl_dir,
+        seed_path=census_module.DEFAULT_SEED_PATH,
+        library_path=LIBRARY_PATH,
+        census_path=census_module.CENSUS_PATH,
+    )
+    first = run_pipeline(**{**kwargs, "out_path": tmp_path / "first.jsonl"})
+    rows = [json.loads(line) for line in first.read_text().splitlines()]
+    assert {r["universe_id"] for r in rows} == {"mini_v1"}
+    assert len(rows) == 2
+    # the N-methylacetamide query is contained in both fixture binders, cited via
+    # the replayed ledger row ids (the canonical writers' provenance chain)
+    nmaced = standardise_structure("CNC(C)=O").inchikey
+    row = next(r for r in rows if r["compound_id"] == nmaced)
+    for set_name in ("pdb", "chembl"):
+        containment = row["sets"][set_name]["containment"]
+        assert containment["n_total"] == 1
+        assoc = containment["hits"][0]["associations"][0]
+        assert assoc["domain_group"] == "ungrouped"
+        assert assoc["target_domain_id"] == "O15164:899-1006"
+        assert len(assoc["ledger_row_ids"]) == 1
+    # re-run is replay-idempotent -> byte-identical artefact
+    second = run_pipeline(**{**kwargs, "out_path": tmp_path / "second.jsonl"})
+    assert first.read_bytes() == (tmp_path / "second.jsonl").read_bytes()
+
+
+# -- committed acceptance artefact (task 5.2 verification) ---------------------
+
+@pytest.fixture(scope="module")
+def committed_rows():
+    path = MATCHES_DIR / f"matches_{FIXTURE_UNIVERSE_ID}.jsonl"
+    if not path.exists():
+        pytest.skip("committed matches artefact not built", allow_module_level=False)
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def test_committed_artefact_covers_disclosed_hits(committed_rows, census):
+    hits = load_fixture_hits(FIXTURE_HITS_CSV)
+    expected_ids = {standardise_structure(h.smiles).inchikey for h in hits}
+    assert len(hits) == 8
+    assert {r["compound_id"] for r in committed_rows} == expected_ids
+    assert {r["universe_id"] for r in committed_rows} == {FIXTURE_UNIVERSE_ID}
+
+
+def test_committed_artefact_supports_dossier_vocabulary(committed_rows, library, census):
+    """Every field hit-triage-report (change 8) renders must be present."""
+
+    for row in committed_rows:
+        # motifs (+ per-set prevalence refs)
+        for motif in row["motifs"]:
+            assert motif["motif_id"] in library.by_id
+            assert set(motif["prevalence"]) == {"pdb", "chembl"}
+        for set_name in ("pdb", "chembl"):
+            set_doc = row["sets"][set_name]
+            # nn_tanimoto_PDB / nn_tanimoto_ChEMBL: numbers, non-gating
+            neighbours = set_doc["nearest_neighbours"]
+            assert len(neighbours) >= 1
+            assert all(0.0 <= n["tanimoto"] <= 1.0 for n in neighbours)
+            # is_substructure_of_PDB_BRD / is_substructure_of_ChEMBL_BRD
+            assert isinstance(set_doc["containment"]["n_total"], int)
+            for hit in set_doc["containment"]["hits"]:
+                assert set(hit) == {"binder_compound_id", "associations"}
+            # scaffold record present + sub-300 suppression shape
+            scaffold = set_doc["scaffold"]
+            assert set(scaffold) == {
+                "scaffold_match",
+                "informative",
+                "reason",
+                "n_binder_scaffold_matches",
+            }
+        # every precedent association threads the group placeholder
+        for association in _associations(row):
+            assert association["domain_group"] == "ungrouped"

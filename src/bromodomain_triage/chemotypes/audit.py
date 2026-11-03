@@ -1,0 +1,104 @@
+"""Store-backed justification audit (normative anchor a; tasks 2.1/2.2).
+
+Halt-on-contradiction rule 1 of the capability: for every motif, *every*
+justification entry must resolve to a retained record in the COMMITTED structure
+evidence store (``data/structures/structure_evidence.jsonl``), the motif SMARTS must
+match that record's ligand after chemistry-curation standardisation
+(``standardise_structure(...).parent_mol``), and the record must carry
+``contacts_kac_asn=true``. Any contradiction fails the audit hard, listing every
+violation.
+
+Offline: the default store path is ``__file__``-anchored; there is no network I/O.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from rdkit import Chem
+
+from bromodomain_triage.chemistry.standardise import standardise_structure
+from bromodomain_triage.chemotypes.library import LIBRARY_PATH, Library, load_library
+from bromodomain_triage.structures import store as structure_store
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_STRUCTURE_STORE = REPO_ROOT / "data" / "structures" / "structure_evidence.jsonl"
+
+
+class AuditError(RuntimeError):
+    """Raised when any motif justification contradicts the committed store."""
+
+
+def audit_library(
+    library: Library | None = None,
+    store_path: str | Path = DEFAULT_STRUCTURE_STORE,
+) -> None:
+    """Audit every justification of every motif against the committed store.
+
+    Raises :class:`AuditError` listing every violation found (normative anchor a).
+    Returns ``None`` on success.
+    """
+
+    library = library if library is not None else load_library(LIBRARY_PATH)
+    records = structure_store.read_records(store_path)
+    by_key: dict[tuple[str, str], list[dict]] = {}
+    for record in records:
+        by_key.setdefault((str(record.get("pdb_id")), str(record.get("ccd"))), []).append(record)
+
+    errors: list[str] = []
+    for motif in library.motifs:
+        pattern = Chem.MolFromSmarts(motif.smarts)
+        if pattern is None:
+            errors.append(f"motif {motif.id!r}: SMARTS not RDKit-parseable: {motif.smarts!r}")
+            continue
+        for just in motif.justification:
+            key = (just.pdb_id, just.ccd)
+            label = f"motif {motif.id!r} justification {just.pdb_id}/{just.ccd}"
+            rows = by_key.get(key)
+            if not rows:
+                errors.append(f"{label}: no structure-store record with this pdb_id/ccd")
+                continue
+            good_rows = [r for r in rows if r.get("smiles")]
+            if not good_rows:
+                errors.append(f"{label}: store record has no resolved ligand SMILES")
+                continue
+            if not any(r.get("retained") for r in good_rows):
+                errors.append(f"{label}: no retained store record (all retained=false)")
+                continue
+            if not any(r.get("contacts_kac_asn") is True for r in good_rows):
+                errors.append(f"{label}: no record with contacts_kac_asn=true")
+                continue
+            anchors = [
+                r
+                for r in good_rows
+                if r.get("retained") and r.get("contacts_kac_asn") is True
+            ]
+            if not any(
+                standardise_structure(str(r["smiles"])).parent_mol.HasSubstructMatch(pattern)
+                for r in anchors
+            ):
+                errors.append(
+                    f"{label}: motif SMARTS matches no retained kac-contact ligand "
+                    f"after standardisation"
+                )
+
+    if errors:
+        raise AuditError("motif library audit failed:\n" + "\n".join(f"  - {e}" for e in errors))
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry: ``python -m bromodomain_triage.chemotypes.audit``."""
+
+    try:
+        library = load_library(LIBRARY_PATH)
+        audit_library(library)
+    except Exception as exc:  # CLI reports any failure
+        print(f"AUDIT FAILED: {exc}", file=sys.stderr)
+        return 1
+    print(f"AUDIT OK: {len(library.motifs)} motifs, all justifications verified against the store")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
