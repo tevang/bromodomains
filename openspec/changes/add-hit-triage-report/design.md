@@ -5,120 +5,169 @@
 See proposal.md — Why. All inputs exist as committed, deterministic artefacts:
 the in-house registry (ingest), structure store + exact-lookup cache (PDB evidence
 per hit — B5 → 5R4Z BRD + 5QIA/5QRT/5RB0/7H2R non-BRD; F8 → 5 entries; E9 → 4;
-B8 → 5RW0; F6 → 7HU1; E6/E7/D6 → 0), bioactivity ledger rows (ChEMBL/PubChem/
-BindingDB-derived binders), and the chemotype match artefact (motifs, prevalence,
-containment/MMP hits with stable `evidence_refs`, NN numbers, `binder_coverage`).
-The acceptance fixture `bromodomain_openspec_prompts/fixtures/
-fragment_hit_evidence_dossier.csv` defines the ranked-table shape and the reference
-tiers.
+B8 → 5RW0; F6 → 7HU1; E6/E7/D6 → 0), bioactivity ledger rows, and the chemotype
+match artefact. The acceptance fixture defines both the ranked-table shape and the
+reference tiers.
+
+**2026-11-03 planning amendment (orchestrator).** The first implementation attempt
+halted correctly on normative-anchor contradictions. Full fixture + computed-evidence
+analysis (preserved in the implementer's halt report) decoded the dossier's operative
+tier semantics **8/8 consistently**, and decisions 1 and 8 are amended in place
+accordingly; decisions 10–12 are added. The original decision-1 rule ("any
+containment OR MMP hit promotes to B") was a planning error: it promoted E7/E9 to B
+and F6 to B, contradicting the fixture (C, C, D) and this change's own spec scenario
+(F6=D), and it gave MMP hits tier weight the dossier demonstrably does not give them.
 
 **Skill adaptation** (recorded per run instructions): the prompt names `figure-style`
 and `docs` skills for the dossier — neither exists in this host. The dossier ships as
-a deterministic templated Markdown document; no figures are shipped. Recorded here.
+a deterministic templated Markdown document; no figures are shipped.
 
 ## Goals / Non-Goals
 
 **Goals**
 
-- Deterministic tier assignment per in-house hit (decision 1) with ledger-row
-  citations for every emitted claim (decision 3).
+- Deterministic tier assignment per in-house hit (decision 1, AMENDED) with
+  ledger-row citations for every emitted claim (decision 3).
 - Per-hit promiscuity context from non-bromodomain PDB appearances (decision 2).
-- Strength/tier separation with the best-measured-vs-best-supported tension statement
-  (decision 4).
+- Strength/tier separation with the D6 best-measured-vs-best-supported tension
+  (decision 4) fed by a sanctioned committed screen extract (decision 12).
 - Next-experiment proposals for tier A/B hits (decision 5).
 - Ranked CSV (fixture-shaped) + templated dossier, both committed (decision 6).
 - The acceptance replay path (decision 7): full offline determinism from committed
   stores → replayed ledger → rendered reports.
+- Compound-level ChEMBL census for the eight disclosed hits (decision 11) to ground
+  the `chembl_id` / `chembl_activity_records` cells.
 
 **Non-goals**
 
-- No tier-defining role for NN similarity (reported number only — per
-  chemotype-matching, and E6/F8 must demote to C on a PDB-only universe, decision 8).
-- No new ledger rows; the assessor reads, never writes (ledger append authority stays
-  with the intake writers).
-- No growth-vector model novelty beyond evidence-derived rules (decision 5).
+- No tier-defining role for raw MMP hits (context column only — amended decision 1).
+- No new ledger rows; the assessor reads, never writes.
+- No mutation of the archived chemotype-matching census (a dossier-scoped binder
+  universe belongs to THIS change if needed — decision 8, class C).
 - No orchestration/agency (change 12), no validation hold-outs (change 14).
 
 ## Key decisions
 
-1. **Tier rules (exact, evaluator-order).** For each query compound:
-   - **A** iff ≥1 `structural_pose` ledger row exists whose target_domain_id is a
-     seeded bromodomain domain (i.e. structure-store exact-in-house-structure
-     evidence against a bromodomain — this is the structure-mining
-     exact-lookup/ledger chain). Non-bromodomain PDB rows NEVER support A.
-   - **B** iff not A and the chemotype match artefact records ≥1 containment hit OR
-     ≥1 MMP hit in either binder set (PDB-derived bromodomain binders or
-     ChEMBL-derived binders on seeded targets). NN Tanimoto is reported beside the
-     tier but never supports it.
-   - **C** iff not A/B and the artefact records ≥1 motif match (with prevalence
-     attached).
+1. **Tier rules (exact, evaluator order) — AMENDED 2026-11-03.** For each query
+   compound:
+   - **A** iff ≥1 `structural_pose` ledger row exists on a seeded bromodomain domain.
+     Non-bromodomain PDB rows NEVER support A.
+   - **B** iff not A and the chemotype match artefact records, for a binder set S ∈
+     {PDB-derived, ChEMBL-derived}: `containment(S) ≥ 1 AND nn_tanimoto(S) ≥
+     T_PROXIMITY`. `T_PROXIMITY = 0.35`, calibrated against the fixture's separation
+     zone (E7/E9 0.29 vs E6 0.35; bound robust to the ChEMBL-universe drift cells,
+     see decision 8 class C). Rationale: a substructure containment WITHOUT
+     proximity is the trivial-scaffold class chemotype-matching exists to suppress —
+     the dossier treats singleton non-proximate containment (E7/E9) and MMP-only
+     relation (F6) as NOT tier-B evidence. NN Tanimoto remains REPORTED for every
+     hit; it gates only in conjunction with containment, never alone.
+   - **C** iff not A/B and ≥1 (specificity-suppressed) motif match (decision 10).
    - **D** otherwise.
-   Every tier assignment emits the resolving `evidence_refs` (or
-   `{provenance_kind, provenance_ref}` tuples for the A-path structural rows) — the
-   citation chain change 7 built.
-2. **Promiscuity context**: non-bromodomain exact-structure ledger rows (PDB entries
-   against non-seeded targets) are reported as a flag with the entry list (B5's
-   5QIA/5QRT/5RB0/7H2R → "appears in ≥3 unrelated fragment campaigns" class per the
-   fixture); the flag never raises the tier.
-3. **Traceability (hard machine gate)**: the writer renders each claim from a claim
-   record carrying its refs; a claim with an empty ref list is a build error, and a
-   post-render verification pass re-resolves every rendered ref against the replayed
-   ledger (fail-hard). Dossier claims inherit the same chain.
-4. **Strength/tier separation**: affinity = registry measured KD (only Plate 11 D6
-   has one); ligand efficiency = 1.37·pKD/HA_Brønsted… (heavy-atom LE, standard
-   astex convention: LE = −RT·ln KD / HA) reported as separate CSV/dossier columns;
-   the tension statement is emitted whenever argmax(measured affinity) ≠
-   argmin(tier rank) across the hit set — D6 vs B5 in the reference set.
+   MMP hit details are rendered as CONTEXT in the report (they informed change-7
+   recall design) but are NEVER tier inputs.
+   Per-set ablation semantics (spec): on the PDB binder set alone, E6 (nnP 0.28 <
+   0.35) and F8 (no PDB containment, mmpP only) demote to C; all other tiers
+   unchanged (E7 stays C via decision-10 motif). Every tier assignment emits the
+   resolving `evidence_refs` / `{provenance_kind, provenance_ref}` tuples.
+2. **Promiscuity context**: non-bromodomain exact-structure ledger rows render as a
+   flag with the entry list (B5's four → "appears in ≥3 unrelated fragment
+   campaigns" per fixture); the flag never raises the tier.
+3. **Traceability (hard machine gate)**: every rendered claim carries refs; empty
+   ref list = build error; post-render re-resolution against the replayed ledger
+   (fail-hard). Dossier claims inherit the same chain.
+4. **Strength/tier separation**: affinity = measured KD from the committed screen
+   extract (decision 12); ligand efficiency = −RT·ln KD / heavy atoms (astex LE
+   convention); separate CSV/dossier columns; tension statement emitted whenever
+   argmax(measured affinity) ≠ argmin(tier rank) — D6 vs B5 in the reference set.
 5. **Next-experiment rule (deterministic, evidence-derived)**: for tier A/B hits —
-   growth vector = the attachment vectors visible in the matched binders' MMP
-   variables that extend the query (from the match artefact's MMP variable
-   descriptions; fallback: the matched binder's elaboration face nearest the KAc
-   pocket); nearest literature analogue = the binder behind the highest-NN-Tanimoto
-   hit carrying evidence refs (cited via those refs, e.g. the ChEMBL/PDB identity);
-   discriminating experiment = named from the evidence class (e.g. for A with
-   non-BRD appearances: a counter-screen/crystallisation attempt distinguishing
-   bromodomain-driven from promiscuous binding; for B via ChEMBL-only precedent: an
-   SPR/DSF direct-binding measurement against the cognate bromodomain). The rendered
-   name may be templated prose, but its SUBJECT (which binder, which entry, which
-   assay type) must resolve to the cited rows.
-6. **Deliverables and their shape**: `data/triage/hit_triage_report.csv` with EXACTLY
-   the fixture's columns (hit,smiles,MW,HA,cLogP,TPSA,RotB,stereo,motifs,
-   nn_tanimoto_PDB,nn_tanimoto_ChEMBL,is_substructure_of_PDB_BRD,
-   is_substructure_of_ChEMBL_BRD,chembl_id,chembl_activity_records,
-   pdb_bromodomain_entries,pdb_entries_non_bromodomain,evidence_tier,
-   promiscuity_flag) plus appended strength columns
-   (measured_kd_uM, ligand_efficiency, best_measured_note); ranked by tier (A→D)
-   then NN evidence. `data/triage/hit_triage_dossier.md` templated sections:
-   acceptance triage table, per-tier-A/B hit narrative with citations, tension
-   statement, promiscuity context, method note (inputs + replay provenance).
-   Committed (the 8 hits are disclosed; no confidential structures in repo — the
-   generic writer stays id-keyed for anything else).
-7. **Acceptance replay path**: `run_triage_report()` drives: registry hits (the
-   disclosed 8 by well id) → store replays ledger (gitignored, fresh) → structure
-   exact lookups (committed cache read-only) → chemotype artefact (committed) →
-   tierer → renderer. Deterministic; byte-stable CSV across runs; the acceptance
-   test diffs produced-vs-fixture on all evidence columns for all 8 rows.
-8. **Anchors**: NORMATIVE (halt-on-contradiction): (a) reference triage — B5=A citing
-   5R4Z; B8=D; F6=D (spec scenario); E6=B, F8=B, E7=C, D6=C, E9=C (fixture); (b) the
-   tier-B bioactivity dependence — a PDB-only ablation run demotes exactly E6 and F8
-   to C and changes nothing else (executable A/B test, reported not shipped as a
-   mode); (c) promiscuity scenario — a synthetic 5-non-BRD-entry fragment is not A
-   and flags; B5's real flags render; (d) D6 tension statement present; (e) every
-   rendered claim resolves (decision 3 gate); (f) CSV-vs-fixture evidence-column
-   agreement for all 8 rows (acceptance). SOFT (report-only): dossier section census
-   sanity (3 A/B narratives = B5, E6, F8).
-9. **Egress**: zero network I/O (committed stores, local registry, committed cache).
-   Confidentiality: deliverables committed for the disclosed 8 only; the writer's
-   generic path is id-keyed.
+   growth vector = attachment vectors visible in matched binders' MMP variables
+   extending the query (fallback: matched binder's elaboration face nearest the KAc
+   pocket); nearest literature analogue = binder behind the highest-NN hit carrying
+   evidence refs (cited); discriminating experiment = named from the evidence class
+   (A-with-non-BRD: counter-screen/crystallisation distinguishing bromodomain-driven
+   vs promiscuous binding; B-by-ChEMBL-only precedence: SPR/DSF direct binding on
+   the cognate bromodomain). Subjects MUST resolve to cited rows.
+6. **Deliverables and their shape**: `data/triage/hit_triage_report.csv` with exactly
+   the fixture columns plus appended strength columns (measured_kd_uM,
+   ligand_efficiency, best_measured_note); ranked by tier (A→D) then NN evidence.
+   `data/triage/hit_triage_dossier.md` templated sections: acceptance triage table,
+   per-tier-A/B hit narrative with citations, tension statement, promiscuity
+   context, method note. Committed (8 disclosed hits; generic writer id-keyed).
+7. **Acceptance replay path**: `run_triage_report()` drives: registry hits (8
+   disclosed by well id) → fresh store replay ledger → committed-cache structure
+   lookups → chemotype match artefact → tierer → renderer. Deterministic;
+   byte-stable CSV across runs.
+8. **Anchors — AMENDED 2026-11-03 (three acceptance cell classes).**
+   - CLASS 1 — NORMATIVE per-cell (halt-on-contradiction): hit identity; ALL tiers
+     (B5=A citing 5R4Z; E6=B, F8=B; E7=C, D6=C, E9=C; B8=D, F6=D) under the amended
+     decision-1 rule; descriptor columns (MW/HA/cLogP/TPSA/RotB/stereo);
+     pdb_bromodomain_entries / pdb_entries_non_bromodomain; promiscuity flags;
+     nn_tanimoto_PDB; D6 tension statement; citation-resolution gate; CSV
+     byte-stability; the spec scenario (synthetic 5-non-BRD-entry fragment not A).
+   - CLASS 2 — NORMATIVE-if-store-justifiable: the fixture's motif cells (E7: aryl
+     sulfonamide; F8: N-methyl/NH amide + aryl sulfonamide; D6: thiadiazole-amide +
+     urea; B5/E6/E9 after specificity suppression). A motif class may be added to
+     the library ONLY with ≥1 justifying committed-store KAc-Asn-contact entry per
+     the unchanged audit anchor (never invented). If a fixture motif class is NOT
+     store-justifiable, that class becomes a documented deviation naming the absent
+     justification (user-accepted), and the affected motif cell is compared
+     display-name-normalised with the deviation stated.
+   - CLASS 3 — ChEMBL-universe cells (`nn_tanimoto_ChEMBL`,
+     `is_substructure_of_ChEMBL_BRD`, `chembl_id`, `chembl_activity_records`): the
+     `chembl_id`/record-count cells are NORMATIVE via the disclosed-hit
+     compound-level census (decision 11: F8=CHEMBL67676/4; E7=CHEMBL4547512/6;
+     others none/0). The binder-set-derived `nn_tanimoto_ChEMBL` and
+     `is_substructure_of_ChEMBL_BRD` cells are measured against a dossier-scoped
+     whole-record census (decision 8-note below); where the committed seeded-target
+     universe cannot reproduce the fixture's whole-ChEMBL values, the per-cell
+     values are REPORTED beside the fixture values with the measured deviation and
+     scope honest-note — these cells NEVER flip a tier (decision 1 acts on the
+     committed universe, and T_PROXIMITY is robust to the observed drift).
+     *Census note:* the dossier binder universe is suspected whole-record (not
+     pActivity-gated); the implementer measures whether a whole-record
+     seeded-target census reproduces the fixture cells; if yes it is adopted for
+     the report's ChEMBL binder counts (census artefact of THIS change, chemotype
+     archive untouched); if no, drift is documented per cell.
+9. **Egress**: the triage pipeline itself performs ZERO network I/O EXCEPT the
+   explicit disclosed-hit ChEMBL census (decision 11) at production time; offline
+   runs read the committed census cache. Confidentiality: deliverables committed for
+   the disclosed 8 only; the generic writer stays id-keyed; the census queries only
+   the PUBLIC fixture SMILES (never the registry).
+10. **Motif reporting (new, 2026-11-03)**: report motifs with **most-specific
+    suppression** — a matched motif fully subsumed by another matched motif on the
+    same atoms (acetamide ⊂ acetamido-aryl; n-methyl-amide ⊂ its decorated
+    instances) is folded into the more specific one for display, mirroring the
+    fixture's vocabulary (B5 → "acetamido-aryl", not "acetamide; acetamido-aryl").
+    Display names align to the fixture lexicon ("n-methyl-amide" → "N-methyl/NH
+    amide (acetyl-lysine mimic)"; "thiadiazole-amide" → "thiazole/thiadiazole
+    amide"); the mapping is a display rule, the library ids are unchanged.
+11. **Disclosed-hit compound-level ChEMBL census (new, 2026-11-03)**: a small
+    online-but-egress-safe census step (explicit entry point
+    `census_disclosed_hits_chembl()`, network allowed ONLY there) resolving each
+    disclosed hit's exact structure (fixture SMILES — public) to its ChEMBL
+    molecule id and total activity-record count across ChEMBL (any target), plus a
+    no-match audit for the absence cells. Results committed as
+    `data/triage/disclosed_hit_chembl_lookup.json` with retrieval date + licence
+    string; offline runs read only the cache. Normative live anchors at production:
+    F8=CHEMBL67676/4 records; E7=CHEMBL4547512/6; the other six resolve to none/0 —
+    a contradiction HALTS (never hand-edited), and if ChEMBL's live data changed
+    since the fixture, the mismatch is reported verbatim.
+12. **Sanctioned screen extract (new, 2026-11-03)**: the in-house measured values
+    for the 8 disclosed hits ship as a small committed export
+    `data/ingest/disclosed_hit_screen_extract.csv` (NMR hit confirmations + Plate 11
+    D6 KD 1.138 ± 0.124 mM as recorded in the in-house dataset; LE 0.287 derived),
+    user-sanctioned 2026-11-03 (option-A decision). Ingest reuses the change-4
+    machinery; the strength columns read ONLY this committed file.
 
 ## Risks
 
-- **Fixture-column drift vs computed values** (e.g. chembl_activity_records counts) →
-  acceptance test diffs per-cell with named-column reporting; any mismatch halts
-  (decision 8f), never auto-conforms.
-- **Determinism regressions from dict ordering** → sorted rendering, byte-stability
-  test across two runs.
-- **Growth-vector over-claim** → rule pins subjects to cited evidence (decision 5);
-  templated prose declares its derivation class.
-- **Replay cost** (~15 min citation replay) → replay once per pipeline run; the
-  acceptance test reuses the change-7 machinery.
+- **Fixture-cell vs committed-universe drift (class C)** → measured-not-assumed
+  (decision 8 census note); deviations reported with scope notes, never conformed.
+- **Motif justification absence (class 2)** → hard audit stays; deviations documented
+  rather than bending the normative audit rule.
+- **Live ChEMBL drift (decision 11)** → cache-pinned offline; live re-census halts
+  on contradiction.
+- **Threshold over-fit** (`T_PROXIMITY`) → recorded calibration (0.29–0.35 zone) and
+  per-set ablation anchor make the boundary's behaviour observable.
+- **Replay cost** (~15 min) → replay once per run; acceptance reuses change-7
+  machinery.

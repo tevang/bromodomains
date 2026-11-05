@@ -26,6 +26,15 @@ Each tier assignment SHALL cite the ledger rows that justify it.
 - **THEN** the fragment is not tier A, and the non-bromodomain appearances are
   reported as a promiscuity flag
 
+#### Scenario: Trivial substructure without proximity is not tier B
+
+- **GIVEN** a fragment whose only binder-set relation is substructure containment
+  with nearest-neighbour Tanimoto below the calibrated proximity bound (the
+  trivial-scaffold class)
+- **WHEN** tiering runs
+- **THEN** the fragment is not tier B (and matched-pair context alone never makes
+  it tier B)
+
 #### Scenario: Reference triage
 
 - **GIVEN** the eight disclosed CaBdf1-BD2 hits

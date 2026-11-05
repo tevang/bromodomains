@@ -1,46 +1,76 @@
 # Tasks
 
-## 1. Inputs and replay plumbing
+## 1. Feasibility measurements (report into Notes before building)
 
-- [ ] 1.1 Implement `run_triage_report()` orchestration per design decision 7:
-      registry hit selection (the 8 disclosed by well id), fresh-replay of committed
-      stores into ledger+registry (reuse chemotypes machinery), committed-cache
-      structure lookups, chemotype match artefact load; zero network
-- [ ] 1.2 Tests: pipeline assembles all four input classes for the 8 hits; no network
-      call exists on the path (guard test)
+- [ ] 1.1 Store scan for CLASS-2 motif justifications: enumerate retained
+      structure-store records whose ligand carries (a) an aryl-sulfonamide /
+      sulfonamide KAc-mimetic group and (b) a urea, with `contacts_kac_asn=true`;
+      candidates become library-v2 justifications; absence becomes documented
+      class-2 deviation (design decision 8)
+- [ ] 1.2 Binder-universe measurement (design 8 census note): build a dossier-scoped
+      whole-record ChEMBL binder census (all seeded-target activity rows, not
+      pActivity-gated) and report whether fixture class-C cells
+      (`nn_tanimoto_ChEMBL`, `is_substructure_of_ChEMBL_BRD`) are reproduced;
+      adopt or document per cell
 
-## 2. Tierer
+## 2. Compound-level ChEMBL census (decision 11)
 
-- [ ] 2.1 Implement the exact tier rules (design decision 1, evaluator order
-      A→B→C→D) with citation emission per assignment
-- [ ] 2.2 Implement the promiscuity context (decision 2) and the strength columns +
-      tension statement (decision 4)
-- [ ] 2.3 Tests: every tier rule incl. the synthetic 5-non-BRD-entry scenario
-      (spec); B5 real flags; D6 tension; empty-citation build error; NN never gates
+- [ ] 2.1 Implement `census_disclosed_hits_chembl()` (explicit network entry point;
+      fixture-SMILES-only egress): exact-structure → molecule id + total activity
+      count + no-match audit; committed cache `data/triage/
+      disclosed_hit_chembl_lookup.json` with retrieval date + licence
+- [ ] 2.2 Live run + normative anchor verification (F8=CHEMBL67676/4;
+      E7=CHEMBL4547512/6; others none/0 — HALT on contradiction, report verbatim);
+      offline tests replay the committed cache
 
-## 3. Next-experiment renderer
+## 3. Library v2 + motif reporting
 
-- [ ] 3.1 Implement growth-vector / nearest-analogue / discriminating-experiment
-      derivation per design decision 5 (subjects resolve to cited rows)
-- [ ] 3.2 Tests: B5, E6, F8 each carry all three elements with resolvable subjects;
-      tier C/D hits none
+- [ ] 3.1 If 1.1 found justifications: add aryl-sulfonamide and/or urea motif
+      entries (`MOTIF_LIBRARY_VERSION` bump, dossier-lexicon display names, audit
+      green); re-run the match artefact if library content changes
+- [ ] 3.2 Implement most-specific suppression + display-name mapping (decision 10);
+      tests: B5 → "acetamido-aryl" only; F8/D6 naming aligned
 
-## 4. Deliverables
+## 4. Screen extract input (decision 12)
 
-- [ ] 4.1 Implement the CSV writer (exact fixture columns + appended strength
-      columns; tier-ranked; byte-stable) and the templated dossier (sections per
-      decision 6)
-- [ ] 4.2 Run the full pipeline and commit `data/triage/hit_triage_report.csv` +
+- [ ] 4.1 Commit `data/ingest/disclosed_hit_screen_extract.csv` (8 disclosed rows,
+      incl. Plate 11 D6 KD 1.138 ± 0.124 mM) via the change-4 ingest path; LE
+      derived (0.287)
+- [ ] 4.2 Tests: strength columns read only the committed extract; no other KD
+      source on the path
+
+## 5. Tierer (amended rule)
+
+- [ ] 5.1 Implement evaluator-order A→B→C→D with the nn-gated containment rule
+      (T_PROXIMITY = 0.35; MMP context-only) and citation emission per tier
+- [ ] 5.2 Promiscuity context + strength columns + tension statement (decisions
+      2/4/12)
+- [ ] 5.3 Tests: all tier boundaries (incl. E6 boundary nnC=0.35, E7 drifted-nn
+      0.34 < T), synthetic 5-non-BRD scenario, sub-without-proximity scenario,
+      empty-citation build error, NN reported-always
+
+## 6. Next-experiment renderer
+
+- [ ] 6.1 Growth-vector / nearest-analogue / discriminating-experiment derivation
+      (decision 5; subjects resolve to cited rows)
+- [ ] 6.2 Tests: B5, E6, F8 carry all three elements; C/D hits none
+
+## 7. Deliverables
+
+- [ ] 7.1 CSV writer (fixture columns + strength columns; tier-ranked;
+      byte-stable) and templated dossier (decision 6 sections)
+- [ ] 7.2 Full pipeline run; commit `data/triage/hit_triage_report.csv` +
       `data/triage/hit_triage_dossier.md`
 
-## 5. Acceptance and anchors
+## 8. Acceptance and anchors
 
-- [ ] 5.1 NORMATIVE acceptance test: produced CSV vs fixture agreement on ALL
-      evidence columns for all 8 rows (hit identity, motifs, nn_tanimoto_*,
-      is_substructure_of_*, chembl_id/chembl_activity_records,
-      pdb_bromodomain/non_bromodomain entries, evidence_tier, promiscuity_flag)
-      with per-cell mismatch reporting — HALT on mismatch, never conform
-- [ ] 5.2 PDB-only ablation test (design 8b): E6 and F8 demote to C, all else
-      unchanged; citation-resolution gate over every rendered row + dossier claim
-- [ ] 5.3 Final checks: `~/.local/bin/uv run pytest -q -m "not online"` green;
+- [ ] 8.1 CLASS-1 per-cell acceptance test (decision 8): fixture agreement on hit
+      identity, tiers, descriptors, PDB cells, promiscuity flags, nn_tanimoto_PDB,
+      citation gate, byte-stability — HALT on mismatch
+- [ ] 8.2 CLASS-2 motif-cell comparison with display-name normalisation +
+      documented deviations where store-justification absent; CLASS-3 chembl
+      census cells asserted (F8/E7 ids + counts), binder-set drift cells
+      reported-with-deviation-notes
+- [ ] 8.3 PDB-only ablation test: E6 and F8 demote to C, all else unchanged
+- [ ] 8.4 Final checks: `~/.local/bin/uv run pytest -q -m "not online"` green;
       `openspec validate add-hit-triage-report --strict --no-interactive` clean
