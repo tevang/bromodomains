@@ -30,3 +30,8 @@ schema: spec-driven
 #     archive:
 #       guidance:
 #         - Summarize the archive outcome before finishing
+
+agent:
+  # e-INFRA hard limit; user-approved 2026-11-05. Applies to the total
+  # concurrent subagent/Workflow/API fan-out, not to each role separately.
+  max_parallel_requests: 4
