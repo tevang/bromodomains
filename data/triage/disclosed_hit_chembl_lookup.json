@@ -1,0 +1,109 @@
+{
+  "fixture": "bromodomain_openspec_prompts/fixtures/fragment_hit_evidence_dossier.csv",
+  "licence": "ChEMBL data is made available on a Creative Commons Attribution-Share Alike 3.0 Unported License (CC-BY-SA-3.0, www.ebi.ac.uk/chembl/about)",
+  "lookups": {
+    "Plate 1 E7": {
+      "chembl_activity_records": 6,
+      "chembl_id": "CHEMBL4547512",
+      "compound_id": "OLFVKJUZBCQROA-UHFFFAOYSA-N",
+      "match_audit": {
+        "candidate_molecule_chembl_ids": [
+          "CHEMBL4547512"
+        ],
+        "match_status": "matched",
+        "molecule_query_url": "https://www.ebi.ac.uk/chembl/api/data/molecule.json?molecule_structures__canonical_smiles__exact=CN%28C%29S%28%3DO%29%28%3DO%29c1ccc%28N%29nc1&limit=100"
+      },
+      "query_smiles": "CN(C)S(=O)(=O)c1ccc(N)nc1"
+    },
+    "Plate 11 D6": {
+      "chembl_activity_records": 0,
+      "chembl_id": null,
+      "compound_id": "QLTVHUVZTYCCNJ-UHFFFAOYSA-N",
+      "match_audit": {
+        "candidate_molecule_chembl_ids": [],
+        "match_status": "no_exact_standardised_parent_match",
+        "molecule_query_url": "https://www.ebi.ac.uk/chembl/api/data/molecule.json?molecule_structures__canonical_smiles__exact=CC1%28C%29CCN1C%28%3DO%29Nc1nncs1&limit=100"
+      },
+      "query_smiles": "CC1(C)CCN1C(=O)Nc1nncs1"
+    },
+    "Plate 2 B8": {
+      "chembl_activity_records": 0,
+      "chembl_id": null,
+      "compound_id": "VIPXLPYFNQHHKS-WPRPVWTQSA-N",
+      "match_audit": {
+        "candidate_molecule_chembl_ids": [],
+        "match_status": "no_exact_standardised_parent_match",
+        "molecule_query_url": "https://www.ebi.ac.uk/chembl/api/data/molecule.json?molecule_structures__canonical_smiles__exact=Cc1nc%28CN2C%5BC%40%40H%5D%28F%29C%5BC%40H%5D2CN%29cs1&limit=100"
+      },
+      "query_smiles": "Cc1nc(CN2C[C@@H](F)C[C@H]2CN)cs1"
+    },
+    "Plate 4 B5": {
+      "chembl_activity_records": 0,
+      "chembl_id": null,
+      "compound_id": "ZDALGCTWWSVNDR-UHFFFAOYSA-N",
+      "match_audit": {
+        "candidate_molecule_chembl_ids": [],
+        "match_status": "no_exact_standardised_parent_match",
+        "molecule_query_url": "https://www.ebi.ac.uk/chembl/api/data/molecule.json?molecule_structures__canonical_smiles__exact=COCC%28%3DO%29Nc1cccc%28NC%28C%29%3DO%29c1&limit=100"
+      },
+      "query_smiles": "COCC(=O)Nc1cccc(NC(C)=O)c1"
+    },
+    "Plate 4 E6": {
+      "chembl_activity_records": 0,
+      "chembl_id": null,
+      "compound_id": "QQCDAMDAERICSZ-UHFFFAOYSA-N",
+      "match_audit": {
+        "candidate_molecule_chembl_ids": [],
+        "match_status": "no_exact_standardised_parent_match",
+        "molecule_query_url": "https://www.ebi.ac.uk/chembl/api/data/molecule.json?molecule_structures__canonical_smiles__exact=Cc1cc%28C%28%3DO%29NC%28C%29C%29n%28C%29n1&limit=100"
+      },
+      "query_smiles": "Cc1cc(C(=O)NC(C)C)n(C)n1"
+    },
+    "Plate 4 F6": {
+      "chembl_activity_records": 0,
+      "chembl_id": null,
+      "compound_id": "MBLSTDCRYDGJKF-UHFFFAOYSA-N",
+      "match_audit": {
+        "candidate_molecule_chembl_ids": [],
+        "match_status": "no_exact_standardised_parent_match",
+        "molecule_query_url": "https://www.ebi.ac.uk/chembl/api/data/molecule.json?molecule_structures__canonical_smiles__exact=CCN%28CC%29C%28%3DO%29c1ccnc%28C%29n1&limit=100"
+      },
+      "query_smiles": "CCN(CC)C(=O)c1ccnc(C)n1"
+    },
+    "Plate 5 E9": {
+      "chembl_activity_records": 0,
+      "chembl_id": null,
+      "compound_id": "PUIJVJNJITYIIM-UHFFFAOYSA-N",
+      "match_audit": {
+        "candidate_molecule_chembl_ids": [],
+        "match_status": "no_exact_standardised_parent_match",
+        "molecule_query_url": "https://www.ebi.ac.uk/chembl/api/data/molecule.json?molecule_structures__canonical_smiles__exact=CNC%28%3DO%29c1cnc%28C%29s1&limit=100"
+      },
+      "query_smiles": "CNC(=O)c1cnc(C)s1"
+    },
+    "Plate 5 F8": {
+      "chembl_activity_records": 4,
+      "chembl_id": "CHEMBL67676",
+      "compound_id": "CTDFBRMMEMHBEO-UHFFFAOYSA-N",
+      "match_audit": {
+        "candidate_molecule_chembl_ids": [
+          "CHEMBL67676"
+        ],
+        "match_status": "matched",
+        "molecule_query_url": "https://www.ebi.ac.uk/chembl/api/data/molecule.json?molecule_structures__canonical_smiles__exact=CNC%28%3DO%29c1ccc%28S%28N%29%28%3DO%29%3DO%29cc1&limit=100"
+      },
+      "query_smiles": "CNC(=O)c1ccc(S(N)(=O)=O)cc1"
+    }
+  },
+  "no_match_hits": [
+    "Plate 11 D6",
+    "Plate 2 B8",
+    "Plate 4 B5",
+    "Plate 4 E6",
+    "Plate 4 F6",
+    "Plate 5 E9"
+  ],
+  "retrieval_date": "2026-11-06",
+  "schema_version": 1,
+  "scope": "exact standardised-parent molecule identity; all ChEMBL activity records on any target"
+}

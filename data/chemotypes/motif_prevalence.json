@@ -1,7 +1,7 @@
 {
   "census_rules_version": "1",
-  "library_version": "1",
-  "fingerprint": "99af20f456d81519b4e4b73e7e16244e9616dceda9d5783e8dcad70a62bb1632",
+  "library_version": "2",
+  "fingerprint": "754e8bcbf832c07f6faabe6a79a45fedc009d2764af358babd4c5329ac1af060",
   "date": "2026-10-31",
   "binder_set_universe": {
     "chembl": "chembl store records with classification=='active' (the pActivity call rule in force) and ledger_status in {'written', 'skipped:already_ledgered'} for seeded target accessions; distinct compounds by chemistry-curation standardisation InChIKey",
@@ -150,6 +150,28 @@
       "chembl": {
         "count": 30,
         "fraction": 0.00207
+      }
+    },
+    {
+      "id": "aryl-sulfonamide",
+      "pdb": {
+        "count": 115,
+        "fraction": 0.096477
+      },
+      "chembl": {
+        "count": 824,
+        "fraction": 0.056843
+      }
+    },
+    {
+      "id": "urea",
+      "pdb": {
+        "count": 84,
+        "fraction": 0.07047
+      },
+      "chembl": {
+        "count": 493,
+        "fraction": 0.034009
       }
     }
   ]

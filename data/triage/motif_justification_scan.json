@@ -1,0 +1,1323 @@
+{
+  "filters": {
+    "contacts_kac_asn": true,
+    "retained": true
+  },
+  "motifs": {
+    "aryl_sulfonamide": {
+      "n_records": 121,
+      "records": [
+        {
+          "ccd": "A1JAZ",
+          "kac_asn_position": 433,
+          "ligand_instance": "J/A1JAZ",
+          "pdb_id": "29QL",
+          "smiles": "Cc1sc2n3c(C)nnc3[C@H](CC(=O)NCCOCCn4cc(COC[C@H]5CN(Cc6ccccn6)C(=O)[C@@H]7CCC[C@H]5N7[S](=O)(=O)c8cc(Cl)cc(Cl)c8)nn4)N=C(c9ccc(Cl)cc9)c2c1C",
+          "target_domain_id": "O60885:348-459"
+        },
+        {
+          "ccd": "P9L",
+          "kac_asn_position": 140,
+          "ligand_instance": "E/P9L",
+          "pdb_id": "4A9L",
+          "smiles": "CN1Cc2cc(ccc2N(C)C1=O)[S](=O)(=O)N3CCOCC3",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "P9M",
+          "kac_asn_position": 156,
+          "ligand_instance": "D/P9M",
+          "pdb_id": "4A9M",
+          "smiles": "Cc1onc(C)c1c2ccc(C)c(c2)[S](=O)(=O)NC3CCCC3",
+          "target_domain_id": "P25440:72-182"
+        },
+        {
+          "ccd": "P9M",
+          "kac_asn_position": 156,
+          "ligand_instance": "G/P9M",
+          "pdb_id": "4A9M",
+          "smiles": "Cc1onc(C)c1c2ccc(C)c(c2)[S](=O)(=O)NC3CCCC3",
+          "target_domain_id": "P25440:72-182"
+        },
+        {
+          "ccd": "P9M",
+          "kac_asn_position": 156,
+          "ligand_instance": "H/P9M",
+          "pdb_id": "4A9M",
+          "smiles": "Cc1onc(C)c1c2ccc(C)c(c2)[S](=O)(=O)NC3CCCC3",
+          "target_domain_id": "P25440:72-182"
+        },
+        {
+          "ccd": "A9N",
+          "kac_asn_position": 156,
+          "ligand_instance": "G/A9N",
+          "pdb_id": "4A9N",
+          "smiles": "Cc1onc(C)c1c2ccc(C)c(c2)[S](=O)(=O)NC3C=C3",
+          "target_domain_id": "P25440:72-182"
+        },
+        {
+          "ccd": "A9N",
+          "kac_asn_position": 156,
+          "ligand_instance": "L/A9N",
+          "pdb_id": "4A9N",
+          "smiles": "Cc1onc(C)c1c2ccc(C)c(c2)[S](=O)(=O)NC3C=C3",
+          "target_domain_id": "P25440:72-182"
+        },
+        {
+          "ccd": "0NS",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/0NS",
+          "pdb_id": "4E96",
+          "smiles": "COc1ccccc1[S](=O)(=O)Nc2ccc3NC(=O)N(C)Cc3c2",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "14Z",
+          "kac_asn_position": 140,
+          "ligand_instance": "C/14Z",
+          "pdb_id": "4HBW",
+          "smiles": "CCN[S](=O)(=O)c1ccc2NC(=O)N(C)Cc2c1",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "14X",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/14X",
+          "pdb_id": "4HBX",
+          "smiles": "CN1Cc2cc(ccc2NC1=O)[S](=O)(=O)N3CCCC3",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "13F",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/13F",
+          "pdb_id": "4HBY",
+          "smiles": "CN1Cc2cc(ccc2NC1=O)[S](=O)(=O)Nc3ccccc3",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "1A9",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/1A9",
+          "pdb_id": "4HXL",
+          "smiles": "O=C(CCC1CCCCC1)Nc2cc(N[S](=O)(=O)c3sccc3)cc(c2)C4=CSC(=O)N4",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "1A8",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/1A8",
+          "pdb_id": "4HXM",
+          "smiles": "CCCC(=O)Nc1cc(N[S](=O)(=O)c2sccc2)cc(c1)C3=CSC(=O)N3",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "1A4",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/1A4",
+          "pdb_id": "4HXR",
+          "smiles": "O=C1NC(=CS1)c2cccc(N[S](=O)(=O)c3sccc3)c2",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "21Q",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/21Q",
+          "pdb_id": "4LYW",
+          "smiles": "CCN(CC)[S](=O)(=O)c1ccc(O)c(NC(=O)c2[nH]c(C)c(C(C)=O)c2CC)c1",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "Y1Z",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/Y1Z",
+          "pdb_id": "4NQM",
+          "smiles": "Cc1nnc2n1nc(c3ccc(N4CCOCC4)c(N[S](=O)(=O)c5ccccc5Cl)c3)c6ccccc26",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "435",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/435",
+          "pdb_id": "4NUC",
+          "smiles": "Cc1cc(cc(C)c1O)N=Nc2ccc(cc2)[S](=O)(=O)Nc3ccccn3",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "NUD",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/NUD",
+          "pdb_id": "4NUD",
+          "smiles": "Cc1cc(N=Nc2ccc(cc2)[S](=O)(=O)Nc3ccccn3)c(N)cc1O",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "NUE",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/NUE",
+          "pdb_id": "4NUE",
+          "smiles": "Cc1cc(N=Nc2ccc(cc2)[S](=O)(=O)Nc3ccccn3)c(N)c(C)c1O",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "1M3",
+          "kac_asn_position": 140,
+          "ligand_instance": "E/1M3",
+          "pdb_id": "4O76",
+          "smiles": "CN1CCN(CC1)c2ccc(Nc3ncc(C)c(Nc4cccc(c4)[S](=O)(=O)NC(C)(C)C)n3)cc2",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "1M3",
+          "kac_asn_position": 140,
+          "ligand_instance": "G/1M3",
+          "pdb_id": "4O76",
+          "smiles": "CN1CCN(CC1)c2ccc(Nc3ncc(C)c(Nc4cccc(c4)[S](=O)(=O)NC(C)(C)C)n3)cc2",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "1M3",
+          "kac_asn_position": 140,
+          "ligand_instance": "J/1M3",
+          "pdb_id": "4O76",
+          "smiles": "CN1CCN(CC1)c2ccc(Nc3ncc(C)c(Nc4cccc(c4)[S](=O)(=O)NC(C)(C)C)n3)cc2",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "1M3",
+          "kac_asn_position": 140,
+          "ligand_instance": "K/1M3",
+          "pdb_id": "4O76",
+          "smiles": "CN1CCN(CC1)c2ccc(Nc3ncc(C)c(Nc4cccc(c4)[S](=O)(=O)NC(C)(C)C)n3)cc2",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "2TA",
+          "kac_asn_position": 140,
+          "ligand_instance": "E/2TA",
+          "pdb_id": "4OGJ",
+          "smiles": "Cc1cnc(Nc2ccc(OCCN3CCCC3)cc2)nc1Nc4cccc(c4)[S](=O)(=O)NC(C)(C)C",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "2TA",
+          "kac_asn_position": 140,
+          "ligand_instance": "G/2TA",
+          "pdb_id": "4OGJ",
+          "smiles": "Cc1cnc(Nc2ccc(OCCN3CCCC3)cc2)nc1Nc4cccc(c4)[S](=O)(=O)NC(C)(C)C",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "2TA",
+          "kac_asn_position": 140,
+          "ligand_instance": "C/2TA",
+          "pdb_id": "4PS5",
+          "smiles": "Cc1cnc(Nc2ccc(OCCN3CCCC3)cc2)nc1Nc4cccc(c4)[S](=O)(=O)NC(C)(C)C",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "2TA",
+          "kac_asn_position": 140,
+          "ligand_instance": "E/2TA",
+          "pdb_id": "4PS5",
+          "smiles": "Cc1cnc(Nc2ccc(OCCN3CCCC3)cc2)nc1Nc4cccc(c4)[S](=O)(=O)NC(C)(C)C",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "BNJ",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/BNJ",
+          "pdb_id": "4QR3",
+          "smiles": "O=C1NC(=CS1)c2cccc(c2)[S](=O)(=O)NC3CCCC3",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "BNK",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/BNK",
+          "pdb_id": "4QR4",
+          "smiles": "Clc1ccc(cc1[S](=O)(=O)NC2CCCC2)C3=CSC(=O)N3",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "BNM",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/BNM",
+          "pdb_id": "4QR5",
+          "smiles": "O=C1NC(=CS1)c2cc(NC(=O)C3CC3)cc(c2)[S](=O)(=O)NC4CCCC4",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "37N",
+          "kac_asn_position": 1064,
+          "ligand_instance": "E/37N",
+          "pdb_id": "4TU4",
+          "smiles": "Cc1onc(C)c1c2cc(N[S](=O)(=O)c3ccccc3)cc(c2)C(O)=O",
+          "target_domain_id": "Q6PL18:980-1094"
+        },
+        {
+          "ccd": "55K",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/55K",
+          "pdb_id": "5COI",
+          "smiles": "CCN1C(=O)c2cccc3c2c1ccc3[S](=O)(=O)NCC4(CCCC4)C(O)=O",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "EB0",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/EB0",
+          "pdb_id": "5CP5",
+          "smiles": "CCN1C(=O)c2cccc3c(ccc1c23)[S](=O)(=O)Nc4ccc(F)cc4",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "EB2",
+          "kac_asn_position": 140,
+          "ligand_instance": "D/EB2",
+          "pdb_id": "5CPE",
+          "smiles": "CCN1C(=O)c2cccc3c(ccc1c23)[S](=O)(=O)NC4CCCCCC4",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "EB3",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/EB3",
+          "pdb_id": "5CQT",
+          "smiles": "CCN1C(=O)c2cccc3c(ccc1c23)[S](=O)(=O)NC4CCCCC4",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "EB5",
+          "kac_asn_position": 140,
+          "ligand_instance": "D/EB5",
+          "pdb_id": "5CRM",
+          "smiles": "CCN[S](=O)(=O)c1ccc2N(CC)C(=O)c3cccc1c23",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "EB7",
+          "kac_asn_position": 140,
+          "ligand_instance": "E/EB7",
+          "pdb_id": "5CRZ",
+          "smiles": "CCN1C(=O)c2cccc3c(N[S](=O)(=O)c4ccc(F)cc4Cl)ccc1c23",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "EB8",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/EB8",
+          "pdb_id": "5CS8",
+          "smiles": "CCN1C(=O)c2cccc3c(N[S](=O)(=O)c4ccccc4C(=O)OC)ccc1c23",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "EB9",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/EB9",
+          "pdb_id": "5CTL",
+          "smiles": "CCN1C(=O)c2cccc3c(N[S](=O)(=O)c4ccccc4)ccc1c23",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "E0B",
+          "kac_asn_position": 140,
+          "ligand_instance": "G/E0B",
+          "pdb_id": "5D0C",
+          "smiles": "CCN1C(=O)c2cccc3c(ccc1c23)[S](=O)(=O)NCC4CCN(CC4)C(C)=O",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "56M",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/56M",
+          "pdb_id": "5D25",
+          "smiles": "CCN(CC)[S](=O)(=O)c1ccc(O)c(NC(=O)c2[nH]c(C)c(C(C)=O)c2C)c1",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "L28",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/L28",
+          "pdb_id": "5D26",
+          "smiles": "CCN(CC)[S](=O)(=O)c1ccc(O)c(NC(=O)c2[nH]c(C)c(C(N)=O)c2CC)c1",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "57G",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/57G",
+          "pdb_id": "5D3H",
+          "smiles": "CCN(CC)[S](=O)(=O)c1ccc(O)c(NC(=O)c2[nH]c(C)c(C(=O)CO)c2CC)c1",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "L33",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/L33",
+          "pdb_id": "5D3J",
+          "smiles": "CCN(CC)[S](=O)(=O)c1cccc(NC(=O)c2[nH]c(C)c(C(C)=O)c2CC)c1",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "57F",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/57F",
+          "pdb_id": "5D3L",
+          "smiles": "CCN(CC)[S](=O)(=O)c1cc(NC(=O)c2[nH]c(C)c(C(C)=O)c2CC)c(O)cc1C",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "L40",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/L40",
+          "pdb_id": "5D3N",
+          "smiles": "CCc1c([nH]c(C)c1C(C)=O)C(=O)Nc2cc(ccc2C)[S](=O)(=O)NC",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "57E",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/57E",
+          "pdb_id": "5D3P",
+          "smiles": "CCc1c([nH]c(C)c1C(C)=O)C(=O)n2ccc3ccc(cc23)[S](=O)(=O)NC",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "57C",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/57C",
+          "pdb_id": "5D3R",
+          "smiles": "CCCc1c([nH]c(C)c1C(C)=O)C(=O)Nc2cccc(c2)[S](=O)(=O)N3CCCCCC3",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "579",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/579",
+          "pdb_id": "5D3S",
+          "smiles": "CCc1c([nH]c(C)c1C(C)=O)C(=O)Nc2ccc(F)c(c2)[S](=O)(=O)N3CCOCC3",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "E0C",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/E0C",
+          "pdb_id": "5DX4",
+          "smiles": "CCN1C(=O)c2cccc3c(N[S](=O)(=O)c4cc(Br)ccc4OC)ccc1c23",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "5XD",
+          "kac_asn_position": 708,
+          "ligand_instance": "B/5XD",
+          "pdb_id": "5FFY",
+          "smiles": "CCc1ccc(cc1)[S](=O)(=O)Nc2cc3N(C)C(=O)N(C)c3cc2OC",
+          "target_domain_id": "P55201:626-734"
+        },
+        {
+          "ccd": "5XE",
+          "kac_asn_position": 708,
+          "ligand_instance": "B/5XE",
+          "pdb_id": "5FG4",
+          "smiles": "COc1cc2N(C)C(=O)N(C)c2cc1N[S](=O)(=O)c3ccc(Br)cc3C",
+          "target_domain_id": "P55201:626-734"
+        },
+        {
+          "ccd": "5XE",
+          "kac_asn_position": 642,
+          "ligand_instance": "F/5XE",
+          "pdb_id": "5FG6",
+          "smiles": "COc1cc2N(C)C(=O)N(C)c2cc1N[S](=O)(=O)c3ccc(Br)cc3C",
+          "target_domain_id": "O95696:560-668"
+        },
+        {
+          "ccd": "WGX",
+          "kac_asn_position": 708,
+          "ligand_instance": "C/WGX",
+          "pdb_id": "5MWG",
+          "smiles": "CN1C(=O)C(=O)N(C)c2cc(N3CCCCC3)c(N[S](=O)(=O)c4ccc5CCCCc5c4)cc12",
+          "target_domain_id": "P55201:626-734"
+        },
+        {
+          "ccd": "WGX",
+          "kac_asn_position": 708,
+          "ligand_instance": "E/WGX",
+          "pdb_id": "5MWG",
+          "smiles": "CN1C(=O)C(=O)N(C)c2cc(N3CCCCC3)c(N[S](=O)(=O)c4ccc5CCCCc5c4)cc12",
+          "target_domain_id": "P55201:626-734"
+        },
+        {
+          "ccd": "UWX",
+          "kac_asn_position": 708,
+          "ligand_instance": "C/UWX",
+          "pdb_id": "5MWH",
+          "smiles": "CC(C)Cc1ccc(cc1)[S](=O)(=O)Nc2cc3N(C)C(=O)C(=O)N(C)c3cc2N4CCOCC4",
+          "target_domain_id": "P55201:626-734"
+        },
+        {
+          "ccd": "UWX",
+          "kac_asn_position": 708,
+          "ligand_instance": "D/UWX",
+          "pdb_id": "5MWH",
+          "smiles": "CC(C)Cc1ccc(cc1)[S](=O)(=O)Nc2cc3N(C)C(=O)C(=O)N(C)c3cc2N4CCOCC4",
+          "target_domain_id": "P55201:626-734"
+        },
+        {
+          "ccd": "LS8",
+          "kac_asn_position": 708,
+          "ligand_instance": "E/LS8",
+          "pdb_id": "5MYG",
+          "smiles": "COc1cc(ccc1[S](=O)(=O)Nc2ccc3N(C)C(=O)C(=Cc3c2)C)C#N",
+          "target_domain_id": "P55201:626-734"
+        },
+        {
+          "ccd": "LS8",
+          "kac_asn_position": 708,
+          "ligand_instance": "F/LS8",
+          "pdb_id": "5MYG",
+          "smiles": "COc1cc(ccc1[S](=O)(=O)Nc2ccc3N(C)C(=O)C(=Cc3c2)C)C#N",
+          "target_domain_id": "P55201:626-734"
+        },
+        {
+          "ccd": "LS8",
+          "kac_asn_position": 708,
+          "ligand_instance": "G/LS8",
+          "pdb_id": "5MYG",
+          "smiles": "COc1cc(ccc1[S](=O)(=O)Nc2ccc3N(C)C(=O)C(=Cc3c2)C)C#N",
+          "target_domain_id": "P55201:626-734"
+        },
+        {
+          "ccd": "LS8",
+          "kac_asn_position": 708,
+          "ligand_instance": "H/LS8",
+          "pdb_id": "5MYG",
+          "smiles": "COc1cc(ccc1[S](=O)(=O)Nc2ccc3N(C)C(=O)C(=Cc3c2)C)C#N",
+          "target_domain_id": "P55201:626-734"
+        },
+        {
+          "ccd": "9KW",
+          "kac_asn_position": 708,
+          "ligand_instance": "C/9KW",
+          "pdb_id": "5O4S",
+          "smiles": "CN1C(=O)C(=O)N(C)c2cc(N3CCOCC3)c(N[S](=O)(=O)c4ccc5CCCCc5c4)cc12",
+          "target_domain_id": "P55201:626-734"
+        },
+        {
+          "ccd": "9KW",
+          "kac_asn_position": 708,
+          "ligand_instance": "E/9KW",
+          "pdb_id": "5O4S",
+          "smiles": "CN1C(=O)C(=O)N(C)c2cc(N3CCOCC3)c(N[S](=O)(=O)c4ccc5CCCCc5c4)cc12",
+          "target_domain_id": "P55201:626-734"
+        },
+        {
+          "ccd": "AXN",
+          "kac_asn_position": 708,
+          "ligand_instance": "C/AXN",
+          "pdb_id": "5OV8",
+          "smiles": "CC(C)Cc1ccc(cc1)[S](=O)(=O)Nc2cc3N(C)C(=O)C(=O)N(C)c3cc2N4CCCC4",
+          "target_domain_id": "P55201:626-734"
+        },
+        {
+          "ccd": "AXN",
+          "kac_asn_position": 708,
+          "ligand_instance": "E/AXN",
+          "pdb_id": "5OV8",
+          "smiles": "CC(C)Cc1ccc(cc1)[S](=O)(=O)Nc2cc3N(C)C(=O)C(=O)N(C)c3cc2N4CCCC4",
+          "target_domain_id": "P55201:626-734"
+        },
+        {
+          "ccd": "M25",
+          "kac_asn_position": 3007,
+          "ligand_instance": "D/M25",
+          "pdb_id": "5R4M",
+          "smiles": "CC(=O)NCCc1ccc(cc1)[S](N)(=O)=O",
+          "target_domain_id": "Q12830:2925-3033"
+        },
+        {
+          "ccd": "N48",
+          "kac_asn_position": 708,
+          "ligand_instance": "B/N48",
+          "pdb_id": "5T4V",
+          "smiles": "COc1cc2N(C)C(=O)C=C(C)c2cc1N[S](=O)(=O)c3ccc(cc3)C#N",
+          "target_domain_id": "P55201:626-734"
+        },
+        {
+          "ccd": "7CJ",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/7CJ",
+          "pdb_id": "5TI2",
+          "smiles": "Fc1cccc(c1)[S](=O)(=O)Nc2cccc(c2)N3CCCC3=O",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "7CG",
+          "kac_asn_position": 140,
+          "ligand_instance": "F/7CG",
+          "pdb_id": "5TI3",
+          "smiles": "Brc1ccc(Br)c(c1)[S](=O)(=O)Nc2cccc(c2)N3CCCC3=O",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "7CM",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/7CM",
+          "pdb_id": "5TI4",
+          "smiles": "Fc1ccc(cc1Cl)[S](=O)(=O)Nc2cccc(c2)N3CCCC3=O",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "7CN",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/7CN",
+          "pdb_id": "5TI5",
+          "smiles": "Brc1cccc(c1)[S](=O)(=O)Nc2cccc(c2)N3C=CCC3=O",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "7CO",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/7CO",
+          "pdb_id": "5TI6",
+          "smiles": "Fc1cccc(F)c1[S](=O)(=O)Nc2cccc(c2)N3CCCC3=O",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "7CQ",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/7CQ",
+          "pdb_id": "5TI7",
+          "smiles": "COc1ccc(Br)cc1[S](=O)(=O)Nc2cccc(c2)N3CCCC3=O",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "8FC",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/8FC",
+          "pdb_id": "5XHY",
+          "smiles": "CN1C(=O)C(C)(C)N(C2CC2)c3cc(N[S](=O)(=O)c4ccc(C)cc4)ccc13",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "8P9",
+          "kac_asn_position": 140,
+          "ligand_instance": "D/8P9",
+          "pdb_id": "5Y8C",
+          "smiles": "COc1cc2onc(C)c2cc1N[S](=O)(=O)c3cc(Cl)ccc3OC",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "8PU",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/8PU",
+          "pdb_id": "5Y8W",
+          "smiles": "COc1ccc(Br)cc1[S](=O)(=O)Nc2cc3c(C)noc3cc2O",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "8PX",
+          "kac_asn_position": 140,
+          "ligand_instance": "G/8PX",
+          "pdb_id": "5Y8Y",
+          "smiles": "COc1cc2onc(C)c2cc1N[S](=O)(=O)c3cc(Br)ccc3OC",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "8Q3",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/8Q3",
+          "pdb_id": "5Y8Z",
+          "smiles": "COc1ccc(Br)cc1[S](=O)(=O)Nc2cc3c(C)noc3cc2C",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "8Q9",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/8Q9",
+          "pdb_id": "5Y93",
+          "smiles": "COc1ccc(Br)cc1[S](=O)(=O)Nc2cc3c(C)noc3cc2OCC(=O)NCCN4CCOCC4",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "8QC",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/8QC",
+          "pdb_id": "5Y94",
+          "smiles": "CNc1cc2onc(C)c2cc1N[S](=O)(=O)c3cc(Br)ccc3OC",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "EFL",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/EFL",
+          "pdb_id": "5Z1R",
+          "smiles": "COc1ccc(Br)cc1[S](=O)(=O)Nc2ccc3NC(=O)C(C)(C)Oc3c2",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "EFM",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/EFM",
+          "pdb_id": "5Z1S",
+          "smiles": "COc1cc2NC(=O)C(C)(C)Oc2cc1N[S](=O)(=O)c3cc(Br)ccc3OC",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "EFN",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/EFN",
+          "pdb_id": "5Z1T",
+          "smiles": "COc1ccc(Br)cc1[S](=O)(=O)Nc2cc3OC(C)(C)C(=O)Nc3cc2O",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "99L",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/99L",
+          "pdb_id": "5Z8G",
+          "smiles": "CCN1C(=O)c2cccc3c(ccc1c23)[S](=O)(=O)N4CCC[C@@H](O)C4",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "99O",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/99O",
+          "pdb_id": "5Z8R",
+          "smiles": "CCN1C(=O)c2cccc3c(ccc1c23)[S](=O)(=O)N4CCC[C@H](O)C4",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "99R",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/99R",
+          "pdb_id": "5Z8Z",
+          "smiles": "CCN1C(=O)c2cccc3c(ccc1c23)[S](=O)(=O)N4CCC[C@H](N)C4",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "99U",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/99U",
+          "pdb_id": "5Z90",
+          "smiles": "CCN1C(=O)c2cccc3c(ccc1c23)[S](=O)(=O)N4CCCC4",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "99X",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/99X",
+          "pdb_id": "5Z9K",
+          "smiles": "CCN1C(=O)c2cccc3c(ccc1c23)[S](=O)(=O)N4CCC[C@@H]4CO",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "DZH",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/DZH",
+          "pdb_id": "6FO5",
+          "smiles": "CCn1cnc2N(Cc3ccc(CN[S](=O)(=O)c4ccc5NC(=O)CCCc5c4)cc3)C(=O)NC(=O)c12",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "BS6",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/BS6",
+          "pdb_id": "6JJ3",
+          "smiles": "COc1ccccc1[S](=O)(=O)Nc2ccc3N(C)C(=O)c4cc(nc2c34)N5CCN(C)CC5",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "BT0",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/BT0",
+          "pdb_id": "6JJB",
+          "smiles": "COc1ccccc1[S](=O)(=O)Nc2ccc3N(C)C(=O)c4cccc2c34",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "KUH",
+          "kac_asn_position": 140,
+          "ligand_instance": "C/KUH",
+          "pdb_id": "6S4B",
+          "smiles": "CCN(CC)[S](=O)(=O)c1ccc(OC)c(NC(=O)c2[nH]c(C)c3C(=O)CCCCc23)c1",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "KW5",
+          "kac_asn_position": 1064,
+          "ligand_instance": "F/KW5",
+          "pdb_id": "6S55",
+          "smiles": "C[C@H]1CCCN(C1)[S](=O)(=O)c2cc(NC(=O)CN3C(=O)CNC3=O)ccc2Br",
+          "target_domain_id": "Q6PL18:980-1094"
+        },
+        {
+          "ccd": "KVZ",
+          "kac_asn_position": 1064,
+          "ligand_instance": "F/KVZ",
+          "pdb_id": "6S56",
+          "smiles": "CN(C)[S](=O)(=O)c1cc(NC(=O)CN2C(=O)N[C@@]3(CCCc4ccccc34)C2=O)ccc1Cl",
+          "target_domain_id": "Q6PL18:980-1094"
+        },
+        {
+          "ccd": "KVT",
+          "kac_asn_position": 1064,
+          "ligand_instance": "C/KVT",
+          "pdb_id": "6S57",
+          "smiles": "Cc1ccc(NC(=O)CN2C(=O)NC(C)(C)C2=O)cc1[S](=O)(=O)N3CCCCCC3",
+          "target_domain_id": "Q6PL18:980-1094"
+        },
+        {
+          "ccd": "KXK",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/KXK",
+          "pdb_id": "6S6K",
+          "smiles": "COc1ccc(cc1NC(=O)c2[nH]c(C)c3C(=O)CCCCc23)[S](=O)(=O)N4CCCCCC4",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "L25",
+          "kac_asn_position": 140,
+          "ligand_instance": "C/L25",
+          "pdb_id": "6SA2",
+          "smiles": "COc1ccc(cc1NC(=O)c2[nH]c(C)c3C(=O)CCCCc23)[S](=O)(=O)N4CCOCC4",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "L2N",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/L2N",
+          "pdb_id": "6SA3",
+          "smiles": "COc1ccc(cc1NC(=O)c2[nH]c(C)c3C(=O)CCCCc23)[S](=O)(=O)N4CCN(C)CC4",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "L2W",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/L2W",
+          "pdb_id": "6SAH",
+          "smiles": "COc1ccc(cc1NC(=O)c2[nH]c(C)c3C(=O)CCCCc23)[S](=O)(=O)N4CCCCC4",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "L2Z",
+          "kac_asn_position": 140,
+          "ligand_instance": "E/L2Z",
+          "pdb_id": "6SAJ",
+          "smiles": "COc1ccc(cc1NC(=O)c2[nH]c(C)c3C(=O)CCCCc23)[S](=O)(=O)N4CC5(COC5)C4",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "L45",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/L45",
+          "pdb_id": "6SB8",
+          "smiles": "CCN(CC)[S](=O)(=O)c1ccc(O)c(NC(=O)c2[nH]c(C)c3C(=O)CCCCc23)c1",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "RLS",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/RLS",
+          "pdb_id": "6VUC",
+          "smiles": "CN1C[C@H](CC1=O)c2ccc(cc2)[S](=O)(=O)N3CCCCC3",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "RLV",
+          "kac_asn_position": 140,
+          "ligand_instance": "C/RLV",
+          "pdb_id": "6VUF",
+          "smiles": "CCCN[S](=O)(=O)c1ccc(cc1)[C@@H]2CN(C)C(=O)C2",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "RLV",
+          "kac_asn_position": 140,
+          "ligand_instance": "D/RLV",
+          "pdb_id": "6VUF",
+          "smiles": "CCCN[S](=O)(=O)c1ccc(cc1)[C@@H]2CN(C)C(=O)C2",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "RLY",
+          "kac_asn_position": 140,
+          "ligand_instance": "C/RLY",
+          "pdb_id": "6VUJ",
+          "smiles": "CCN(CC)[S](=O)(=O)c1ccc([C@H]2CN(C)C(=O)C2)c(c1)c3ccc(OC)c(OC)c3",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "OJH",
+          "kac_asn_position": 1064,
+          "ligand_instance": "G/OJH",
+          "pdb_id": "6YB4",
+          "smiles": "C[C@H]1CCN(C1)[S](=O)(=O)c2cc(NC(=O)CN3C(=O)N[C@](C)(C4CC4)C3=O)ccc2Br",
+          "target_domain_id": "Q6PL18:980-1094"
+        },
+        {
+          "ccd": "EM0",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/EM0",
+          "pdb_id": "7T3F",
+          "smiles": "CN1Cc2cc(N[S](=O)(=O)c3ccc(F)c(C)c3)ccc2NC1=O",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "5E3",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/5E3",
+          "pdb_id": "7V1U",
+          "smiles": "CCc1noc2cc(OC)c(N[S](=O)(=O)c3ccccc3OC)cc12",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "5FZ",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/5FZ",
+          "pdb_id": "7V2J",
+          "smiles": "CCc1noc2cc(OC)c(N[S](=O)(=O)c3ccc(OC)cc3)cc12",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "JFU",
+          "kac_asn_position": 140,
+          "ligand_instance": "E/JFU",
+          "pdb_id": "7WL4",
+          "smiles": "CCN1C(=O)c2cc(nc3c(N[S](=O)(=O)c4ccc(F)cc4F)ccc1c23)N5CCN(C)CC5",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "JFU",
+          "kac_asn_position": 140,
+          "ligand_instance": "F/JFU",
+          "pdb_id": "7WL4",
+          "smiles": "CCN1C(=O)c2cc(nc3c(N[S](=O)(=O)c4ccc(F)cc4F)ccc1c23)N5CCN(C)CC5",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "JFU",
+          "kac_asn_position": 140,
+          "ligand_instance": "G/JFU",
+          "pdb_id": "7WL4",
+          "smiles": "CCN1C(=O)c2cc(nc3c(N[S](=O)(=O)c4ccc(F)cc4F)ccc1c23)N5CCN(C)CC5",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "JFU",
+          "kac_asn_position": 140,
+          "ligand_instance": "H/JFU",
+          "pdb_id": "7WL4",
+          "smiles": "CCN1C(=O)c2cc(nc3c(N[S](=O)(=O)c4ccc(F)cc4F)ccc1c23)N5CCN(C)CC5",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "Q2F",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/Q2F",
+          "pdb_id": "8B96",
+          "smiles": "CCn1cnc2N(C[C@@H]3CC[C@H](CC3)CN[S](=O)(=O)c4ccc(OC5CCOCC5)c(F)c4)C(=O)NC(=O)c12",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "Q2F",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/Q2F",
+          "pdb_id": "8B98",
+          "smiles": "CCn1cnc2N(C[C@@H]3CC[C@H](CC3)CN[S](=O)(=O)c4ccc(OC5CCOCC5)c(F)c4)C(=O)NC(=O)c12",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "W2W",
+          "kac_asn_position": 3007,
+          "ligand_instance": "C/W2W",
+          "pdb_id": "8OU2",
+          "smiles": "CN1CCN(CC1)[S](=O)(=O)c2ccc(NC3=C(C)C(=O)N4C=C(C=CC4=N3)c5cnn(c5)C6CC6)c(F)c2",
+          "target_domain_id": "Q12830:2925-3033"
+        },
+        {
+          "ccd": "W2W",
+          "kac_asn_position": 3007,
+          "ligand_instance": "H/W2W",
+          "pdb_id": "8OU2",
+          "smiles": "CN1CCN(CC1)[S](=O)(=O)c2ccc(NC3=C(C)C(=O)N4C=C(C=CC4=N3)c5cnn(c5)C6CC6)c(F)c2",
+          "target_domain_id": "Q12830:2925-3033"
+        },
+        {
+          "ccd": "U79",
+          "kac_asn_position": 140,
+          "ligand_instance": "E/U79",
+          "pdb_id": "8OV6",
+          "smiles": "COC(=O)C[C@@H]1N=C(c2ccc(cc2)c3ccc(cc3)C(=O)NCc4ccc(cc4)[S](=O)(=O)Nc5ccc(C)c6c5[nH]cc6C#N)c7c(C)c(C)sc7n8c(C)nnc18",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "A1JAZ",
+          "kac_asn_position": 140,
+          "ligand_instance": "F/A1JAZ",
+          "pdb_id": "9QW8",
+          "smiles": "Cc1sc2n3c(C)nnc3[C@H](CC(=O)NCCOCCn4cc(COC[C@H]5CN(Cc6ccccn6)C(=O)[C@@H]7CCC[C@H]5N7[S](=O)(=O)c8cc(Cl)cc(Cl)c8)nn4)N=C(c9ccc(Cl)cc9)c2c1C",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "A1JCU",
+          "kac_asn_position": 140,
+          "ligand_instance": "E/A1JCU",
+          "pdb_id": "9R5N",
+          "smiles": "Cc1sc2n3c(C)nnc3[C@H](CC(=O)OC(C)(C)C)N=C(c4ccc(cc4)C#CCNC(=O)COCCn5cc(nn5)[C@H]6CN(Cc7ccccn7)C(=O)[C@@H]8CCC[C@H]6N8[S](=O)(=O)c9cc(Cl)cc(Cl)c9)c2c1C",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "A1JCU",
+          "kac_asn_position": 140,
+          "ligand_instance": "F/A1JCU",
+          "pdb_id": "9R5N",
+          "smiles": "Cc1sc2n3c(C)nnc3[C@H](CC(=O)OC(C)(C)C)N=C(c4ccc(cc4)C#CCNC(=O)COCCn5cc(nn5)[C@H]6CN(Cc7ccccn7)C(=O)[C@@H]8CCC[C@H]6N8[S](=O)(=O)c9cc(Cl)cc(Cl)c9)c2c1C",
+          "target_domain_id": "O60885:56-166"
+        }
+      ],
+      "smarts": "c[S](=O)(=O)[N]"
+    },
+    "urea": {
+      "n_records": 39,
+      "records": [
+        {
+          "ccd": "3PF",
+          "kac_asn_position": 1168,
+          "ligand_instance": "G/3PF",
+          "pdb_id": "3P1F",
+          "smiles": "CN1Cc2ccccc2NC1=O",
+          "target_domain_id": "Q92793:1084-1194"
+        },
+        {
+          "ccd": "3PF",
+          "kac_asn_position": 1168,
+          "ligand_instance": "N/3PF",
+          "pdb_id": "3P1F",
+          "smiles": "CN1Cc2ccccc2NC1=O",
+          "target_domain_id": "Q92793:1084-1194"
+        },
+        {
+          "ccd": "WDR",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/WDR",
+          "pdb_id": "3SVF",
+          "smiles": "CN1[C@@H](OCCO)c2cc(ccc2NC1=O)c3c(C)onc3C",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "3PF",
+          "kac_asn_position": 156,
+          "ligand_instance": "D/3PF",
+          "pdb_id": "4A9E",
+          "smiles": "CN1Cc2ccccc2NC1=O",
+          "target_domain_id": "P25440:72-182"
+        },
+        {
+          "ccd": "3PF",
+          "kac_asn_position": 156,
+          "ligand_instance": "I/3PF",
+          "pdb_id": "4A9E",
+          "smiles": "CN1Cc2ccccc2NC1=O",
+          "target_domain_id": "P25440:72-182"
+        },
+        {
+          "ccd": "3PF",
+          "kac_asn_position": 156,
+          "ligand_instance": "L/3PF",
+          "pdb_id": "4A9E",
+          "smiles": "CN1Cc2ccccc2NC1=O",
+          "target_domain_id": "P25440:72-182"
+        },
+        {
+          "ccd": "P9L",
+          "kac_asn_position": 140,
+          "ligand_instance": "E/P9L",
+          "pdb_id": "4A9L",
+          "smiles": "CN1Cc2cc(ccc2N(C)C1=O)[S](=O)(=O)N3CCOCC3",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "3PF",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/3PF",
+          "pdb_id": "4DON",
+          "smiles": "CN1Cc2ccccc2NC1=O",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "0NS",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/0NS",
+          "pdb_id": "4E96",
+          "smiles": "COc1ccccc1[S](=O)(=O)Nc2ccc3NC(=O)N(C)Cc3c2",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "15E",
+          "kac_asn_position": 140,
+          "ligand_instance": "D/15E",
+          "pdb_id": "4HBV",
+          "smiles": "CN1Cc2cc(Br)ccc2NC1=O",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "14Z",
+          "kac_asn_position": 140,
+          "ligand_instance": "C/14Z",
+          "pdb_id": "4HBW",
+          "smiles": "CCN[S](=O)(=O)c1ccc2NC(=O)N(C)Cc2c1",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "14X",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/14X",
+          "pdb_id": "4HBX",
+          "smiles": "CN1Cc2cc(ccc2NC1=O)[S](=O)(=O)N3CCCC3",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "13F",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/13F",
+          "pdb_id": "4HBY",
+          "smiles": "CN1Cc2cc(ccc2NC1=O)[S](=O)(=O)Nc3ccccc3",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "15E",
+          "kac_asn_position": 1168,
+          "ligand_instance": "E/15E",
+          "pdb_id": "4NYV",
+          "smiles": "CN1Cc2cc(Br)ccc2NC1=O",
+          "target_domain_id": "Q92793:1084-1194"
+        },
+        {
+          "ccd": "15E",
+          "kac_asn_position": 1168,
+          "ligand_instance": "F/15E",
+          "pdb_id": "4NYV",
+          "smiles": "CN1Cc2cc(Br)ccc2NC1=O",
+          "target_domain_id": "Q92793:1084-1194"
+        },
+        {
+          "ccd": "15E",
+          "kac_asn_position": 1168,
+          "ligand_instance": "G/15E",
+          "pdb_id": "4NYV",
+          "smiles": "CN1Cc2cc(Br)ccc2NC1=O",
+          "target_domain_id": "Q92793:1084-1194"
+        },
+        {
+          "ccd": "15E",
+          "kac_asn_position": 1168,
+          "ligand_instance": "H/15E",
+          "pdb_id": "4NYV",
+          "smiles": "CN1Cc2cc(Br)ccc2NC1=O",
+          "target_domain_id": "Q92793:1084-1194"
+        },
+        {
+          "ccd": "8U7",
+          "kac_asn_position": 642,
+          "ligand_instance": "G/8U7",
+          "pdb_id": "5POU",
+          "smiles": "CNC(=O)NC1CCN(CC1)Cc2ccccc2",
+          "target_domain_id": "O95696:560-668"
+        },
+        {
+          "ccd": "RJD",
+          "kac_asn_position": 1064,
+          "ligand_instance": "G/RJD",
+          "pdb_id": "5QXU",
+          "smiles": "C[C@H]1CN[C@@](C)(CN1C(=O)NCC2CC2)C(=O)NC3CC3",
+          "target_domain_id": "Q6PL18:980-1094"
+        },
+        {
+          "ccd": "K0V",
+          "kac_asn_position": 3007,
+          "ligand_instance": "D/K0V",
+          "pdb_id": "5R4K",
+          "smiles": "COC(=O)C1CCN(CC1)C(=O)NC(C)(C)C",
+          "target_domain_id": "Q12830:2925-3033"
+        },
+        {
+          "ccd": "K3D",
+          "kac_asn_position": 3007,
+          "ligand_instance": "D/K3D",
+          "pdb_id": "5R4N",
+          "smiles": "CCNC(=O)N1CCN(CC1)C(C)=O",
+          "target_domain_id": "Q12830:2925-3033"
+        },
+        {
+          "ccd": "K3D",
+          "kac_asn_position": 1064,
+          "ligand_instance": "B/K3D",
+          "pdb_id": "5R4X",
+          "smiles": "CCNC(=O)N1CCN(CC1)C(C)=O",
+          "target_domain_id": "Q6PL18:980-1094"
+        },
+        {
+          "ccd": "9U4",
+          "kac_asn_position": 140,
+          "ligand_instance": "D/9U4",
+          "pdb_id": "5VZS",
+          "smiles": "CNC(=O)N1CCc2n(nc(N3CCCc4cc(c5cnn(C)c5)c(cc34)C(F)F)c2C1)C6CCOCC6",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "9U4",
+          "kac_asn_position": 140,
+          "ligand_instance": "G/9U4",
+          "pdb_id": "5VZS",
+          "smiles": "CNC(=O)N1CCc2n(nc(N3CCCc4cc(c5cnn(C)c5)c(cc34)C(F)F)c2C1)C6CCOCC6",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "9U4",
+          "kac_asn_position": 1168,
+          "ligand_instance": "B/9U4",
+          "pdb_id": "5W0E",
+          "smiles": "CNC(=O)N1CCc2n(nc(N3CCCc4cc(c5cnn(C)c5)c(cc34)C(F)F)c2C1)C6CCOCC6",
+          "target_domain_id": "Q92793:1084-1194"
+        },
+        {
+          "ccd": "9UG",
+          "kac_asn_position": 1168,
+          "ligand_instance": "E/9UG",
+          "pdb_id": "5W0Q",
+          "smiles": "CNC(=O)N1C[C@@H](C)Oc2cc(C)ccc12",
+          "target_domain_id": "Q92793:1084-1194"
+        },
+        {
+          "ccd": "KVZ",
+          "kac_asn_position": 1064,
+          "ligand_instance": "F/KVZ",
+          "pdb_id": "6S56",
+          "smiles": "CN(C)[S](=O)(=O)c1cc(NC(=O)CN2C(=O)N[C@@]3(CCCc4ccccc34)C2=O)ccc1Cl",
+          "target_domain_id": "Q6PL18:980-1094"
+        },
+        {
+          "ccd": "KVT",
+          "kac_asn_position": 1064,
+          "ligand_instance": "C/KVT",
+          "pdb_id": "6S57",
+          "smiles": "Cc1ccc(NC(=O)CN2C(=O)NC(C)(C)C2=O)cc1[S](=O)(=O)N3CCCCCC3",
+          "target_domain_id": "Q6PL18:980-1094"
+        },
+        {
+          "ccd": "OJH",
+          "kac_asn_position": 1064,
+          "ligand_instance": "G/OJH",
+          "pdb_id": "6YB4",
+          "smiles": "C[C@H]1CCN(C1)[S](=O)(=O)c2cc(NC(=O)CN3C(=O)N[C@](C)(C4CC4)C3=O)ccc2Br",
+          "target_domain_id": "Q6PL18:980-1094"
+        },
+        {
+          "ccd": "7QZ",
+          "kac_asn_position": 433,
+          "ligand_instance": "B/7QZ",
+          "pdb_id": "7RUH",
+          "smiles": "CN1C=C(C=C(NC(=O)Nc2ccccc2F)C1=O)c3cc(N[S](=O)(=O)CC(F)(F)F)c4ccn(c4c3)[C@@](C)(c5ccccn5)c6ccccn6",
+          "target_domain_id": "O60885:348-459"
+        },
+        {
+          "ccd": "7QZ",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/7QZ",
+          "pdb_id": "7RUI",
+          "smiles": "CN1C=C(C=C(NC(=O)Nc2ccccc2F)C1=O)c3cc(N[S](=O)(=O)CC(F)(F)F)c4ccn(c4c3)[C@@](C)(c5ccccn5)c6ccccn6",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "EM0",
+          "kac_asn_position": 140,
+          "ligand_instance": "B/EM0",
+          "pdb_id": "7T3F",
+          "smiles": "CN1Cc2cc(N[S](=O)(=O)c3ccc(F)c(C)c3)ccc2NC1=O",
+          "target_domain_id": "O60885:56-166"
+        },
+        {
+          "ccd": "A1BB8",
+          "kac_asn_position": 216,
+          "ligand_instance": "I/A1BB8",
+          "pdb_id": "9DU1",
+          "smiles": "CCNC(=O)N1CCN(CC1)c2nc(NC3CCN(CC3)C(=O)[C@@H](CCc4ccc(OC)cc4)NC(=O)[C@@H]5CCCCN5C(=O)C(=O)C(C)(C)CC)nc(n2)N(Cc6cnn(C)c6)C7CC7",
+          "target_domain_id": "Q9H8M2:134-242"
+        },
+        {
+          "ccd": "A1BB8",
+          "kac_asn_position": 216,
+          "ligand_instance": "J/A1BB8",
+          "pdb_id": "9DU1",
+          "smiles": "CCNC(=O)N1CCN(CC1)c2nc(NC3CCN(CC3)C(=O)[C@@H](CCc4ccc(OC)cc4)NC(=O)[C@@H]5CCCCN5C(=O)C(=O)C(C)(C)CC)nc(n2)N(Cc6cnn(C)c6)C7CC7",
+          "target_domain_id": "Q9H8M2:134-242"
+        },
+        {
+          "ccd": "A1BB8",
+          "kac_asn_position": 216,
+          "ligand_instance": "L/A1BB8",
+          "pdb_id": "9DU1",
+          "smiles": "CCNC(=O)N1CCN(CC1)c2nc(NC3CCN(CC3)C(=O)[C@@H](CCc4ccc(OC)cc4)NC(=O)[C@@H]5CCCCN5C(=O)C(=O)C(C)(C)CC)nc(n2)N(Cc6cnn(C)c6)C7CC7",
+          "target_domain_id": "Q9H8M2:134-242"
+        },
+        {
+          "ccd": "A1BB8",
+          "kac_asn_position": 216,
+          "ligand_instance": "M/A1BB8",
+          "pdb_id": "9DU1",
+          "smiles": "CCNC(=O)N1CCN(CC1)c2nc(NC3CCN(CC3)C(=O)[C@@H](CCc4ccc(OC)cc4)NC(=O)[C@@H]5CCCCN5C(=O)C(=O)C(C)(C)CC)nc(n2)N(Cc6cnn(C)c6)C7CC7",
+          "target_domain_id": "Q9H8M2:134-242"
+        },
+        {
+          "ccd": "A1BUC",
+          "kac_asn_position": 1132,
+          "ligand_instance": "E/A1BUC",
+          "pdb_id": "9MZA",
+          "smiles": "CNC(=O)COC1=Cc2cc(Nc3nc(ncc3Cl)N4CCC(CC4)C(=O)NCCCCC(=O)N5CCC(CC5)n6nc(N7CCCc8cc(c9cnn(C)c9)c(cc78)C(F)F)c%10CN(CCc6%10)C(=O)NC)cc(OC)c2N(C)C1=O",
+          "target_domain_id": "Q09472:1048-1158"
+        },
+        {
+          "ccd": "A1BUC",
+          "kac_asn_position": 1132,
+          "ligand_instance": "F/A1BUC",
+          "pdb_id": "9MZA",
+          "smiles": "CNC(=O)COC1=Cc2cc(Nc3nc(ncc3Cl)N4CCC(CC4)C(=O)NCCCCC(=O)N5CCC(CC5)n6nc(N7CCCc8cc(c9cnn(C)c9)c(cc78)C(F)F)c%10CN(CCc6%10)C(=O)NC)cc(OC)c2N(C)C1=O",
+          "target_domain_id": "Q09472:1048-1158"
+        },
+        {
+          "ccd": "A1ERJ",
+          "kac_asn_position": 140,
+          "ligand_instance": "C/A1ERJ",
+          "pdb_id": "9VCZ",
+          "smiles": "COc1ccc(NC(=O)Nc2ccc(NC3=C(C)C(=O)CC3)c(Cl)c2)cc1",
+          "target_domain_id": "O60885:56-166"
+        }
+      ],
+      "smarts": "[NX3][CX3](=[OX1])[NX3]"
+    }
+  },
+  "retrieval_date": "2026-10-31",
+  "schema_version": 1,
+  "store_path": "data/structures/structure_evidence.jsonl",
+  "unstandardisable_records": [
+    {
+      "ccd": "QIY",
+      "error": "cannot parse structure (neither SMILES nor molblock): 'CC(C)[C@@H](C(=O)N1C[C@H](O)C[C@H]1C(=O)N[C@@H](CC(=O)NCCOCCOCCOCCNC(=O)C[C@@H]2'",
+      "ligand_instance": "J/QIY",
+      "pdb_id": "8BDS"
+    },
+    {
+      "ccd": "QIY",
+      "error": "cannot parse structure (neither SMILES nor molblock): 'CC(C)[C@@H](C(=O)N1C[C@H](O)C[C@H]1C(=O)N[C@@H](CC(=O)NCCOCCOCCOCCNC(=O)C[C@@H]2'",
+      "ligand_instance": "I/QIY",
+      "pdb_id": "8BDX"
+    },
+    {
+      "ccd": "QIY",
+      "error": "cannot parse structure (neither SMILES nor molblock): 'CC(C)[C@@H](C(=O)N1C[C@H](O)C[C@H]1C(=O)N[C@@H](CC(=O)NCCOCCOCCOCCNC(=O)C[C@@H]2'",
+      "ligand_instance": "J/QIY",
+      "pdb_id": "8BDX"
+    }
+  ]
+}

@@ -32,7 +32,7 @@ from rdkit import Chem
 
 # Version of the committed library file this code expects; bump together with the
 # file (data/chemotypes/motif_library_v{N}.json) on any schema/motif change.
-MOTIF_LIBRARY_VERSION = "1"
+MOTIF_LIBRARY_VERSION = "2"
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 LIBRARY_PATH = REPO_ROOT / "data" / "chemotypes" / f"motif_library_v{MOTIF_LIBRARY_VERSION}.json"
