@@ -413,13 +413,89 @@ def test_dossier_provenance_comes_from_the_supplied_validated_artifacts(
     assert f"library v{load_library().version}" not in dossier
 
 
+def _contract_spec_path(root: Path) -> Path:
+    """Resolve the contract across active, synced, and post-archive layouts."""
+
+    relative = Path("specs/hit-triage-report/spec.md")
+    active = root / "openspec/changes/add-hit-triage-report" / relative
+    if active.is_file():
+        return active
+    canonical = root / "openspec/specs/hit-triage-report/spec.md"
+    if canonical.is_file():
+        return canonical
+    archive_root = root / "openspec/changes/archive"
+    archived = sorted(
+        path
+        for path in archive_root.glob(f"*-add-hit-triage-report/{relative.as_posix()}")
+        if path.is_file()
+    )
+    if len(archived) == 1:
+        return archived[0]
+    if archived:
+        choices = ", ".join(str(path) for path in archived)
+        raise ValueError(f"ambiguous archived hit-triage-report contracts: {choices}")
+    raise FileNotFoundError(
+        "hit-triage-report contract not found in the active change, canonical main "
+        "spec, or exactly one matching archive"
+    )
+
+
+@pytest.mark.parametrize(
+    "present, expected",
+    [
+        (("active", "main", "archive"), "active"),
+        (("main", "archive"), "main"),
+        (("archive",), "archive"),
+    ],
+)
+def test_contract_spec_resolution_priority(tmp_path, present, expected):
+    paths = {
+        "active": (
+            tmp_path
+            / "openspec/changes/add-hit-triage-report/specs/hit-triage-report/spec.md"
+        ),
+        "main": tmp_path / "openspec/specs/hit-triage-report/spec.md",
+        "archive": (
+            tmp_path
+            / "openspec/changes/archive/2026-11-07-add-hit-triage-report"
+            / "specs/hit-triage-report/spec.md"
+        ),
+    }
+    for name in present:
+        paths[name].parent.mkdir(parents=True, exist_ok=True)
+        paths[name].write_text(name, encoding="utf-8")
+    resolved = _contract_spec_path(tmp_path)
+    assert resolved == paths[expected]
+    assert resolved.read_text(encoding="utf-8") == expected
+
+
+def test_contract_spec_resolution_requires_a_candidate(tmp_path):
+    with pytest.raises(FileNotFoundError, match="active change.*canonical main.*archive"):
+        _contract_spec_path(tmp_path)
+
+
+def test_contract_spec_resolution_rejects_ambiguous_archives(tmp_path):
+    for prefix in ("2026-11-07", "2026-11-08"):
+        path = (
+            tmp_path
+            / f"openspec/changes/archive/{prefix}-add-hit-triage-report"
+            / "specs/hit-triage-report/spec.md"
+        )
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(prefix, encoding="utf-8")
+    with pytest.raises(ValueError, match="ambiguous archived.*2026-11-07.*2026-11-08"):
+        _contract_spec_path(tmp_path)
+
+
 def test_spec_class3_deviation_scope_is_exact_and_complete():
     fixture_columns = set(_csv_rows(FIXTURE_PATH)[0])
     exact_columns = set(CLASS1_COLUMNS) | set(EXACT_CHEMBL_CENSUS_COLUMNS)
     assert fixture_columns == exact_columns | {"motifs"} | CLASS3_MEASURED_COLUMNS
     assert exact_columns.isdisjoint(CLASS3_MEASURED_COLUMNS)
 
-    spec = SPEC_PATH.read_text(encoding="utf-8")
+    spec_path = _contract_spec_path(REPO_ROOT)
+    assert spec_path == SPEC_PATH  # The pre-archive repository uses the active contract.
+    spec = spec_path.read_text(encoding="utf-8")
     requirement = spec.split("### Requirement: Ranked table and written dossier", 1)[1]
     normalised = " ".join(requirement.split())
     class3_sentences = [

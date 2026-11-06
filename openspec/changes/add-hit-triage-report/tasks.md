@@ -86,3 +86,6 @@
 - [x] 9.3 Regenerate the live census and deterministic CSV/dossier; verify anchors,
       ablation, byte-stability, hashes, UUID/credential hygiene, full offline suite,
       strict OpenSpec validation, and `git diff --check`
+- [x] 9.4 R2 scope-disclosure and archive-path test guards: actual-scope wording;
+      active → main → unambiguous-archive contract resolution with synthetic
+      priority/fallback and missing/ambiguous failure coverage
