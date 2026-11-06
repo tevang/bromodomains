@@ -494,7 +494,10 @@ def test_spec_class3_deviation_scope_is_exact_and_complete():
     assert exact_columns.isdisjoint(CLASS3_MEASURED_COLUMNS)
 
     spec_path = _contract_spec_path(REPO_ROOT)
-    assert spec_path == SPEC_PATH  # The pre-archive repository uses the active contract.
+    assert spec_path in {
+        SPEC_PATH,
+        REPO_ROOT / "openspec/specs/hit-triage-report/spec.md",
+    }  # Canonical main is the valid synced contract location after archival.
     spec = spec_path.read_text(encoding="utf-8")
     requirement = spec.split("### Requirement: Ranked table and written dossier", 1)[1]
     normalised = " ".join(requirement.split())
