@@ -10,6 +10,7 @@ from bromodomain_triage.triage.evidence import ExactStructureEvidence
 from bromodomain_triage.triage.tiers import (
     CitationError,
     evaluate_tier,
+    nearest_neighbours,
     nearest_tanimoto,
 )
 
@@ -148,6 +149,51 @@ def test_high_nn_without_containment_is_not_b_and_nn_is_still_reported():
     assert nearest_tanimoto(_row(chembl=(0, 0.99)), "pdb") == 0.2
 
 
+@pytest.mark.parametrize(
+    "pdb, chembl",
+    [
+        ((2, 0.20), (0, 0.90)),
+        ((0, 0.90), (1, 0.20)),
+    ],
+)
+def test_cross_set_containment_and_max_nn_never_combine_for_b(pdb, chembl):
+    row = _row(pdb=pdb, chembl=chembl)
+    # This is the invalid alternative rule: either set contributes containment,
+    # while the maximum NN may come from the other set. It must stay non-vacuous.
+    assert any(row["sets"][name]["containment"]["n_total"] for name in ("pdb", "chembl"))
+    assert max(nearest_tanimoto(row, name) for name in ("pdb", "chembl")) >= 0.35
+    decision = evaluate_tier(row, screen_evidence_ref=SCREEN)
+    assert decision.tier == "D"
+    assert decision.qualifying_sets == ()
+
+
+def test_nn_order_is_score_descending_then_id_and_cites_that_same_binder():
+    row = _row(pdb=(1, 0.2))
+    row["sets"]["pdb"]["nearest_neighbours"] = [
+        {"binder_compound_id": "b-high", "tanimoto": 0.9},
+        {"binder_compound_id": "z-low", "tanimoto": 0.4},
+        {"binder_compound_id": "a-high", "tanimoto": 0.9},
+    ]
+    refs = {
+        "pdb": {
+            "a-high": [_ref("a-high-cite")],
+            "b-high": [_ref("b-high-cite")],
+        }
+    }
+    decision = evaluate_tier(
+        row, nearest_evidence_refs=refs, screen_evidence_ref=SCREEN
+    )
+    assert nearest_tanimoto(row, "pdb") == 0.9
+    assert [n["binder_compound_id"] for n in nearest_neighbours(row, "pdb")] == [
+        "a-high",
+        "b-high",
+        "z-low",
+    ]
+    cited = {ref["provenance_ref"] for ref in decision.evidence_refs}
+    assert "a-high-cite" in cited
+    assert "b-high-cite" not in cited
+
+
 def test_pdb_only_ablation_removes_only_chembl_b_support():
     decision = evaluate_tier(
         _row(pdb=(0, 0.47), chembl=(1, 0.51)),
@@ -159,6 +205,22 @@ def test_pdb_only_ablation_removes_only_chembl_b_support():
     )
     assert decision.tier == "C"
     assert set(decision.nn_tanimoto) == {"pdb"}
+
+
+def test_uncited_true_highest_nn_cannot_downgrade_to_c_or_use_lower_cited_nn():
+    row = _row(pdb=(1, 0.9))
+    row["sets"]["pdb"]["nearest_neighbours"] = [
+        {"binder_compound_id": "uncited-highest", "tanimoto": 0.9},
+        {"binder_compound_id": "cited-lower", "tanimoto": 0.8},
+    ]
+    with pytest.raises(CitationError, match="highest-NN binder uncited-highest"):
+        evaluate_tier(
+            row,
+            motifs=[MOTIF],
+            motif_evidence_refs=MOTIF_REFS,
+            nearest_evidence_refs={"pdb": {"cited-lower": [_ref("lower-cite")]}},
+            screen_evidence_ref=SCREEN,
+        )
 
 
 @pytest.mark.parametrize("kind", ["containment", "nearest", "motif", "screen"])

@@ -30,7 +30,7 @@ from bromodomain_triage.chemotypes.matches import FIXTURE_HITS_CSV
 REPO_ROOT = Path(__file__).resolve().parents[3]
 CHEMBL_LOOKUP_PATH = REPO_ROOT / "data" / "triage" / "disclosed_hit_chembl_lookup.json"
 CHEMBL_API_BASE = "https://www.ebi.ac.uk/chembl/api/data"
-CACHE_SCHEMA_VERSION = 1
+CACHE_SCHEMA_VERSION = 2
 
 CENSUS_ANCHORS: Mapping[str, tuple[str | None, int]] = {
     "Plate 4 B5": (None, 0),
@@ -101,41 +101,91 @@ def _lookup_exact_molecule(
     compound_id: str,
     request: Callable[[str], bytes],
 ) -> tuple[str | None, dict]:
-    url = (
-        f"{CHEMBL_API_BASE}/molecule.json?molecule_structures__canonical_smiles__exact="
-        f"{quote(smiles, safe='')}&limit=100"
+    """Resolve by both SMILES and full InChIKey, then verify every unique ID locally."""
+
+    query_specs = (
+        (
+            "canonical_smiles_exact",
+            "molecule_structures__canonical_smiles__exact",
+            smiles,
+        ),
+        (
+            "standard_inchikey",
+            "molecule_structures__standard_inchi_key",
+            compound_id,
+        ),
     )
-    candidates, _ = _molecule_candidates(_json_document(request(url), url), url)
-    candidate_ids = sorted(
-        str(molecule.get("molecule_chembl_id"))
-        for molecule in candidates
-        if molecule.get("molecule_chembl_id") is not None
-    )
+    candidates_by_id: dict[str, dict] = {}
+    query_audits: dict[str, dict] = {}
+    for query_name, parameter, value in query_specs:
+        url = (
+            f"{CHEMBL_API_BASE}/molecule.json?{parameter}={quote(value, safe='')}&limit=100"
+        )
+        candidates, _ = _molecule_candidates(_json_document(request(url), url), url)
+        candidate_ids = sorted(
+            str(molecule["molecule_chembl_id"])
+            for molecule in candidates
+            if molecule.get("molecule_chembl_id") is not None
+        )
+        query_audits[query_name] = {
+            "query_url": url,
+            "candidate_molecule_chembl_ids": candidate_ids,
+        }
+        for molecule in candidates:
+            chembl_id = molecule.get("molecule_chembl_id")
+            if chembl_id is None:
+                continue
+            chembl_id = str(chembl_id)
+            previous = candidates_by_id.setdefault(chembl_id, molecule)
+            previous_structures = previous.get("molecule_structures")
+            structures = molecule.get("molecule_structures")
+            previous_smiles = (
+                previous_structures.get("canonical_smiles")
+                if isinstance(previous_structures, dict)
+                else None
+            )
+            candidate_smiles = (
+                structures.get("canonical_smiles") if isinstance(structures, dict) else None
+            )
+            if previous_smiles != candidate_smiles:
+                raise SourceError(
+                    f"ChEMBL molecule {chembl_id} has conflicting structures across dual queries"
+                )
+
     exact_ids: set[str] = set()
-    for molecule in candidates:
-        chembl_id = molecule.get("molecule_chembl_id")
+    for chembl_id, molecule in sorted(candidates_by_id.items()):
         structures = molecule.get("molecule_structures")
         candidate_smiles = structures.get("canonical_smiles") if isinstance(structures, dict) else None
-        if not chembl_id or not candidate_smiles:
+        if not candidate_smiles:
             continue
         try:
             candidate_id = standardise_structure(str(candidate_smiles)).inchikey
         except Exception as exc:
             raise SourceError(
-                f"{url}: cannot standardise returned molecule {chembl_id}: {exc}"
+                f"dual molecule lookup: cannot standardise returned molecule {chembl_id}: {exc}"
             ) from exc
         if candidate_id == compound_id:
-            exact_ids.add(str(chembl_id))
+            exact_ids.add(chembl_id)
     if len(exact_ids) > 1:
         raise SourceError(
-            f"{url}: exact standardised structure maps ambiguously to {sorted(exact_ids)}"
+            "dual molecule lookup: exact standardised structure maps ambiguously to "
+            f"{sorted(exact_ids)}"
         )
+
+    matched_by: list[str] = []
+    for query_name, audit in query_audits.items():
+        matched = bool(exact_ids.intersection(audit["candidate_molecule_chembl_ids"]))
+        audit["match_status"] = (
+            "exact_standardised_parent_match" if matched else "no_exact_standardised_parent_match"
+        )
+        if matched:
+            matched_by.append(query_name)
     chembl_id = next(iter(exact_ids)) if exact_ids else None
-    status = "matched" if chembl_id else "no_exact_standardised_parent_match"
     return chembl_id, {
-        "match_status": status,
-        "candidate_molecule_chembl_ids": candidate_ids,
-        "molecule_query_url": url,
+        "match_status": "matched" if chembl_id else "no_exact_standardised_parent_match",
+        "matched_by": matched_by,
+        "candidate_molecule_chembl_ids": sorted(candidates_by_id),
+        "queries": query_audits,
     }
 
 
@@ -238,6 +288,37 @@ def load_chembl_lookup(path: str | Path = CHEMBL_LOOKUP_PATH) -> dict:
         audit = lookup.get("match_audit")
         if not isinstance(audit, dict) or not audit.get("match_status"):
             raise ValueError(f"ChEMBL census cache entry {hit} lacks its match audit")
+        queries = audit.get("queries")
+        if not isinstance(queries, dict) or set(queries) != {
+            "canonical_smiles_exact",
+            "standard_inchikey",
+        }:
+            raise ValueError(f"ChEMBL census cache entry {hit} lacks its dual-query audit")
+        audited_candidates: set[str] = set()
+        matched_queries: list[str] = []
+        for query_name, query_audit in queries.items():
+            if not isinstance(query_audit, dict):
+                raise ValueError(f"ChEMBL census cache entry {hit} has an invalid query audit")
+            candidates = query_audit.get("candidate_molecule_chembl_ids")
+            status = query_audit.get("match_status")
+            if (
+                not query_audit.get("query_url")
+                or not isinstance(candidates, list)
+                or any(not isinstance(candidate, str) for candidate in candidates)
+                or status
+                not in {"exact_standardised_parent_match", "no_exact_standardised_parent_match"}
+            ):
+                raise ValueError(f"ChEMBL census cache entry {hit} has an incomplete query audit")
+            audited_candidates.update(candidates)
+            if status == "exact_standardised_parent_match":
+                matched_queries.append(query_name)
+        if audit.get("candidate_molecule_chembl_ids") != sorted(audited_candidates):
+            raise ValueError(f"ChEMBL census cache entry {hit} has inconsistent query candidates")
+        if audit.get("matched_by") != sorted(matched_queries):
+            raise ValueError(f"ChEMBL census cache entry {hit} has inconsistent query match statuses")
+        expected_status = "matched" if lookup["chembl_id"] else "no_exact_standardised_parent_match"
+        if audit["match_status"] != expected_status or bool(matched_queries) != bool(lookup["chembl_id"]):
+            raise ValueError(f"ChEMBL census cache entry {hit} has an inconsistent match status")
         if lookup["chembl_id"] is None and lookup["chembl_activity_records"] != 0:
             raise ValueError(f"no-match ChEMBL census entry {hit} has activity records")
     return document

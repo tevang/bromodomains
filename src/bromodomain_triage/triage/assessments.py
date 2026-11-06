@@ -82,6 +82,7 @@ class TriageReport:
     best_measured_hit: str | None
     best_supported_hit: str
     claim_refs: Mapping[str, tuple[dict, ...]]
+    allowed_sets: tuple[str, ...] = ("pdb", "chembl")
 
 
 def calculate_descriptors(smiles: str) -> Descriptors:
@@ -159,7 +160,9 @@ def build_assessments(
             + [ref for display in motifs for ref in motif_ref_map[display.motif_id]]
         )
         direct = direct_pose_refs(ledger, compound_id, seed)
-        nearest_refs = nearest_ledger_refs(match_row, ledger, allowed_sets)
+        nearest_refs = nearest_ledger_refs(
+            match_row, ledger, allowed_sets, include_all_neighbours=True
+        )
         decision = evaluate_tier(
             match_row,
             motifs=motifs,
@@ -173,20 +176,18 @@ def build_assessments(
         next_experiment = derive_next_experiment(
             decision, match_row, structure, nearest_refs, strength.screen_evidence_ref
         )
-        all_nearest_refs = nearest_ledger_refs(
-            match_row, ledger, ("pdb", "chembl")
-        )
+        all_nearest_refs = nearest_ledger_refs(match_row, ledger, allowed_sets)
         match_refs = unique_refs(
             [strength.screen_evidence_ref, *direct]
             + [
                 ref
-                for name in ("pdb", "chembl")
+                for name in allowed_sets
                 for refs in all_nearest_refs.get(name, {}).values()
                 for ref in refs
             ]
             + [
                 ref
-                for name in ("pdb", "chembl")
+                for name in allowed_sets
                 for ref in _containment_refs(match_row, name)
             ]
         )
@@ -214,11 +215,18 @@ def build_assessments(
     return tuple(assessments)
 
 
-def assemble_report(assessments: Sequence[HitAssessment]) -> TriageReport:
+def assemble_report(
+    assessments: Sequence[HitAssessment], *, allowed_sets: Sequence[str] = ("pdb", "chembl")
+) -> TriageReport:
     """Add measured/best-supported separation and the complete claim-ref map."""
 
     if len(assessments) != 8:
         raise ValueError("the disclosed triage report requires exactly eight hits")
+    scope = tuple(allowed_sets)
+    if not scope or any(name not in {"pdb", "chembl"} for name in scope):
+        raise ValueError("allowed_sets must be a non-empty subset of ('pdb', 'chembl')")
+    if any(set(assessment.tier.nn_tanimoto) != set(scope) for assessment in assessments):
+        raise ValueError("assessment tier metrics do not match the requested report scope")
     ranked = sorted(
         assessments,
         key=lambda assessment: (
@@ -296,6 +304,7 @@ def assemble_report(assessments: Sequence[HitAssessment]) -> TriageReport:
         best_measured_hit,
         best_supported.hit,
         claims,
+        scope,
     )
 
 

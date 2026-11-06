@@ -74,3 +74,15 @@
 - [x] 8.3 PDB-only ablation test: E6 and F8 demote to C, all else unchanged
 - [x] 8.4 Final checks: `~/.local/bin/uv run pytest -q -m "not online"` green;
       `openspec validate add-hit-triage-report --strict --no-interactive` clean
+
+## 9. Round-1 review corrections
+
+- [x] 9.1 D1–D4: dual-query ChEMBL identity with auditable dual absence and transport
+      failure propagation; cross-set negatives; deterministic NN/citation selection;
+      fail-hard tier citations distinct from cited next-experiment analogue selection
+- [x] 9.2 D5–D9 and G1: scope-safe PDB-only rendering; artefact-derived provenance;
+      corrected whole-record counterfactual; fresh-row acceptance and committed-match
+      motif assertions; exact two-column CLASS-3 specification allowance
+- [x] 9.3 Regenerate the live census and deterministic CSV/dossier; verify anchors,
+      ablation, byte-stability, hashes, UUID/credential hygiene, full offline suite,
+      strict OpenSpec validation, and `git diff --check`

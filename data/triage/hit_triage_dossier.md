@@ -3,6 +3,7 @@
 ## Acceptance triage
 
 Eight disclosed hits are assigned in evaluator order A→B→C→D. Rows are ranked by tier and then maximum reported nearest-neighbour evidence; nearest neighbour scores are rounded only for display. Each evidence-facing claim below carries stable ledger content keys under its hit section.
+Binder-set scope: `pdb + chembl`; excluded binder metrics, census context, and citations are omitted.
 
 | Hit | Tier | Motifs | NN PDB | NN ChEMBL | Substructure PDB | Substructure ChEMBL | KD (µM) | LE (kcal/mol/HA) |
 |---|---|---|---:|---:|---:|---:|---:|---:|
@@ -75,7 +76,7 @@ Citations:
 - **Recognised motifs:** aryl sulfonamide.
 - **PDB exact lookup:** bromodomain=none; non-bromodomain=none; promiscuity flag=none. Cache basis=pfam_membership, retrieved 2026-10-31.
 - **Binder metrics:** PDB containment=0, NN=0.229508; ChEMBL active-universe containment=1, NN=0.341463. MMP totals are context only (0 PDB, 1 ChEMBL) and never tier inputs.
-- **Disclosed-hit ChEMBL census:** CHEMBL4547512, 6 activity records.
+- **Disclosed-hit ChEMBL census:** CHEMBL4547512, 6 activity records (full-universe compound context, not an additional scoped tier metric).
 - **Measured strength:** no KD in the sanctioned screen extract.
 - **Tier citations:**
   - `direct_measurement|internal_plate_well:DSI-2026-01/Plate 1/E7|OLFVKJUZBCQROA-UHFFFAOYSA-N|Q5A4W8:383-494|observable=weighted CSP`
@@ -102,7 +103,7 @@ Citations:
 - **Recognised motifs:** thiazole/thiadiazole amide; urea.
 - **PDB exact lookup:** bromodomain=none; non-bromodomain=none; promiscuity flag=none. Cache basis=pfam_membership, retrieved 2026-10-31.
 - **Binder metrics:** PDB containment=0, NN=0.276316; ChEMBL active-universe containment=0, NN=0.276316. MMP totals are context only (0 PDB, 0 ChEMBL) and never tier inputs.
-- **Disclosed-hit ChEMBL census:** none, 0 activity records.
+- **Disclosed-hit ChEMBL census:** none, 0 activity records (full-universe compound context, not an additional scoped tier metric).
 - **Measured strength:** KD 1.138 ± 0.124 mM (1138.0 µM); LE 0.287 kcal/mol/HA, derived from the committed extract at 298.15 K and kept separate from tier.
 - **Tier citations:**
   - `direct_measurement|internal_plate_well:DSI-2026-01/Plate 11/D6|QLTVHUVZTYCCNJ-UHFFFAOYSA-N|Q5A4W8:383-494|observable=weighted CSP`
@@ -131,7 +132,7 @@ Citations:
 - **Recognised motifs:** none.
 - **PDB exact lookup:** bromodomain=none; non-bromodomain=5RW0; promiscuity flag=none. Cache basis=pfam_membership, retrieved 2026-10-31.
 - **Binder metrics:** PDB containment=0, NN=0.283582; ChEMBL active-universe containment=0, NN=0.283784. MMP totals are context only (0 PDB, 0 ChEMBL) and never tier inputs.
-- **Disclosed-hit ChEMBL census:** none, 0 activity records.
+- **Disclosed-hit ChEMBL census:** none, 0 activity records (full-universe compound context, not an additional scoped tier metric).
 - **Measured strength:** no KD in the sanctioned screen extract.
 - **Tier citations:**
   - `direct_measurement|internal_plate_well:DSI-2026-01/Plate 2/B8|VIPXLPYFNQHHKS-WPRPVWTQSA-N|Q5A4W8:383-494|observable=weighted CSP`
@@ -153,7 +154,7 @@ Citations:
 - **Recognised motifs:** acetamido-aryl.
 - **PDB exact lookup:** bromodomain=5R4Z; non-bromodomain=5QIA;5QRT;5RB0;7H2R; promiscuity flag=appears in ≥3 unrelated fragment campaigns. Cache basis=pfam_membership, retrieved 2026-10-31.
 - **Binder metrics:** PDB containment=1, NN=1.000000; ChEMBL active-universe containment=1, NN=0.420000. MMP totals are context only (2 PDB, 10 ChEMBL) and never tier inputs.
-- **Disclosed-hit ChEMBL census:** none, 0 activity records.
+- **Disclosed-hit ChEMBL census:** none, 0 activity records (full-universe compound context, not an additional scoped tier metric).
 - **Measured strength:** no KD in the sanctioned screen extract.
 - **Tier citations:**
   - `direct_measurement|internal_plate_well:DSI-2026-01/Plate 4/B5|ZDALGCTWWSVNDR-UHFFFAOYSA-N|Q5A4W8:383-494|observable=weighted CSP`
@@ -177,7 +178,7 @@ Citations:
 - **Recognised motifs:** 1-methyl-pyrazole.
 - **PDB exact lookup:** bromodomain=none; non-bromodomain=none; promiscuity flag=none. Cache basis=pfam_membership, retrieved 2026-10-31.
 - **Binder metrics:** PDB containment=2, NN=0.279070; ChEMBL active-universe containment=20, NN=0.350877. MMP totals are context only (0 PDB, 0 ChEMBL) and never tier inputs.
-- **Disclosed-hit ChEMBL census:** none, 0 activity records.
+- **Disclosed-hit ChEMBL census:** none, 0 activity records (full-universe compound context, not an additional scoped tier metric).
 - **Measured strength:** no KD in the sanctioned screen extract.
 - **Tier citations:**
   - `direct_measurement|internal_plate_well:DSI-2026-01/Plate 4/E6|QQCDAMDAERICSZ-UHFFFAOYSA-N|Q5A4W8:383-494|observable=weighted CSP`
@@ -255,7 +256,7 @@ Citations:
 - **Recognised motifs:** none.
 - **PDB exact lookup:** bromodomain=none; non-bromodomain=7HU1; promiscuity flag=none. Cache basis=pfam_membership, retrieved 2026-10-31.
 - **Binder metrics:** PDB containment=0, NN=0.272727; ChEMBL active-universe containment=0, NN=0.267857. MMP totals are context only (0 PDB, 3 ChEMBL) and never tier inputs.
-- **Disclosed-hit ChEMBL census:** none, 0 activity records.
+- **Disclosed-hit ChEMBL census:** none, 0 activity records (full-universe compound context, not an additional scoped tier metric).
 - **Measured strength:** no KD in the sanctioned screen extract.
 - **Tier citations:**
   - `direct_measurement|internal_plate_well:DSI-2026-01/Plate 4/F6|MBLSTDCRYDGJKF-UHFFFAOYSA-N|Q5A4W8:383-494|observable=weighted CSP`
@@ -274,7 +275,7 @@ Citations:
 - **Recognised motifs:** N-methyl/NH amide (acetyl-lysine mimic).
 - **PDB exact lookup:** bromodomain=none; non-bromodomain=5QJT;7H3N;7HKM;7IM4; promiscuity flag=appears in ≥3 unrelated fragment campaigns. Cache basis=pfam_membership, retrieved 2026-10-31.
 - **Binder metrics:** PDB containment=0, NN=0.425000; ChEMBL active-universe containment=1, NN=0.291667. MMP totals are context only (0 PDB, 0 ChEMBL) and never tier inputs.
-- **Disclosed-hit ChEMBL census:** none, 0 activity records.
+- **Disclosed-hit ChEMBL census:** none, 0 activity records (full-universe compound context, not an additional scoped tier metric).
 - **Measured strength:** no KD in the sanctioned screen extract.
 - **Tier citations:**
   - `direct_measurement|internal_plate_well:DSI-2026-01/Plate 5/E9|PUIJVJNJITYIIM-UHFFFAOYSA-N|Q5A4W8:383-494|observable=weighted CSP`
@@ -303,7 +304,7 @@ Citations:
 - **Recognised motifs:** N-methyl/NH amide (acetyl-lysine mimic); aryl sulfonamide.
 - **PDB exact lookup:** bromodomain=none; non-bromodomain=5S39;5S5N;7G95;7HMM;7IMS; promiscuity flag=appears in ≥3 unrelated fragment campaigns. Cache basis=pfam_membership, retrieved 2026-10-31.
 - **Binder metrics:** PDB containment=0, NN=0.472222; ChEMBL active-universe containment=6, NN=0.511628. MMP totals are context only (2 PDB, 6 ChEMBL) and never tier inputs.
-- **Disclosed-hit ChEMBL census:** CHEMBL67676, 4 activity records.
+- **Disclosed-hit ChEMBL census:** CHEMBL67676, 4 activity records (full-universe compound context, not an additional scoped tier metric).
 - **Measured strength:** no KD in the sanctioned screen extract.
 - **Tier citations:**
   - `direct_measurement|internal_plate_well:DSI-2026-01/Plate 5/F8|CTDFBRMMEMHBEO-UHFFFAOYSA-N|Q5A4W8:383-494|observable=weighted CSP`
@@ -342,6 +343,7 @@ Citations:
 ## ChEMBL CLASS-3 scope and drift
 
 The tierer uses the committed active ChEMBL universe. Compound IDs and whole-ChEMBL activity totals come from the separate exact-structure `disclosed_hit_chembl_lookup.json` census. The whole-record comparison includes every seeded-target activity row with SMILES and no pActivity/ledger-status gate; it is reported beside the fixture and active-universe values, never substituted into tiering.
+If whole-record measurements were instead used as tier inputs, they would additionally promote exactly Plate 1 E7 and Plate 5 E9 to B. That alternative is not implemented: both remain C under the committed active-universe inputs.
 
 | Hit | Fixture NN | Active NN | Whole-record NN | Fixture containment | Active containment | Whole-record containment | Whole-record deviation |
 |---|---:|---:|---:|---:|---:|---:|---|
@@ -360,5 +362,6 @@ The tierer uses the committed active ChEMBL universe. Compound IDs and whole-ChE
 - Direct A evidence is restricted to seeded-domain `structural_pose` rows. Non-bromodomain exact-cache entries are promiscuity context, never A support.
 - Strength values are read only from `data/ingest/disclosed_hit_screen_extract.csv`; LE = |RT ln(KD in M)|/HA at 298.15 K. Strength never feeds tier assignment.
 - Motifs are most-specific-suppressed display labels from library v2; every label resolves to retained `contacts_kac_asn=true` store justifications.
-- Match census fingerprint: `754e8bcbf832c07f6faabe6a79a45fedc009d2764af358babd4c5329ac1af060`; library version `2`; census retrieval date `2026-10-31`. ChEMBL compound census is pinned in `data/triage/disclosed_hit_chembl_lookup.json` (2026-11-06, CC-BY-SA-3.0).
+- Match census fingerprint: `754e8bcbf832c07f6faabe6a79a45fedc009d2764af358babd4c5329ac1af060`; library version `2`; census retrieval date `2026-10-31`.
+- ChEMBL compound census is pinned in `data/triage/disclosed_hit_chembl_lookup.json`; retrieval date `2026-11-06`; licence: ChEMBL data is made available on a Creative Commons Attribution-Share Alike 3.0 Unported License (CC-BY-SA-3.0, www.ebi.ac.uk/chembl/about).
 - The triage assessor performs no network access and appends no public evidence. A fresh offline replay supplies ledger rows for the post-render citation gate. Stable content keys, not environment-local UUIDs, are rendered.

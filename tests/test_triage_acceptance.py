@@ -3,18 +3,27 @@
 from __future__ import annotations
 
 import csv
+import io
 import json
+import re
+from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from bromodomain_triage.chemistry import CompoundRegistry
 from bromodomain_triage.chemistry import init_db as init_registry
-from bromodomain_triage.chemotypes.matches import replay_stores_into_ledger
+from bromodomain_triage.chemotypes.library import load_library
+from bromodomain_triage.chemotypes.matches import (
+    replay_stores_into_ledger,
+    resolve_evidence_refs,
+)
 from bromodomain_triage.ledger import Ledger
 from bromodomain_triage.ledger import init_db as init_ledger
-from bromodomain_triage.triage.evidence import resolve_claim_citations
+from bromodomain_triage.triage.chembl_census import load_chembl_lookup
+from bromodomain_triage.triage.evidence import load_match_rows, resolve_claim_citations
 from bromodomain_triage.triage.pipeline import (
     CSV_PATH,
     DOSSIER_PATH,
@@ -23,7 +32,10 @@ from bromodomain_triage.triage.pipeline import (
 )
 from bromodomain_triage.triage.render import (
     REPORT_COLUMNS,
+    render_csv,
+    render_dossier,
     render_validated_report,
+    report_columns,
 )
 from bromodomain_triage.triage.tiers import CitationError
 
@@ -37,6 +49,15 @@ FIXTURE_PATH = (
 DRIFT_PATH = REPO_ROOT / "data" / "triage" / "chembl_binder_universe_measurement.json"
 MOTIF_SCAN_PATH = REPO_ROOT / "data" / "triage" / "motif_justification_scan.json"
 FEASIBILITY_NOTES_PATH = REPO_ROOT / "data" / "triage" / "feasibility_notes.md"
+SPEC_PATH = (
+    REPO_ROOT
+    / "openspec"
+    / "changes"
+    / "add-hit-triage-report"
+    / "specs"
+    / "hit-triage-report"
+    / "spec.md"
+)
 
 CLASS1_COLUMNS = (
     "hit",
@@ -54,6 +75,8 @@ CLASS1_COLUMNS = (
     "evidence_tier",
     "promiscuity_flag",
 )
+EXACT_CHEMBL_CENSUS_COLUMNS = ("chembl_id", "chembl_activity_records")
+CLASS3_MEASURED_COLUMNS = {"nn_tanimoto_ChEMBL", "is_substructure_of_ChEMBL_BRD"}
 EXPECTED_RANK = [
     "Plate 4 B5",
     "Plate 5 F8",
@@ -170,6 +193,18 @@ def test_class1_committed_csv_matches_every_normative_fixture_cell():
     assert "5R4Z/GWA/A" in dossier
 
 
+def test_every_class1_cell_is_asserted_directly_from_fresh_report_rows(fresh_acceptance):
+    fixture = _by_hit(_csv_rows(FIXTURE_PATH))
+    fresh_rows = _csv_rows(fresh_acceptance["csv_path"])
+    fresh = _by_hit(fresh_rows)
+    assert set(fixture) == set(fresh)
+    for hit in fixture:
+        for column in CLASS1_COLUMNS + EXACT_CHEMBL_CENSUS_COLUMNS:
+            assert fresh[hit][column] == fixture[hit][column], (
+                f"fresh CLASS-1/census mismatch: {hit} / {column}"
+            )
+
+
 def test_class2_motif_cells_match_after_display_normalisation():
     fixture = _by_hit(_csv_rows(FIXTURE_PATH))
     actual = _by_hit(_csv_rows(CSV_PATH))
@@ -215,9 +250,24 @@ def test_class3_census_cells_and_per_cell_drift_notes():
     assert {
         hit for hit, cell in drift.items() if cell["containment_reproduced"]
     } == {"Plate 11 D6", "Plate 2 B8", "Plate 4 F6"}
+    whole_record_qualifying = {
+        hit
+        for hit, cell in drift.items()
+        if cell["whole_record_is_substructure_of_ChEMBL_BRD"] >= 1
+        and float(cell["whole_record_nn_tanimoto_ChEMBL"]) >= 0.35
+    }
+    assert {
+        hit for hit in whole_record_qualifying if EXPECTED_TIERS[hit] not in {"A", "B"}
+    } == {"Plate 1 E7", "Plate 5 E9"}
+    assert drift["Plate 1 E7"]["whole_record_is_substructure_of_ChEMBL_BRD"] == 14
+    assert float(drift["Plate 1 E7"]["whole_record_nn_tanimoto_ChEMBL"]) == 0.405405
+    assert drift["Plate 5 E9"]["whole_record_is_substructure_of_ChEMBL_BRD"] == 13
+    assert float(drift["Plate 5 E9"]["whole_record_nn_tanimoto_ChEMBL"]) == 0.384615
 
     dossier = DOSSIER_PATH.read_text(encoding="utf-8")
     assert "never substituted into tiering" in dossier
+    assert "additionally promote exactly Plate 1 E7 and Plate 5 E9 to B" in dossier
+    assert "both remain C under the committed active-universe inputs" in dossier
     drift_dossier = dossier.split("## ChEMBL CLASS-3 scope and drift", 1)[1]
     for hit, cell in drift.items():
         expected_whole = f"{float(cell['whole_record_nn_tanimoto_ChEMBL']):.6f}"
@@ -242,7 +292,12 @@ def test_fresh_replay_citation_gate_and_byte_stable_pipeline_rerun(fresh_accepta
     with Ledger(fresh_acceptance["ledger_path"]) as ledger:
         resolved = resolve_claim_citations(ledger, report.claim_refs)
         assert set(resolved) == set(report.claim_refs)
-        assert all(row_ids and all(row_ids) for row_ids in resolved.values())
+        assert all(row_ids for row_ids in resolved.values())
+        per_reference = resolve_evidence_refs(
+            ledger,
+            [ref for refs in report.claim_refs.values() for ref in refs],
+        )
+        assert all(len(row_ids) == 1 for _, row_ids in per_reference)
         # The gate returns local IDs only for validation; committed text uses keys.
         dossier = fresh_acceptance["dossier_path"].read_text(encoding="utf-8")
         assert all(
@@ -287,6 +342,8 @@ def test_post_render_gate_rejects_an_unresolvable_claim(fresh_acceptance):
 def test_pdb_only_ablation_demotes_exactly_e6_and_f8(fresh_acceptance):
     with Ledger(fresh_acceptance["ledger_path"]) as ledger:
         ablated = build_triage_report(ledger, allowed_sets=("pdb",))
+        ablated_csv, ablated_dossier = render_validated_report(ablated, ledger)
+    assert ablated.allowed_sets == ("pdb",)
     tiers = {assessment.hit: assessment.tier.tier for assessment in ablated.assessments}
     assert tiers == {**EXPECTED_TIERS, "Plate 4 E6": "C", "Plate 5 F8": "C"}
     changed = {
@@ -300,3 +357,76 @@ def test_pdb_only_ablation_demotes_exactly_e6_and_f8(fresh_acceptance):
         for assessment in ablated.assessments
         if assessment.next_experiment is not None
     } == {"Plate 4 B5"}
+
+    reader = csv.DictReader(io.StringIO(ablated_csv))
+    rows = list(reader)
+    assert len(rows) == 8
+    assert set(reader.fieldnames or ()) == set(report_columns(("pdb",)))
+    excluded = {
+        "nn_tanimoto_ChEMBL",
+        "is_substructure_of_ChEMBL_BRD",
+        "chembl_id",
+        "chembl_activity_records",
+    }
+    assert excluded.isdisjoint(reader.fieldnames or ())
+    assert render_csv(ablated) == ablated_csv
+    assert all(
+        ref["provenance_kind"] != "chembl_activity_id"
+        for refs in ablated.claim_refs.values()
+        for ref in refs
+    )
+    assert "chembl_activity_id" not in ablated_dossier
+    assert "ChEMBL active-universe containment" not in ablated_dossier
+    assert "Disclosed-hit ChEMBL census" not in ablated_dossier
+    assert "ChEMBL CLASS-3 scope and drift" not in ablated_dossier
+    assert "CHEMBL67676" not in ablated_csv + ablated_dossier
+
+
+def test_dossier_provenance_comes_from_the_supplied_validated_artifacts(
+    fresh_acceptance, monkeypatch
+):
+    match_rows = deepcopy(load_match_rows())
+    for row in match_rows.values():
+        row["library_version"] = "test-library-version"
+        row["census_date"] = "2099-01-02"
+    census = deepcopy(load_chembl_lookup())
+    census["retrieval_date"] = "2099-03-04"
+    census["licence"] = "test validated census licence"
+    monkeypatch.setattr(
+        "bromodomain_triage.triage.render.load_match_rows", lambda: match_rows
+    )
+    monkeypatch.setattr(
+        "bromodomain_triage.triage.render.load_library",
+        lambda: SimpleNamespace(version="test-library-version"),
+    )
+    monkeypatch.setattr(
+        "bromodomain_triage.triage.render.load_chembl_lookup", lambda: census
+    )
+    dossier = render_dossier(fresh_acceptance["report"])
+    assert "library vtest-library-version" in dossier
+    assert "library version `test-library-version`" in dossier
+    assert "census retrieval date `2099-01-02`" in dossier
+    assert "retrieval date `2099-03-04`" in dossier
+    assert "licence: test validated census licence" in dossier
+    assert f"library v{load_library().version}" not in dossier
+
+
+def test_spec_class3_deviation_scope_is_exact_and_complete():
+    fixture_columns = set(_csv_rows(FIXTURE_PATH)[0])
+    exact_columns = set(CLASS1_COLUMNS) | set(EXACT_CHEMBL_CENSUS_COLUMNS)
+    assert fixture_columns == exact_columns | {"motifs"} | CLASS3_MEASURED_COLUMNS
+    assert exact_columns.isdisjoint(CLASS3_MEASURED_COLUMNS)
+
+    spec = SPEC_PATH.read_text(encoding="utf-8")
+    requirement = spec.split("### Requirement: Ranked table and written dossier", 1)[1]
+    normalised = " ".join(requirement.split())
+    class3_sentences = [
+        sentence for sentence in re.split(r"(?:\. |; )", normalised) if "MAY differ" in sentence
+    ]
+    assert len(class3_sentences) == 2  # Requirement and scenario, no other waiver.
+    for sentence in class3_sentences:
+        measured = set(re.findall(r"`([^`]+)`", sentence))
+        assert measured == CLASS3_MEASURED_COLUMNS
+    assert "No other produced-CSV cell is eligible for CLASS-3 deviation" in normalised
+    assert "shall not be silently conformed" in normalised.casefold()
+    assert "shall not replace the committed active-universe tier inputs" in normalised.casefold()

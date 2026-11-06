@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import csv
 import json
 from copy import deepcopy
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -11,9 +10,7 @@ import pytest
 
 from bromodomain_triage.bioactivity.errors import SourceError
 from bromodomain_triage.chemistry.standardise import standardise_structure
-from bromodomain_triage.chemotypes.matches import FIXTURE_HITS_CSV
 from bromodomain_triage.triage.chembl_census import (
-    CENSUS_ANCHORS,
     CensusAnchorError,
     _activity_count,
     _lookup_exact_molecule,
@@ -35,24 +32,35 @@ def _molecule(smiles: str, chembl_id: str) -> dict:
     }
 
 
+# Explicit structural transport fixtures, deliberately independent of CENSUS_ANCHORS.
+# Both positive molecules are recovered only by full InChIKey: a SMILES-filter miss
+# must not be interpreted as ChEMBL absence.
+_INCHIKEY_RESPONSES = {
+    "OLFVKJUZBCQROA-UHFFFAOYSA-N": _molecule(
+        "CN(C)S(=O)(=O)c1ccc(N)nc1", "CHEMBL4547512"
+    ),
+    "CTDFBRMMEMHBEO-UHFFFAOYSA-N": _molecule(
+        "CNC(=O)c1ccc(S(N)(=O)=O)cc1", "CHEMBL67676"
+    ),
+}
+_ACTIVITY_TOTALS = {"CHEMBL4547512": 6, "CHEMBL67676": 4}
+
+
 def _recorded_request(url: str) -> bytes:
-    """Replay the eight normative live responses from the public fixture only."""
+    """Replay structural ChEMBL responses without consulting the expected anchors."""
 
     query = parse_qs(urlsplit(url).query)
     if "/molecule.json" in url:
-        smiles = query["molecule_structures__canonical_smiles__exact"][0]
-        matches = [
-            (row["hit"], chembl_id)
-            for row in csv.DictReader(FIXTURE_HITS_CSV.open(newline="", encoding="utf-8"))
-            if standardise_structure(row["smiles"]).parent_smiles == smiles
-            for chembl_id, _ in [CENSUS_ANCHORS[row["hit"]]]
-            if chembl_id is not None
-        ]
-        molecules = [_molecule(smiles, chembl_id) for _, chembl_id in matches]
+        if "molecule_structures__canonical_smiles__exact" in query:
+            molecules = []
+        else:
+            inchikey = query["molecule_structures__standard_inchi_key"][0]
+            molecule = _INCHIKEY_RESPONSES.get(inchikey)
+            molecules = [deepcopy(molecule)] if molecule is not None else []
         return _json({"molecules": molecules, "page_meta": {"total_count": len(molecules)}})
     assert "/activity.json" in url
     chembl_id = query["molecule_chembl_id"][0]
-    count = next(count for cid, count in CENSUS_ANCHORS.values() if cid == chembl_id)
+    count = _ACTIVITY_TOTALS[chembl_id]
     return _json({
         "activities": [{"molecule_chembl_id": chembl_id}] if count else [],
         "page_meta": {"total_count": count},
@@ -71,6 +79,20 @@ def test_census_replays_all_anchors_and_writes_cache(tmp_path):
     assert document["lookups"]["Plate 5 F8"]["chembl_activity_records"] == 4
     assert document["lookups"]["Plate 1 E7"]["chembl_id"] == "CHEMBL4547512"
     assert len(document["no_match_hits"]) == 6
+    for hit, lookup in document["lookups"].items():
+        queries = lookup["match_audit"]["queries"]
+        assert set(queries) == {"canonical_smiles_exact", "standard_inchikey"}
+        assert queries["canonical_smiles_exact"]["match_status"] == (
+            "no_exact_standardised_parent_match"
+        )
+        assert queries["canonical_smiles_exact"]["candidate_molecule_chembl_ids"] == []
+        expected_hit = hit in {"Plate 5 F8", "Plate 1 E7"}
+        assert queries["standard_inchikey"]["match_status"] == (
+            "exact_standardised_parent_match" if expected_hit else "no_exact_standardised_parent_match"
+        )
+        assert lookup["match_audit"]["matched_by"] == (
+            ["standard_inchikey"] if expected_hit else []
+        )
     assert load_chembl_lookup(path) == document
 
 
@@ -89,7 +111,7 @@ def test_census_anchor_contradiction_writes_nothing(tmp_path):
     assert not path.with_suffix(".json.tmp").exists()
 
 
-def test_molecule_lookup_no_match_has_auditable_empty_candidate_list():
+def test_molecule_lookup_dual_empty_queries_prove_audited_absence():
     smiles = "CC(=O)Nc1ccccc1"
     compound_id = standardise_structure(smiles).inchikey
     seen: list[str] = []
@@ -102,7 +124,45 @@ def test_molecule_lookup_no_match_has_auditable_empty_candidate_list():
     assert chembl_id is None
     assert audit["match_status"] == "no_exact_standardised_parent_match"
     assert audit["candidate_molecule_chembl_ids"] == []
+    assert audit["matched_by"] == []
+    assert all(query["candidate_molecule_chembl_ids"] == [] for query in audit["queries"].values())
     assert unquote(seen[0]).endswith(f"{smiles}&limit=100")
+    assert unquote(seen[1]).endswith(f"{compound_id}&limit=100")
+
+
+def test_molecule_lookup_recovers_smiles_miss_by_full_inchikey():
+    standardised = standardise_structure("CC(=O)Nc1ccccc1")
+
+    def request(url: str) -> bytes:
+        query = parse_qs(urlsplit(url).query)
+        molecules = (
+            [_molecule(standardised.parent_smiles, "CHEMBL-INCHIKEY")]
+            if "molecule_structures__standard_inchi_key" in query
+            else []
+        )
+        return _json({"molecules": molecules, "page_meta": {"total_count": len(molecules)}})
+
+    chembl_id, audit = _lookup_exact_molecule(
+        standardised.parent_smiles, standardised.inchikey, request
+    )
+    assert chembl_id == "CHEMBL-INCHIKEY"
+    assert audit["matched_by"] == ["standard_inchikey"]
+    assert audit["queries"]["canonical_smiles_exact"]["candidate_molecule_chembl_ids"] == []
+    assert audit["candidate_molecule_chembl_ids"] == ["CHEMBL-INCHIKEY"]
+
+
+def test_molecule_lookup_unifies_duplicate_ids_before_local_verification():
+    standardised = standardise_structure("CC(=O)Nc1ccccc1")
+    body = _json({
+        "molecules": [_molecule(standardised.parent_smiles, "CHEMBL1")],
+        "page_meta": {"total_count": 1},
+    })
+    chembl_id, audit = _lookup_exact_molecule(
+        standardised.parent_smiles, standardised.inchikey, lambda _: body
+    )
+    assert chembl_id == "CHEMBL1"
+    assert audit["candidate_molecule_chembl_ids"] == ["CHEMBL1"]
+    assert audit["matched_by"] == ["canonical_smiles_exact", "standard_inchikey"]
 
 
 def test_molecule_lookup_requires_exact_standardised_identity():
@@ -127,6 +187,21 @@ def test_molecule_lookup_rejects_ambiguous_exact_ids():
     })
     with pytest.raises(SourceError, match="ambiguously.*CHEMBL1.*CHEMBL2"):
         _lookup_exact_molecule(smiles, standardised.inchikey, lambda _: body)
+
+
+@pytest.mark.parametrize("failure", ["http", "json"])
+def test_second_query_transport_or_json_error_never_becomes_absence(failure):
+    standardised = standardise_structure("CC(=O)Nc1ccccc1")
+
+    def request(url: str) -> bytes:
+        if "molecule_structures__standard_inchi_key=" in url:
+            if failure == "http":
+                raise SourceError("test://inchikey HTTP 503")
+            return b"not-json"
+        return _json({"molecules": [], "page_meta": {"total_count": 0}})
+
+    with pytest.raises(SourceError, match="HTTP 503" if failure == "http" else "malformed JSON"):
+        _lookup_exact_molecule(standardised.parent_smiles, standardised.inchikey, request)
 
 
 @pytest.mark.parametrize(
@@ -173,6 +248,12 @@ def test_cache_loader_rejects_structure_and_anchor_drift(tmp_path):
     del damaged["lookups"]["Plate 4 B5"]["match_audit"]
     path.write_text(json.dumps(damaged), encoding="utf-8")
     with pytest.raises(ValueError, match="match audit"):
+        load_chembl_lookup(path)
+
+    damaged = deepcopy(document)
+    del damaged["lookups"]["Plate 4 B5"]["match_audit"]["queries"]["standard_inchikey"]
+    path.write_text(json.dumps(damaged), encoding="utf-8")
+    with pytest.raises(ValueError, match="dual-query audit"):
         load_chembl_lookup(path)
 
     damaged = deepcopy(document)

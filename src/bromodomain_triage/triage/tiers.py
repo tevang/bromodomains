@@ -31,8 +31,17 @@ def unique_refs(refs) -> tuple[dict, ...]:
 
 
 def nearest_neighbours(match_row: Mapping[str, object], binder_set: str) -> list[Mapping]:
+    """Return a deterministic NN order without mutating the committed match row."""
+
     try:
-        return list(match_row["sets"][binder_set]["nearest_neighbours"])
+        neighbours = list(match_row["sets"][binder_set]["nearest_neighbours"])
+        return sorted(
+            neighbours,
+            key=lambda neighbour: (
+                -float(neighbour["tanimoto"]),
+                str(neighbour["binder_compound_id"]),
+            ),
+        )
     except (KeyError, TypeError) as exc:
         raise ValueError(f"match row lacks {binder_set} nearest-neighbour evidence") from exc
 

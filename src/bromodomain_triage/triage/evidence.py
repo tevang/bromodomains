@@ -46,6 +46,14 @@ def load_match_rows(path: str | Path = MATCHES_PATH) -> dict[str, dict]:
     by_id = {str(row["compound_id"]): row for row in rows}
     if len(by_id) != len(rows):
         raise ValueError("match artefact contains duplicate compound IDs")
+    if not rows:
+        raise ValueError("match artefact is empty")
+    provenance = {
+        (row.get("library_version"), row.get("census_date"), row.get("census_fingerprint"))
+        for row in rows
+    }
+    if len(provenance) != 1 or any(not value for value in next(iter(provenance))):
+        raise ValueError("match artefact has missing or inconsistent census provenance")
     return by_id
 
 
@@ -185,26 +193,30 @@ def motif_ledger_refs(
 
 
 def nearest_ledger_refs(
-    match_row: Mapping[str, object], ledger: Ledger, binder_sets: Sequence[str]
+    match_row: Mapping[str, object],
+    ledger: Ledger,
+    binder_sets: Sequence[str],
+    *,
+    include_all_neighbours: bool = False,
 ) -> dict[str, dict[str, tuple[dict, ...]]]:
-    """Resolve each selected set's highest-NN binder to public evidence rows."""
+    """Resolve NN binders to public rows for tiering and cited analogue selection."""
 
     output: dict[str, dict[str, tuple[dict, ...]]] = {}
     for binder_set in binder_sets:
         neighbours = nearest_neighbours(match_row, binder_set)
-        if not neighbours:
-            output[binder_set] = {}
-            continue
-        binder_id = str(neighbours[0]["binder_compound_id"])
-        evidence_type = "structural_pose" if binder_set == "pdb" else "direct_measurement"
-        rows = ledger.query(
-            {"compound_id": binder_id, "evidence_type": evidence_type}
-        )
-        # ChEMBL and the disclosed screen share direct_measurement; a binder ID
-        # cannot be the confidential query unless it also has public ChEMBL refs.
-        if binder_set == "chembl":
-            rows = [row for row in rows if row["provenance_kind"] == "chembl_activity_id"]
-        output[binder_set] = {binder_id: refs_from_rows(rows)}
+        selected = neighbours if include_all_neighbours else neighbours[:1]
+        output[binder_set] = {}
+        for neighbour in selected:
+            binder_id = str(neighbour["binder_compound_id"])
+            evidence_type = "structural_pose" if binder_set == "pdb" else "direct_measurement"
+            rows = ledger.query(
+                {"compound_id": binder_id, "evidence_type": evidence_type}
+            )
+            # ChEMBL and the disclosed screen share direct_measurement; a binder ID
+            # cannot be the confidential query unless it also has public ChEMBL refs.
+            if binder_set == "chembl":
+                rows = [row for row in rows if row["provenance_kind"] == "chembl_activity_id"]
+            output[binder_set][binder_id] = refs_from_rows(rows)
     return output
 
 

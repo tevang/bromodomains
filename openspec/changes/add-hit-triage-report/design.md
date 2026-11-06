@@ -55,7 +55,7 @@ a deterministic templated Markdown document; no figures are shipped.
    - **B** iff not A and the chemotype match artefact records, for a binder set S ∈
      {PDB-derived, ChEMBL-derived}: `containment(S) ≥ 1 AND nn_tanimoto(S) ≥
      T_PROXIMITY`. `T_PROXIMITY = 0.35`, calibrated against the fixture's separation
-     zone (E7/E9 0.29 vs E6 0.35; bound robust to the ChEMBL-universe drift cells,
+     zone (E7/E9 0.29 vs E6 0.35; no robustness claim across whole-record substitution,
      see decision 8 class C). Rationale: a substructure containment WITHOUT
      proximity is the trivial-scaffold class chemotype-matching exists to suppress —
      the dossier treats singleton non-proximate containment (E7/E9) and MMP-only
@@ -69,12 +69,22 @@ a deterministic templated Markdown document; no figures are shipped.
    0.35) and F8 (no PDB containment, mmpP only) demote to C; all other tiers
    unchanged (E7 stays C via decision-10 motif). Every tier assignment emits the
    resolving `evidence_refs` / `{provenance_kind, provenance_ref}` tuples.
+   Round-1 clarification (D2/D4/D7): no values are pooled across sets. Nearest
+   neighbours are ordered by Tanimoto descending then `binder_compound_id`; scoring and
+   citation selection use that same order. Whole-record E7 (containment 14, NN 0.405405)
+   and E9 (containment 13, NN 0.384615) would additionally qualify for B if that
+   alternative universe were used, but those measurements are never tier inputs. The
+   implemented active-universe tiers therefore remain E7=C and E9=C.
 2. **Promiscuity context**: non-bromodomain exact-structure ledger rows render as a
    flag with the entry list (B5's four → "appears in ≥3 unrelated fragment
    campaigns" per fixture); the flag never raises the tier.
 3. **Traceability (hard machine gate)**: every rendered claim carries refs; empty
    ref list = build error; post-render re-resolution against the replayed ledger
-   (fail-hard). Dossier claims inherit the same chain.
+   (fail-hard). Dossier claims inherit the same chain. In particular, a tier-B
+   qualification whose true highest-NN binder has no citations fails the build; it never
+   downgrades to C and never substitutes a lower-NN binder for tier support. The
+   next-experiment rule in decision 5 has the deliberately separate job of choosing the
+   highest-NN analogue that carries refs for an actionable literature proposal.
 4. **Strength/tier separation**: affinity = measured KD from the committed screen
    extract (decision 12); ligand efficiency = −RT·ln KD / heavy atoms (astex LE
    convention); separate CSV/dossier columns; tension statement emitted whenever
@@ -82,8 +92,10 @@ a deterministic templated Markdown document; no figures are shipped.
 5. **Next-experiment rule (deterministic, evidence-derived)**: for tier A/B hits —
    growth vector = attachment vectors visible in matched binders' MMP variables
    extending the query (fallback: matched binder's elaboration face nearest the KAc
-   pocket); nearest literature analogue = binder behind the highest-NN hit carrying
-   evidence refs (cited); discriminating experiment = named from the evidence class
+   pocket); nearest literature analogue = first deterministic-NN binder carrying
+   evidence refs (cited), which may skip an uncited higher-NN analogue for this proposal
+   only and never changes tier support; discriminating experiment = named from the
+   evidence class
    (A-with-non-BRD: counter-screen/crystallisation distinguishing bromodomain-driven
    vs promiscuous binding; B-by-ChEMBL-only precedence: SPR/DSF direct binding on
    the cognate bromodomain). Subjects MUST resolve to cited rows.
@@ -92,7 +104,12 @@ a deterministic templated Markdown document; no figures are shipped.
    ligand_efficiency, best_measured_note); ranked by tier (A→D) then NN evidence.
    `data/triage/hit_triage_dossier.md` templated sections: acceptance triage table,
    per-tier-A/B hit narrative with citations, tension statement, promiscuity
-   context, method note. Committed (8 disclosed hits; generic writer id-keyed).
+   context, method note. Committed (8 disclosed hits; generic writer id-keyed). The report
+   carries `allowed_sets` through both renderers: PDB-only output omits ChEMBL tier
+   metrics, ChEMBL census context, and ChEMBL citations instead of indexing absent maps or
+   presenting full-universe context as scoped evidence. Library version, match census
+   provenance, and ChEMBL retrieval date/licence are read from validated artefacts, never
+   literals in the template.
 7. **Acceptance replay path**: `run_triage_report()` drives: registry hits (8
    disclosed by well id) → fresh store replay ledger → committed-cache structure
    lookups → chemotype match artefact → tierer → renderer. Deterministic;
@@ -102,7 +119,8 @@ a deterministic templated Markdown document; no figures are shipped.
      (B5=A citing 5R4Z; E6=B, F8=B; E7=C, D6=C, E9=C; B8=D, F6=D) under the amended
      decision-1 rule; descriptor columns (MW/HA/cLogP/TPSA/RotB/stereo);
      pdb_bromodomain_entries / pdb_entries_non_bromodomain; promiscuity flags;
-     nn_tanimoto_PDB; D6 tension statement; citation-resolution gate; CSV
+     nn_tanimoto_PDB; is_substructure_of_PDB_BRD; chembl_id / activity-record count;
+     D6 tension statement; citation-resolution gate; CSV
      byte-stability; the spec scenario (synthetic 5-non-BRD-entry fragment not A).
    - CLASS 2 — NORMATIVE-if-store-justifiable: the fixture's motif cells (E7: aryl
      sulfonamide; F8: N-methyl/NH amide + aryl sulfonamide; D6: thiadiazole-amide +
@@ -112,8 +130,9 @@ a deterministic templated Markdown document; no figures are shipped.
      store-justifiable, that class becomes a documented deviation naming the absent
      justification (user-accepted), and the affected motif cell is compared
      display-name-normalised with the deviation stated.
-   - CLASS 3 — ChEMBL-universe cells (`nn_tanimoto_ChEMBL`,
-     `is_substructure_of_ChEMBL_BRD`, `chembl_id`, `chembl_activity_records`): the
+   - CLASS 3 — the measured-universe deviation allowance covers ONLY two ChEMBL cells
+      (`nn_tanimoto_ChEMBL`,
+     `is_substructure_of_ChEMBL_BRD`): no other acceptance cell has this allowance; the
      `chembl_id`/record-count cells are NORMATIVE via the disclosed-hit
      compound-level census (decision 11: F8=CHEMBL67676/4; E7=CHEMBL4547512/6;
      others none/0). The binder-set-derived `nn_tanimoto_ChEMBL` and
@@ -122,7 +141,8 @@ a deterministic templated Markdown document; no figures are shipped.
      universe cannot reproduce the fixture's whole-ChEMBL values, the per-cell
      values are REPORTED beside the fixture values with the measured deviation and
      scope honest-note — these cells NEVER flip a tier (decision 1 acts on the
-     committed universe, and T_PROXIMITY is robust to the observed drift).
+     committed universe, and whole-record values are NEVER used as tier inputs or
+      silently substituted for active values).
      *Census note:* the dossier binder universe is suspected whole-record (not
      pActivity-gated); the implementer measures whether a whole-record
      seeded-target census reproduces the fixture cells; if yes it is adopted for
@@ -145,8 +165,12 @@ a deterministic templated Markdown document; no figures are shipped.
     online-but-egress-safe census step (explicit entry point
     `census_disclosed_hits_chembl()`, network allowed ONLY there) resolving each
     disclosed hit's exact structure (fixture SMILES — public) to its ChEMBL
-    molecule id and total activity-record count across ChEMBL (any target), plus a
-    no-match audit for the absence cells. Results committed as
+    molecule id and total activity-record count across ChEMBL (any target). Two
+    independent molecule queries are mandatory: exact canonical SMILES and full standard
+    InChIKey. Candidates are unified by molecule ID before local exact-standardised-parent
+    verification. Cache schema 2 retains both URLs, per-query candidate sets and statuses,
+    unified candidates, and matched query names; absence requires audited dual absence.
+    HTTP/schema/JSON failures propagate and can never become absence. Results committed as
     `data/triage/disclosed_hit_chembl_lookup.json` with retrieval date + licence
     string; offline runs read only the cache. Normative live anchors at production:
     F8=CHEMBL67676/4 records; E7=CHEMBL4547512/6; the other six resolve to none/0 —

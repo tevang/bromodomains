@@ -48,3 +48,9 @@ tier input or silently substituted for a fixture value.
 The report retains committed-active-universe NN and containment values for tiering,
 and presents fixture values beside measured whole-record drift with this scope
 note. MMP results remain context-only. The archived chemotype census is untouched.
+
+The alternative whole-record measurements are not numerically interchangeable with the
+active-universe rule. If used as tier inputs, E7 (containment 14, NN 0.405405) and E9
+(containment 13, NN 0.384615) would additionally qualify for B. That alternative is never
+used by the implemented tierer, so their delivered tiers remain C; no universal
+"robustness" claim is made for the 0.35 threshold across census scopes.

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
+
 import pytest
 
 from bromodomain_triage.chemistry.standardise import standardise_structure
@@ -105,3 +107,29 @@ def test_c_d_hits_have_no_next_experiment(disclosed, hit):
     row, structure = disclosed[hit]
     tier = "D" if hit in {"Plate 2 B8", "Plate 4 F6"} else "C"
     assert derive_next_experiment(_decision(row, tier), row, structure, {}, SCREEN) is None
+
+
+def test_next_experiment_uses_highest_nn_analogue_that_carries_refs(disclosed):
+    row, structure = disclosed["Plate 4 B5"]
+    row = deepcopy(row)
+    row["sets"]["pdb"]["nearest_neighbours"] = [
+        {"binder_compound_id": "uncited-highest", "tanimoto": 0.99},
+        {"binder_compound_id": "cited-lower", "tanimoto": 0.88},
+    ]
+    cited_ref = {
+        "evidence_type": "structural_pose",
+        "provenance_kind": "pdb_id",
+        "provenance_ref": "test/cited-lower",
+        "compound_id": "cited-lower",
+        "target_domain_id": "Q6PL18:980-1094",
+    }
+    proposal = derive_next_experiment(
+        _decision(row, "A"),
+        row,
+        structure,
+        {"pdb": {"cited-lower": (cited_ref,)}},
+        SCREEN,
+    )
+    assert proposal is not None
+    assert proposal.nearest_analogue.startswith("cited-lower (pdb Tanimoto 0.880000")
+    assert "uncited-highest" not in proposal.nearest_analogue

@@ -34,7 +34,9 @@ DOSSIER_PATH = REPO_ROOT / "data" / "triage" / "hit_triage_dossier.md"
 def build_triage_report(
     ledger: Ledger, *, allowed_sets=("pdb", "chembl")
 ) -> TriageReport:
-    return assemble_report(build_assessments(ledger, allowed_sets=allowed_sets))
+    return assemble_report(
+        build_assessments(ledger, allowed_sets=allowed_sets), allowed_sets=allowed_sets
+    )
 
 
 def _prepare_and_write(

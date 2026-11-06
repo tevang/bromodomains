@@ -42,16 +42,27 @@ def derive_next_experiment(
     if tier.tier not in {"A", "B"}:
         return None
     analogue_set = "pdb" if tier.tier == "A" else tier.qualifying_sets[0]
-    top = nearest_neighbours(match_row, analogue_set)[0]
-    binder_id = str(top["binder_compound_id"])
-    analogue_refs = tuple(
-        dict(ref)
-        for ref in nearest_evidence_refs.get(analogue_set, {}).get(binder_id, ())
+    cited_analogue = next(
+        (
+            (neighbour, tuple(dict(ref) for ref in refs))
+            for neighbour in nearest_neighbours(match_row, analogue_set)
+            for refs in [
+                nearest_evidence_refs.get(analogue_set, {}).get(
+                    str(neighbour["binder_compound_id"]), ()
+                )
+            ]
+            if refs
+        ),
+        None,
     )
-    if not analogue_refs:
+    if cited_analogue is None:
         raise CitationError(
-            f"next experiment's nearest {analogue_set} analogue {binder_id} has no citations"
+            f"next experiment has no cited nearest {analogue_set} literature analogue"
         )
+    # Next-experiment selection may skip an uncited NN, unlike tier-B support,
+    # which must fail hard when its true highest-NN binder lacks citations.
+    top, analogue_refs = cited_analogue
+    binder_id = str(top["binder_compound_id"])
     analogue_provenance = sorted(
         {
             f"{ref['provenance_kind']}:{ref['provenance_ref']}"
