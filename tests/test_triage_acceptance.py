@@ -189,6 +189,8 @@ def test_class1_committed_csv_matches_every_normative_fixture_cell():
         if hit != "Plate 11 D6"
     )
     dossier = DOSSIER_PATH.read_text(encoding="utf-8")
+    assert "Binder-set scope: `pdb + chembl`." in dossier
+    assert "excluded binder metrics, census context, and citations are omitted" not in dossier
     assert "Best-measured hit (Plate 11 D6) and best-supported hit (Plate 4 B5)" in dossier
     assert "5R4Z/GWA/A" in dossier
 

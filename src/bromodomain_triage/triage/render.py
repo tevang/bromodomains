@@ -158,6 +158,10 @@ def render_dossier(report: TriageReport) -> str:
 
     scope = report.allowed_sets
     scope_label = " + ".join(scope)
+    scope_note = f"Binder-set scope: `{scope_label}`"
+    if set(scope) != {"pdb", "chembl"}:
+        scope_note += "; excluded binder metrics, census context, and citations are omitted"
+    scope_note += "."
     lines = [
         "# Disclosed CaBdf1-BD2 fragment-hit triage dossier",
         "",
@@ -167,8 +171,7 @@ def render_dossier(report: TriageReport) -> str:
         "ranked by tier and then maximum reported nearest-neighbour evidence; nearest "
         "neighbour scores are rounded only for display. Each evidence-facing claim "
         "below carries stable ledger content keys under its hit section.",
-        f"Binder-set scope: `{scope_label}`; excluded binder metrics, census context, "
-        "and citations are omitted.",
+        scope_note,
         "",
     ]
     headers = ["Hit", "Tier", "Motifs"]

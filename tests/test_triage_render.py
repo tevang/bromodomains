@@ -110,5 +110,12 @@ def test_dossier_table_uses_exact_column_labels_without_replay(
     reader = csv.DictReader(io.StringIO(render_csv(report)))
     assert tuple(reader.fieldnames or ()) == report_columns(scope)
     assert len(list(reader)) == 1
-    if "chembl" not in scope:
+    if "chembl" in scope:
+        assert "Binder-set scope: `pdb + chembl`." in dossier
+        assert "excluded binder metrics, census context, and citations are omitted" not in dossier
+    else:
+        assert (
+            "Binder-set scope: `pdb`; excluded binder metrics, census context, "
+            "and citations are omitted."
+        ) in dossier
         assert "ChEMBL" not in dossier

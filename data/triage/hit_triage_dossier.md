@@ -3,7 +3,7 @@
 ## Acceptance triage
 
 Eight disclosed hits are assigned in evaluator order A→B→C→D. Rows are ranked by tier and then maximum reported nearest-neighbour evidence; nearest neighbour scores are rounded only for display. Each evidence-facing claim below carries stable ledger content keys under its hit section.
-Binder-set scope: `pdb + chembl`; excluded binder metrics, census context, and citations are omitted.
+Binder-set scope: `pdb + chembl`.
 
 | Hit | Tier | Motifs | NN PDB | NN ChEMBL | Substructure PDB | Substructure ChEMBL | KD (µM) | LE (kcal/mol/HA) |
 |---|---|---|---:|---:|---:|---:|---:|---:|
