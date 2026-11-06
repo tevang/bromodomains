@@ -253,7 +253,7 @@ def render_dossier(report: TriageReport) -> str:
             "values, never substituted into tiering.",
             "",
             "| Hit | Fixture NN | Active NN | Whole-record NN | Fixture containment | Active containment | Whole-record containment | Whole-record deviation |",
-            "|---|---:|---:|---:|---:|---:|---:|---|", 
+            "|---|---:|---:|---:|---:|---:|---:|---|",
         ]
     )
     for assessment in sorted(report.assessments, key=lambda item: item.hit):
