@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import math
 from pathlib import Path
 
@@ -13,11 +14,13 @@ from bromodomain_triage.homology.artefacts import (
     read_jsonl,
     validate_calibration_status,
     validate_pocket_projection,
+    validate_reference_manifest,
     validate_transfer_record,
 )
 from bromodomain_triage.homology.coordinates import fetch_rcsb_mmcif, model_from_mmcif
 from bromodomain_triage.homology.ledger import write_homology_inferences
 from bromodomain_triage.homology.models import CoordinateModel, CoordinateResidue
+from bromodomain_triage.homology.regeneration import CORE_FILENAMES, regenerate_artefacts
 from bromodomain_triage.homology.structure import BACKBONE_ATOMS, STANDARD_SIDECHAIN_ATOMS
 from bromodomain_triage.homology.transfer import (
     build_transfer_record,
@@ -103,15 +106,36 @@ def test_real_transfer_record_offline_reload_reproduces_scores_and_differences()
     not ((CACHE / "4QSP.cif").exists() and (CACHE / "3P1C.cif").exists()),
     reason="gitignored public coordinate cache is not present in a clean checkout",
 )
-def test_cached_public_models_offline_reproduce_entire_real_record_byte_exactly(tmp_path):
+def test_cached_public_models_offline_reproduce_entire_production_set_byte_exactly(tmp_path):
+    structure_records = [
+        json.loads(line)
+        for line in Path("data/structures/structure_evidence.jsonl").read_text().splitlines()
+        if line.strip()
+    ]
+
+    def cached_rcsb(pdb_id):
+        return fetch_rcsb_mmcif(
+            pdb_id, allow_external_egress=False, work_dir=".work/homology",
+        )
+
     models = _real_models()
     recomputed = build_transfer_record(
         _production_projection(), source_model=models["4QSP"], target_model=models["3P1C"],
     )
     committed = read_jsonl("data/homology/transfer_records.jsonl", validate_transfer_record)[0]
     assert recomputed == committed
-    payload = write_transfer_records([recomputed], tmp_path / "transfer_records.jsonl")
-    assert payload == Path("data/homology/transfer_records.jsonl").read_bytes()
+    generated = regenerate_artefacts(
+        output_directory=tmp_path,
+        transfer_records=[recomputed],
+        reference_records=structure_records,
+        mmcif_loader=cached_rcsb,
+    )
+    assert read_json(tmp_path / "reference_manifest.json", validate_reference_manifest) == read_json(
+        "data/homology/reference_manifest.json", validate_reference_manifest,
+    )
+    assert set(generated) == set(CORE_FILENAMES) | {"transfer_records.jsonl"}
+    for name in generated:
+        assert (tmp_path / name).read_bytes() == Path("data/homology", name).read_bytes()
 
 
 def _synthetic_model_from_projection(target, projection):

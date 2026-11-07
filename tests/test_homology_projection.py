@@ -10,7 +10,7 @@ from bromodomain_triage.homology.artefacts import (
     validate_pocket_projection,
     validate_reference_manifest,
 )
-from bromodomain_triage.homology.errors import StructureUnavailableError
+from bromodomain_triage.homology.errors import ReferenceValidationError
 from bromodomain_triage.homology.models import CoordinateResidue
 from bromodomain_triage.homology.projection import apply_structure_fallback, project_domains
 from bromodomain_triage.structures.mmcif import AtomRecord
@@ -57,6 +57,54 @@ def test_msa_conservation_substitution_gap_and_membership_are_distinct(productio
     assert any(m["membership"]["ZA"] and not m["membership"]["kac_5A"] for m in self_row["mappings"])
     assert any(m["membership"]["BC"] for m in self_row["mappings"])
     assert fungal["structure_fallback"] is None
+
+
+@pytest.mark.parametrize("field", ["accession", "start", "end", "domain_sequence"])
+def test_every_alignment_row_identity_must_match_current_curated_target(field):
+    family = read_json("data/homology/family_alignment.json", validate_family_alignment)
+    manifest = read_json("data/homology/reference_manifest.json", validate_reference_manifest)
+    tampered = copy.deepcopy(family)
+    row = tampered["sequences"][0]
+    if field in ("start", "end"):
+        delta = 1 if field == "start" else -1
+        # Shift both bounds to preserve the family schema's length invariant,
+        # then require the curated-identity gate to identify the stale field.
+        row["start"] += delta
+        row["end"] += delta
+    elif field == "domain_sequence":
+        replacement = "C" if row[field][0] != "C" else "A"
+        row[field] = replacement + row[field][1:]
+        first_residue = next(i for i, symbol in enumerate(row["aligned_sequence"]) if symbol != "-")
+        row["aligned_sequence"] = (
+            row["aligned_sequence"][:first_residue] + replacement
+            + row["aligned_sequence"][first_residue + 1:]
+        )
+    else:
+        row[field] = "STALE0"
+    with pytest.raises(ReferenceValidationError) as error:
+        project_domains(tampered, manifest)
+    assert "family alignment target identity contradicts curated target" in str(error.value)
+    assert f"{field}: alignment=" in str(error.value)
+
+
+@pytest.mark.parametrize("field", ["start", "domain_sequence"])
+def test_reference_manifest_identity_must_match_curated_target(field):
+    family = read_json("data/homology/family_alignment.json", validate_family_alignment)
+    manifest = read_json("data/homology/reference_manifest.json", validate_reference_manifest)
+    tampered = copy.deepcopy(manifest)
+    if field == "start":
+        tampered["target_domain"][field] += 1
+    else:
+        sequence = tampered["target_domain"][field]
+        tampered["target_domain"][field] = ("C" if sequence[0] != "C" else "A") + sequence[1:]
+    if field == "domain_sequence":
+        assert len(tampered["target_domain"][field]) == len(manifest["target_domain"][field])
+        assert tampered["target_domain"][field] != manifest["target_domain"][field]
+    with pytest.raises(
+        ReferenceValidationError,
+        match=f"reference manifest target identity contradicts curated target: {field}:",
+    ):
+        project_domains(family, tampered)
 
 
 def test_ambiguous_msa_position_stays_explicit(production_projection):

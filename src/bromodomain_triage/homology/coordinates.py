@@ -65,6 +65,36 @@ def _authorise(url: str, allow_external_egress: bool) -> None:
         raise ExternalEgressDenied(f"endpoint is outside the public RCSB/AlphaFold allowlist: {url}")
 
 
+def _read_verified_cache(cache_path: Path) -> bytes:
+    """Accept cache bytes only with their exact lowercase SHA-256 sidecar."""
+    sidecar_path = cache_path.with_suffix(cache_path.suffix + ".sha256")
+    try:
+        body = cache_path.read_bytes()
+    except OSError as exc:
+        raise CoordinateValidationError(f"coordinate cache is unreadable: {cache_path}") from exc
+    try:
+        sidecar = sidecar_path.read_text(encoding="ascii")
+    except FileNotFoundError as exc:
+        raise CoordinateValidationError(
+            f"coordinate cache checksum sidecar is missing: {sidecar_path}"
+        ) from exc
+    except (OSError, UnicodeDecodeError) as exc:
+        raise CoordinateValidationError(
+            f"coordinate cache checksum sidecar is unreadable: {sidecar_path}"
+        ) from exc
+    if re.fullmatch(r"[0-9a-f]{64}\n?", sidecar) is None:
+        raise CoordinateValidationError(
+            f"coordinate cache checksum sidecar is malformed: {sidecar_path}"
+        )
+    actual = hashlib.sha256(body).hexdigest()
+    if sidecar.strip() != actual:
+        raise CoordinateValidationError(
+            f"coordinate cache content hash mismatch: {cache_path}; "
+            f"sidecar={sidecar.strip()}, actual={actual}"
+        )
+    return body
+
+
 def _fetch_cached(
     url: str,
     cache_path: Path,
@@ -74,7 +104,7 @@ def _fetch_cached(
     refresh: bool,
 ) -> tuple[bytes, str]:
     if cache_path.exists() and not refresh:
-        return cache_path.read_bytes(), "cache"
+        return _read_verified_cache(cache_path), "cache"
     _authorise(url, allow_external_egress)
     # Explicit authorisation is proven before even resolving a custom/default
     # transport, making a denial non-vacuously incapable of network access.
@@ -257,7 +287,14 @@ def model_from_mmcif(
         elif numbering == "uniprot":
             position = label_seq
         else:
-            position = label_seq
+            # Local whole-domain predictions number their first curated
+            # residue 1, irrespective of the domain's UniProt start.
+            if not 1 <= label_seq <= len(target.domain_sequence):
+                raise CoordinateValidationError(
+                    f"{entry.pdb_id}/{chain_label}/{label_seq}: domain-relative label outside "
+                    f"1..{len(target.domain_sequence)}; predicted residue outside curated domain"
+                )
+            position = target.start + label_seq - 1
         if not target.start <= position <= target.end:
             if require_complete_domain:
                 raise CoordinateValidationError(

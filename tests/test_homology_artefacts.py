@@ -87,6 +87,23 @@ def test_transfer_hash_and_unavailable_structures_cannot_be_faked():
         validate_transfer_record(unavailable)
 
 
+@pytest.mark.parametrize("mutate, message", [
+    (lambda d: d.pop("family_alignment_rule_version"), "family_alignment_rule_version"),
+    (lambda d: d.pop("pocket_projection"), "pocket_projection"),
+    (lambda d: d.pop("confidence_scale"), "confidence_scale"),
+    (lambda d: d.update(family_alignment_rule_version="invented-rule"), "invalid family_alignment_rule_version"),
+    (lambda d: d["pocket_projection"].update(rule_version="invented-rule"), "invalid rule_version"),
+    (lambda d: d["pocket_projection"].update(family_alignment_sha256="bad"), "family_alignment_sha256"),
+    (lambda d: d.update(confidence_scale={}), "uncalibrated confidence and confidence_scale"),
+])
+def test_transfer_provenance_validation_survives_recomputed_hash_tampering(mutate, message):
+    document = transfer_document()
+    mutate(document)
+    document["record_hash"] = content_hash(document)
+    with pytest.raises(ArtefactValidationError, match=message):
+        validate_transfer_record(document)
+
+
 def test_transfer_store_orders_by_immutable_identity(tmp_path):
     first = transfer_document()
     second = copy.deepcopy(first)

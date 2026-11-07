@@ -29,6 +29,26 @@ FALLBACK_CUTOFF_A = 3.5
 AA1_TO_3 = {value: key for key, value in AA3_TO_1.items()}
 
 
+def _target_identity(target: DomainTarget) -> dict[str, object]:
+    return {
+        "target_domain_id": target.target_domain_id,
+        "accession": target.accession,
+        "start": target.start,
+        "end": target.end,
+        "domain_sequence": target.domain_sequence,
+    }
+
+
+def _identity_contradictions(
+    observed: Mapping, expected: Mapping[str, object], *, observed_label: str,
+) -> list[str]:
+    return [
+        f"{field}: {observed_label}={observed.get(field)!r}, curated={value!r}"
+        for field, value in expected.items()
+        if observed.get(field) != value
+    ]
+
+
 def _alignment_maps(document: Mapping) -> dict[str, dict]:
     validate_family_alignment(document)
     return {row["target_domain_id"]: row for row in document["sequences"]}
@@ -262,11 +282,42 @@ def project_domains(
     )
     if len(alignment) != len(targets) or set(alignment) != {target.target_domain_id for target in targets}:
         raise ReferenceValidationError("family alignment and curated target IDs differ")
+    for target in targets:
+        contradictions = _identity_contradictions(
+            alignment[target.target_domain_id], _target_identity(target), observed_label="alignment",
+        )
+        if contradictions:
+            raise ReferenceValidationError(
+                f"family alignment target identity contradicts curated target {target.target_domain_id}: "
+                + "; ".join(contradictions)
+            )
     reference_id = manifest["target_domain"]["target_domain_id"]
     if reference_id not in alignment:
         raise ReferenceValidationError(f"reference target {reference_id} is absent from family alignment")
+    reference_target = next(
+        target for target in targets if target.target_domain_id == reference_id
+    )
+    expected_identity = _target_identity(reference_target)
+    contradictions = _identity_contradictions(
+        manifest["target_domain"], expected_identity, observed_label="manifest",
+    )
+    if contradictions:
+        raise ReferenceValidationError(
+            "reference manifest target identity contradicts curated target: "
+            + "; ".join(contradictions)
+        )
     reference_row = alignment[reference_id]
-    reference_start = manifest["target_domain"]["start"]
+    alignment_contradictions = _identity_contradictions(
+        manifest["target_domain"],
+        {field: reference_row.get(field) for field in expected_identity},
+        observed_label="manifest",
+    )
+    if alignment_contradictions:
+        raise ReferenceValidationError(
+            "reference manifest target identity contradicts family alignment row: "
+            + "; ".join(alignment_contradictions)
+        )
+    reference_start = reference_target.start
     columns_by_position = {}
     for residue in manifest["residues"]:
         domain_position = residue["reference_uniprot"] - reference_start + 1

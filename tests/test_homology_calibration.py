@@ -8,8 +8,10 @@ from bromodomain_triage.homology.artefacts import (
     CALIBRATION_RULE_VERSION,
     UNCALIBRATED_REASON,
     awaiting_calibration_status,
+    content_hash,
     read_json,
     validate_calibration_status,
+    validate_transfer_record,
 )
 from bromodomain_triage.homology.calibration import (
     build_calibration_status,
@@ -18,7 +20,7 @@ from bromodomain_triage.homology.calibration import (
     summarize_paired_screen,
     write_calibration_status,
 )
-from bromodomain_triage.homology.errors import CalibrationError
+from bromodomain_triage.homology.errors import ArtefactValidationError, CalibrationError
 from tests.test_homology_transfer import _transfer
 
 ALBICANS = "Candida albicans"
@@ -182,6 +184,38 @@ def test_highest_similarity_anchor_pair_id_tie_and_deterministic_calibration_id(
     assert values == sorted(values)
 
 
+def test_observed_anchor_scales_other_transfer_domains_and_retains_anchor_scope():
+    status = build_calibration_status([_summary()])
+    record = _transfer(
+        ["ALA"] * 20,
+        ["ALA"] * 7 + ["SER"] * 13,
+        source_accession="R12345",
+        target_accession="S12345",
+        calibration_status=status,
+    )
+    assert record["source_target"]["target_domain_id"] == "R12345:1-20"
+    assert record["claimed_target"]["target_domain_id"] == "S12345:101-120"
+    assert {record["source_target"]["target_domain_id"], record["claimed_target"]["target_domain_id"]}.isdisjoint(
+        {status["anchor"]["source_target_domain_id"], status["anchor"]["claimed_target_domain_id"]}
+    )
+    validate_transfer_record(record)
+    expected = scale_confidence(status, record["transfer_similarity"])
+    assert expected["confidence_value"] is not None
+    assert record["confidence_value"] == expected["confidence_value"]
+    assert 0.0 < record["confidence_value"] < status["anchor"]["agreement"]
+    assert record["confidence_scale"]["source_target_domain_id"] == SOURCE
+    assert record["confidence_scale"]["claimed_target_domain_id"] == CLAIMED
+    assert record["confidence_scale"]["library_id"] == LIBRARY
+
+    # The anchor ids are immutable provenance, but need not equal the new
+    # transfer's domains. Unrehashed hand edits are still rejected outright.
+    for field in ("source_target_domain_id", "claimed_target_domain_id"):
+        tampered = copy.deepcopy(record)
+        tampered["confidence_scale"][field] = "hand-tampered-anchor-id"
+        with pytest.raises(ArtefactValidationError, match="record_hash does not match immutable content"):
+            validate_transfer_record(tampered)
+
+
 def test_zero_denominator_or_zero_similarity_cannot_create_anchor():
     no_pairs = _summary(observations=[_observation(4, ALBICANS)])
     assert no_pairs["paired_definitive_count"] == 0
@@ -210,6 +244,26 @@ def test_synthetic_observed_anchor_scales_transfer_value_only_when_explicitly_su
     assert uncalibrated["confidence_reason"] == UNCALIBRATED_REASON
     with pytest.raises(CalibrationError, match="awaiting_paired_screen"):
         scale_confidence(build_calibration_status([]), 0.5)
+
+
+@pytest.mark.parametrize("mutate, message", [
+    (lambda d: d.pop("confidence_scale"), "confidence_scale"),
+    (lambda d: d.update(confidence_scale=None), "expected an object"),
+    (lambda d: d["confidence_scale"].update(calibration_id="wrong"), "id/scale linkage mismatch"),
+    (lambda d: d["confidence_scale"].update(similarity=0.1), "value/linkage mismatch"),
+    (lambda d: d["confidence_scale"].update(confidence_value=0.1), "value/linkage mismatch"),
+    (lambda d: d["confidence_scale"].update(formula_version="wrong"), "unsupported calibrated-confidence rule"),
+    (lambda d: d["confidence_scale"].update(anchor_agreement=1.0), "invalid anchor counts"),
+    (lambda d: d["confidence_scale"].update(source_target_domain_id=""), "source_target_domain_id must be a non-empty string"),
+])
+def test_calibrated_transfer_confidence_linkage_is_immutable_and_coherent(mutate, message):
+    status = build_calibration_status([_summary()])
+    record = _transfer(["ALA"] * 20, ["ALA"] * 7 + ["SER"] * 13, calibration_status=status)
+    validate_transfer_record(record)
+    mutate(record)
+    record["record_hash"] = content_hash(record)
+    with pytest.raises(ArtefactValidationError, match=message):
+        validate_transfer_record(record)
 
 
 def test_committed_calibration_status_is_awaiting_and_never_a_synthetic_observation(tmp_path):

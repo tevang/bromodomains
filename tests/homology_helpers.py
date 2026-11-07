@@ -91,6 +91,7 @@ def transfer_document():
         "sequence_rule_version": SEQUENCE_RULE_VERSION,
         "structure_rule_version": STRUCTURE_RULE_VERSION,
         "whole_domain_rule_version": WHOLE_DOMAIN_RULE_VERSION,
+        "family_alignment_rule_version": FAMILY_ALIGNMENT_RULE_VERSION,
         "source_target": {
             "target_domain_id": "P12345:1-2", "accession": "P12345", "start": 1, "end": 2,
             "domain_sequence": "AN",
@@ -120,9 +121,18 @@ def transfer_document():
             "source": {"coordinate_sha256": "e" * 64, "model_type": "experimental", "provider": "RCSB", "source_url": "https://rcsb.org", "licence": "CC0"},
             "target": {"coordinate_sha256": "f" * 64, "model_type": "experimental", "provider": "RCSB", "source_url": "https://rcsb.org", "licence": "CC0"},
         },
+        "pocket_projection": {
+            "rule_version": PROJECTION_RULE_VERSION,
+            "family_alignment_sha256": "c" * 64,
+            "reference_manifest_sha256": "d" * 64,
+            "reference_target_domain_id": "P12345:1-2",
+            "source_projection_sha256": "0" * 64,
+            "claimed_projection_sha256": "1" * 64,
+        },
         "calibration_id": None,
         "confidence_value": None,
         "confidence_reason": UNCALIBRATED_REASON,
+        "confidence_scale": None,
     }
     document["record_hash"] = content_hash(document)
     return document

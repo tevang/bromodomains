@@ -270,10 +270,11 @@ def validate_transfer_record(document: Mapping[str, Any]) -> None:
     _version(document, TRANSFER_RECORD_SCHEMA_VERSION, context)
     _require(document, (
         "record_hash", "transfer_rule_version", "sequence_rule_version", "structure_rule_version",
-        "whole_domain_rule_version", "source_target", "claimed_target", "sequence", "structure",
-        "transfer_similarity", "transfer_distance", "whole_domain_context", "differences",
-        "difference_count", "coordinate_provenance", "calibration_id", "confidence_value",
-        "confidence_reason",
+        "whole_domain_rule_version", "family_alignment_rule_version", "pocket_projection",
+        "source_target", "claimed_target", "sequence", "structure", "transfer_similarity",
+        "transfer_distance", "whole_domain_context", "differences", "difference_count",
+        "coordinate_provenance", "calibration_id", "confidence_value", "confidence_reason",
+        "confidence_scale",
     ), context)
     _sha(document["record_hash"], "record_hash", context)
     if document["record_hash"] != content_hash(document):
@@ -283,9 +284,26 @@ def validate_transfer_record(document: Mapping[str, Any]) -> None:
         ("sequence_rule_version", SEQUENCE_RULE_VERSION),
         ("structure_rule_version", STRUCTURE_RULE_VERSION),
         ("whole_domain_rule_version", WHOLE_DOMAIN_RULE_VERSION),
+        ("family_alignment_rule_version", FAMILY_ALIGNMENT_RULE_VERSION),
     ):
         if document[field] != expected:
             raise ArtefactValidationError(f"{context}: invalid {field}")
+    projection = document["pocket_projection"]
+    _require(projection, (
+        "rule_version", "family_alignment_sha256", "reference_manifest_sha256",
+        "reference_target_domain_id", "source_projection_sha256", "claimed_projection_sha256",
+    ), f"{context}.pocket_projection")
+    if projection["rule_version"] != PROJECTION_RULE_VERSION:
+        raise ArtefactValidationError(f"{context}.pocket_projection: invalid rule_version")
+    for field in (
+        "family_alignment_sha256", "reference_manifest_sha256",
+        "source_projection_sha256", "claimed_projection_sha256",
+    ):
+        _sha(projection[field], field, f"{context}.pocket_projection")
+    _nonempty(
+        projection["reference_target_domain_id"], "reference_target_domain_id",
+        f"{context}.pocket_projection",
+    )
     for target_field in ("source_target", "claimed_target"):
         _require(document[target_field], (
             "target_domain_id", "accession", "start", "end", "domain_sequence",
@@ -315,15 +333,62 @@ def validate_transfer_record(document: Mapping[str, Any]) -> None:
         ), f"{context}.coordinate_provenance.{field}")
     if document["difference_count"] != len(document["differences"]):
         raise ArtefactValidationError(f"{context}: difference_count mismatch")
+    scale = document["confidence_scale"]
     if document["calibration_id"] is None:
-        if document["confidence_value"] is not None:
-            raise ArtefactValidationError(f"{context}: uncalibrated confidence must be null")
+        if document["confidence_value"] is not None or scale is not None:
+            raise ArtefactValidationError(
+                f"{context}: uncalibrated confidence and confidence_scale must be null"
+            )
         if document["confidence_reason"] != UNCALIBRATED_REASON:
             raise ArtefactValidationError(f"{context}: uncalibrated reason is missing")
     else:
         _nonempty(document["calibration_id"], "calibration_id", context)
-        if not isinstance(document["confidence_value"], (int, float)):
-            raise ArtefactValidationError(f"{context}: calibrated confidence must be numeric")
+        _require(scale, (
+            "calibration_id", "confidence_value", "similarity", "anchor_pair_id",
+            "anchor_similarity", "anchor_agreement", "anchor_numerator", "anchor_denominator",
+            "formula_version", "formula", "library_id", "source_target_domain_id",
+            "claimed_target_domain_id",
+        ), f"{context}.confidence_scale")
+        if scale["calibration_id"] != document["calibration_id"]:
+            raise ArtefactValidationError(f"{context}: calibration id/scale linkage mismatch")
+        if scale["formula_version"] != CALIBRATION_RULE_VERSION or scale["formula"] != (
+            "A0 if S>=S0 else A0*S/S0"
+        ):
+            raise ArtefactValidationError(f"{context}: unsupported calibrated-confidence rule")
+        if document["confidence_reason"] != f"paired-screen one-anchor scale:{document['calibration_id']}":
+            raise ArtefactValidationError(f"{context}: calibrated confidence reason is incoherent")
+        # Library/domain ids identify the observed calibration anchor. They
+        # deliberately need not equal the transfer being scaled: decision 9
+        # uses that observed high-similarity anchor for other domain pairs.
+        for field in ("similarity", "anchor_similarity", "anchor_agreement", "confidence_value"):
+            value = scale[field]
+            if not isinstance(value, (int, float)) or not math.isfinite(value) or not 0.0 <= value <= 1.0:
+                raise ArtefactValidationError(f"{context}.confidence_scale: invalid {field}")
+        if scale["anchor_similarity"] == 0.0:
+            raise ArtefactValidationError(f"{context}.confidence_scale: zero anchor similarity")
+        if scale["similarity"] != document["transfer_similarity"] or scale["confidence_value"] != (
+            document["confidence_value"]
+        ):
+            raise ArtefactValidationError(f"{context}: confidence-scale value/linkage mismatch")
+        numerator = scale["anchor_numerator"]
+        denominator = scale["anchor_denominator"]
+        if (
+            not isinstance(numerator, int) or isinstance(numerator, bool)
+            or not isinstance(denominator, int) or isinstance(denominator, bool)
+            or denominator <= 0 or not 0 <= numerator <= denominator
+            or scale["anchor_agreement"] != numerator / denominator
+        ):
+            raise ArtefactValidationError(f"{context}.confidence_scale: invalid anchor counts")
+        expected = (
+            scale["anchor_agreement"] if scale["similarity"] >= scale["anchor_similarity"]
+            else scale["anchor_agreement"] * scale["similarity"] / scale["anchor_similarity"]
+        )
+        if scale["confidence_value"] != expected:
+            raise ArtefactValidationError(f"{context}: confidence_value violates the calibrated scale")
+        for field in (
+            "anchor_pair_id", "library_id", "source_target_domain_id", "claimed_target_domain_id",
+        ):
+            _nonempty(scale[field], field, f"{context}.confidence_scale")
 
 
 def validate_calibration_status(document: Mapping[str, Any]) -> None:

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from bromodomain_triage.homology.artefacts import UNCALIBRATED_REASON, content_hash
+from bromodomain_triage.homology.errors import ArtefactValidationError
 from bromodomain_triage.homology.ledger import (
     build_inferred_ledger_row,
     write_homology_inferences,
@@ -67,6 +68,8 @@ def test_inferred_row_preserves_observation_provenance_precision_and_weakness(
     assert f"source_row_id={source['id']}" in inferred["infra_note"]
     assert "transfer_rule=equal-seq-struct-v1" in inferred["infra_note"]
     assert "alignment_rule=famsa-family-v1" in inferred["infra_note"]
+    assert "projection_rule=reference-column-projection-v1" in inferred["infra_note"]
+    assert "calibration_rule=paired-orthologue-one-anchor-v1" in inferred["infra_note"]
     assert "calibration_id=uncalibrated" in inferred["infra_note"]
     assert f"S_seq={format(record['sequence']['component_S_seq'], '.17g')}" in inferred["infra_note"]
 
@@ -78,6 +81,29 @@ def test_inferred_row_preserves_observation_provenance_precision_and_weakness(
     assert artefact_hashes_before == {
         path: hashlib.sha256(path.read_bytes()).hexdigest() for path in TRIAGE_FILES
     }
+
+
+@pytest.mark.parametrize("mutate, message", [
+    (lambda d: d.pop("family_alignment_rule_version"), "family_alignment_rule_version"),
+    (lambda d: d.pop("pocket_projection"), "pocket_projection"),
+    (lambda d: d.pop("confidence_scale"), "confidence_scale"),
+    (lambda d: d.update(family_alignment_rule_version="invented-rule"), "invalid family_alignment_rule_version"),
+    (lambda d: d["pocket_projection"].update(rule_version="invented-rule"), "invalid rule_version"),
+])
+def test_ledger_refuses_recomputed_hash_records_with_missing_or_tampered_provenance(
+    ledger, make_row, mutate, message,
+):
+    record = _transfer(["ALA"] * 4, ["ALA"] * 4)
+    source = _stored_source(ledger, make_row, record)
+    mutate(record)
+    record["record_hash"] = content_hash(record)
+    with pytest.raises(ArtefactValidationError, match=message):
+        write_homology_inferences(
+            [{"source_row": source, "transfer_record": record}],
+            ledger,
+            run_id="provenance-must-not-be-invented",
+        )
+    assert ledger.query({"evidence_type": "inferred_by_homology"}) == []
 
 
 def test_replays_are_idempotent_and_superseded_rows_stay_superseded(ledger, make_row):

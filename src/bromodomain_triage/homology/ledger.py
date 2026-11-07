@@ -9,11 +9,7 @@ from typing import Any
 from bromodomain_triage.ledger import Ledger
 from bromodomain_triage.ledger.errors import LedgerError
 
-from .artefacts import (
-    CALIBRATION_RULE_VERSION,
-    UNCALIBRATED_REASON,
-    validate_transfer_record,
-)
+from .artefacts import CALIBRATION_RULE_VERSION, validate_transfer_record
 
 AGENT = "pocket-homology-transfer"
 EVIDENCE_TYPE = "inferred_by_homology"
@@ -73,16 +69,20 @@ def build_inferred_ledger_row(
 
     sequence = transfer_record["sequence"]
     structure = transfer_record["structure"]
-    calibration_id = transfer_record.get("calibration_id")
+    calibration_id = transfer_record["calibration_id"]
+    calibration_rule = (
+        transfer_record["confidence_scale"]["formula_version"]
+        if calibration_id is not None else CALIBRATION_RULE_VERSION
+    )
     tokens = [
         f"transfer_record={transfer_record['record_hash']}",
         f"transfer_rule={transfer_record['transfer_rule_version']}",
         f"sequence_rule={transfer_record['sequence_rule_version']}",
         f"structure_rule={transfer_record['structure_rule_version']}",
         f"whole_domain_rule={transfer_record['whole_domain_rule_version']}",
-        f"alignment_rule={transfer_record.get('family_alignment_rule_version', 'famsa-family-v1')}",
-        f"projection_rule={transfer_record.get('pocket_projection', {}).get('rule_version', 'reference-column-projection-v1')}",
-        f"calibration_rule={CALIBRATION_RULE_VERSION}",
+        f"alignment_rule={transfer_record['family_alignment_rule_version']}",
+        f"projection_rule={transfer_record['pocket_projection']['rule_version']}",
+        f"calibration_rule={calibration_rule}",
         f"calibration_id={calibration_id or 'uncalibrated'}",
         f"source_row_id={source_id}",
         f"I_seq={_g(sequence['identity_I_seq'])}",
@@ -110,11 +110,8 @@ def build_inferred_ledger_row(
         "measured_on": source_domain,
         "transfer_distance": _g(transfer_record["transfer_distance"]),
         "evidence_type": EVIDENCE_TYPE,
-        "confidence_reason": (
-            transfer_record["confidence_reason"] if calibration_id
-            else UNCALIBRATED_REASON
-        ),
-        "confidence_value": transfer_record.get("confidence_value"),
+        "confidence_reason": transfer_record["confidence_reason"],
+        "confidence_value": transfer_record["confidence_value"],
         "provenance_kind": source_row["provenance_kind"],
         "provenance_ref": source_row["provenance_ref"],
         "infra_note": " ".join(tokens),

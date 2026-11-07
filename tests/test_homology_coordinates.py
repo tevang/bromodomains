@@ -95,6 +95,41 @@ def test_external_prediction_accepts_only_exact_public_curated_target(tmp_path):
     assert len(calls) == 1
 
 
+@pytest.mark.parametrize("damage, message", [
+    ("missing", "checksum sidecar is missing"),
+    ("malformed", "checksum sidecar is malformed"),
+    ("body-tamper", "cache content hash mismatch"),
+])
+def test_cached_coordinates_require_an_intact_checksum_sidecar(tmp_path, damage, message):
+    body = b"data_4QSP\n_entry.id 4QSP\n"
+    calls = []
+
+    def transport(url):
+        calls.append(url)
+        return body
+
+    text, first = fetch_rcsb_mmcif(
+        "4QSP", allow_external_egress=True, transport=transport, work_dir=tmp_path,
+    )
+    assert text == body.decode()
+    assert first["operation"] == "retrieved"
+    cache = tmp_path / "coordinates" / "4QSP.cif"
+    sidecar = tmp_path / "coordinates" / "4QSP.cif.sha256"
+    if damage == "missing":
+        sidecar.unlink()
+    elif damage == "malformed":
+        sidecar.write_text("not-a-sha256\n", encoding="ascii")
+    else:
+        cache.write_bytes(body + b"# corrupted after retrieval\n")
+
+    def no_transport(url):
+        raise AssertionError(f"invalid cache must fail before transport: {url}")
+
+    with pytest.raises(CoordinateValidationError, match=message):
+        fetch_rcsb_mmcif("4QSP", transport=no_transport, work_dir=tmp_path)
+    assert calls == ["https://files.rcsb.org/download/4QSP.cif"]
+
+
 def test_experimental_model_sequence_mapping_resolution_and_missing_coordinates():
     text = with_resolution(complete_public_model_fixture(), 1.75)
     model = model_from_mmcif(
@@ -170,7 +205,8 @@ def test_deterministic_experimental_ranking_coverage_resolution_then_ids():
 
 
 @pytest.mark.parametrize("provider", ["boltz", "chai1"])
-def test_local_boltz_chai_bundle_validation_and_inference_label(tmp_path, provider):
+@pytest.mark.parametrize("numbering", ["struct_ref_seq", "domain_relative"])
+def test_local_boltz_chai_bundle_validation_and_inference_label(tmp_path, provider, numbering):
     text = complete_public_model_fixture()
     import hashlib
     directory = tmp_path / "bundle"
@@ -181,7 +217,7 @@ def test_local_boltz_chai_bundle_validation_and_inference_label(tmp_path, provid
         "target_domain_id": FIXTURE_DOMAIN.target_domain_id, "accession": FIXTURE_DOMAIN.accession,
         "start": FIXTURE_DOMAIN.start, "end": FIXTURE_DOMAIN.end,
         "domain_sequence": FIXTURE_DOMAIN.domain_sequence, "chain_label": "A",
-        "numbering": "struct_ref_seq", "coordinate_file": "model.cif",
+        "numbering": numbering, "coordinate_file": "model.cif",
         "coordinate_sha256": hashlib.sha256(text.encode()).hexdigest(),
         "source_licence": "synthetic test only", "coordinate_format": "mmcif",
         "generation": {
@@ -195,7 +231,28 @@ def test_local_boltz_chai_bundle_validation_and_inference_label(tmp_path, provid
     assert model.provenance["operation"] == "local_inference"
     assert model.provenance["retrieval_not_local_inference"] is False
     assert model.pocket_plddt["count"] == 8
+    assert model.residues[1].label_seq == 1
+    assert model.residues[1].uniprot_position == FIXTURE_DOMAIN.start == 100
+    assert model.residues[8].uniprot_position == FIXTURE_DOMAIN.end == 107
     manifest["coordinate_sha256"] = "0" * 64
     (directory / "prediction_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     with pytest.raises(CoordinateValidationError, match="content hash mismatch"):
         ingest_local_prediction_bundle(directory, FIXTURE_DOMAIN, seed=synthetic_seed)
+
+
+@pytest.mark.parametrize("outside_label", [0, 9])
+def test_domain_relative_numbering_rejects_labels_outside_one_to_domain_length(outside_label):
+    text = complete_public_model_fixture()
+    original = "ATOM   2  C CA  . ALA A 1 2   ?"
+    assert original in text
+    text = text.replace(
+        original, f"ATOM   2  C CA  . ALA A 1 {outside_label}   ?", 1,
+    )
+    with pytest.raises(CoordinateValidationError, match="predicted residue outside curated domain"):
+        model_from_mmcif(
+            text,
+            target=FIXTURE_DOMAIN,
+            chain_label="A",
+            provenance=provenance(text, "predicted"),
+            numbering="domain_relative",
+        )
