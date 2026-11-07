@@ -74,6 +74,21 @@ class RefSeqSegment:
 
 
 @dataclass(frozen=True)
+class AtomRecord:
+    """One selected heavy atom, retaining its deposited name and altloc.
+
+    ``atom_name`` uses auth naming when supplied and label naming otherwise.
+    The original coordinate tuples remain available on chains and ligands so
+    existing contact calculations are byte-for-byte compatible.
+    """
+
+    atom_name: str
+    xyz: tuple[float, float, float]
+    alt_id: str = ""
+    b_factor: float | None = None
+
+
+@dataclass(frozen=True)
 class LigandInstance:
     """One non-polymer instance in the first model of the entry."""
 
@@ -83,6 +98,7 @@ class LigandInstance:
     comp_id: str
     entity_id: str
     atoms: tuple[tuple[float, float, float], ...]  # heavy atoms only
+    atom_records: tuple[AtomRecord, ...] = ()
 
     @property
     def heavy_atom_count(self) -> int:
@@ -104,6 +120,12 @@ class PolymerChain:
     residues: dict[int, tuple[str, list[tuple[float, float, float]]]] = field(
         default_factory=dict
     )  # label_seq -> (comp_id, heavy atoms)
+    #: The same selected atoms with names/altlocs, keyed identically.
+    residue_atom_records: dict[int, list[AtomRecord]] = field(default_factory=dict)
+
+    def named_atoms(self, label_seq: int) -> tuple[AtomRecord, ...]:
+        """Selected heavy atoms of one residue in deposition order."""
+        return tuple(self.residue_atom_records.get(label_seq, ()))
 
 
 @dataclass
@@ -220,7 +242,7 @@ def parse_mmcif(pdb_id: str, text: str) -> ParsedEntry:
     # conformers (review round 3, H3).
     ligand_atoms: dict[
         tuple[str, str, str, str, str],
-        dict[str, list[tuple[float, float, float]]],
+        dict[str, list[AtomRecord]],
     ] = {}
     for row in atom_table:
         model_num = _cell(row, tags, "pdbx_PDB_model_num")
@@ -240,6 +262,22 @@ def parse_mmcif(pdb_id: str, text: str) -> ParsedEntry:
         entity_id = _cell(row, tags, "label_entity_id")
         label_asym = _cell(row, tags, "label_asym_id")
         primary = alt in ("", "A", "1")
+        b_factor_text = _cell(row, tags, "B_iso_or_equiv")
+        try:
+            b_factor = float(b_factor_text) if b_factor_text else None
+        except ValueError:
+            b_factor = None
+        atom_record = AtomRecord(
+            atom_name=(
+                _cell(row, tags, "auth_atom_id")
+                or _cell(row, tags, "label_atom_id")
+            ),
+            xyz=xyz,
+            alt_id=alt,
+            b_factor=b_factor,
+        )
+        if not atom_record.atom_name:
+            raise MmcifParseError(f"{pdb_id}: atom_site row has no atom name")
         if entity_types.get(entity_id) == "polymer":
             if not primary:
                 continue  # primary conformer only for polymer chains
@@ -258,6 +296,7 @@ def parse_mmcif(pdb_id: str, text: str) -> ParsedEntry:
                 seq, (_cell(row, tags, "label_comp_id"), [])
             )
             slot[1].append(xyz)
+            chain.residue_atom_records.setdefault(seq, []).append(atom_record)
         elif entity_types.get(entity_id) == NON_POLYMER_TYPE:
             key = (
                 label_asym,
@@ -267,12 +306,12 @@ def parse_mmcif(pdb_id: str, text: str) -> ParsedEntry:
                 entity_id,
             )
             bucket = ligand_atoms.setdefault(key, {})
-            bucket.setdefault("" if primary else alt, []).append(xyz)
+            bucket.setdefault("" if primary else alt, []).append(atom_record)
         # waters (entity type 'water') and branched entities are not ligands
 
     def _instance_atoms(
-        buckets: dict[str, list[tuple[float, float, float]]],
-    ) -> tuple[tuple[float, float, float], ...]:
+        buckets: dict[str, list[AtomRecord]],
+    ) -> tuple[AtomRecord, ...]:
         """One conformer per ligand instance (H3): the primary alt when
         present, otherwise the sorted-first non-empty alternate id —
         deterministic, and never a union of exclusive conformers."""
@@ -283,21 +322,24 @@ def parse_mmcif(pdb_id: str, text: str) -> ParsedEntry:
                 return tuple(buckets[alt_id])
         return ()
 
-    ligands = [
-        LigandInstance(
-            label_asym=label_asym,
-            auth_asym=auth_asym,
-            auth_seq=auth_seq,
-            comp_id=comp,
-            entity_id=entity_id,
-            # No primary-alt atoms → ONE of the instance's own alt sets
-            # (fully alt-modelled instances are still one record).
-            atoms=_instance_atoms(buckets),
+    ligands: list[LigandInstance] = []
+    for (label_asym, auth_asym, auth_seq, comp, entity_id), buckets in sorted(
+        ligand_atoms.items()
+    ):
+        # No primary-alt atoms → ONE of the instance's own alt sets (fully
+        # alt-modelled instances are still one record).
+        atom_records = _instance_atoms(buckets)
+        ligands.append(
+            LigandInstance(
+                label_asym=label_asym,
+                auth_asym=auth_asym,
+                auth_seq=auth_seq,
+                comp_id=comp,
+                entity_id=entity_id,
+                atoms=tuple(atom.xyz for atom in atom_records),
+                atom_records=atom_records,
+            )
         )
-        for (label_asym, auth_asym, auth_seq, comp, entity_id), buckets in sorted(
-            ligand_atoms.items()
-        )
-    ]
 
     # Resolve segments from their recorded AUTH strand id onto the chain
     # label ids used everywhere below (contacts/provenance). A chain's

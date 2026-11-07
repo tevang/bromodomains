@@ -22,3 +22,6 @@ data/bioactivity/.work/
 # Per-run mining audit reports (add-bioactivity-db-mining, design
 # decision 2 — same policy as structure mining: unversioned).
 data/bioactivity/mining_report_*.json
+# Homology public-coordinate/predictor caches; only derived JSON/FASTA artefacts are committed.
+.work/
+.cache/

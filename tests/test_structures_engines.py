@@ -90,6 +90,28 @@ def test_parse_entry_shapes(parsed):
     # Chains: A (seeded, tagged), B (unseeded), C (insertion), D (unmapped).
     assert sorted(parsed.chains) == ["A", "B", "C", "D"]
     assert len(parsed.chains["A"].residues) == 8
+    # Homology atom-model extension: names/altlocs coexist with the original
+    # coordinate records and do not alter the contact substrate.
+    records = parsed.chains["A"].named_atoms(2)
+    assert [(a.atom_name, a.alt_id) for a in records] == [("CA", "")]
+    assert [a.xyz for a in records] == parsed.chains["A"].residues[2][1]
+
+
+def test_polymer_named_atoms_keep_primary_altloc_only():
+    text = read_fixture("mini_9ZZZ.cif").replace(
+        "ATOM   1  C CA  . GLY", "ATOM   1  C CA  B GLY", 1
+    )
+    parsed = parse_mmcif("9ZZZ", text)
+    assert 1 not in parsed.chains["A"].residues
+    assert parsed.chains["A"].named_atoms(1) == ()
+
+
+def test_ligand_named_atoms_follow_selected_altloc():
+    parsed = parse_mmcif("9ZZY", read_fixture("mini_9ZZY.cif"))
+    ligand = next(l for l in parsed.ligands if l.comp_id == "ALT")
+    assert [a.atom_name for a in ligand.atom_records] == [f"C{i}" for i in range(1, 7)]
+    assert {a.alt_id for a in ligand.atom_records} == {"B"}
+    assert [a.xyz for a in ligand.atom_records] == list(ligand.atoms)
 
 
 def test_contacts_and_uniprot_mapping_with_offset(parsed):

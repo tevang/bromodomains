@@ -350,6 +350,30 @@ wheels = [
 ]
 
 [[package]]
+name = "biopython"
+version = "1.85"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/db/ca/1d5fab0fedaf5c2f376d9746d447cdce04241c433602c3861693361ce54c/biopython-1.85.tar.gz", hash = "sha256:5dafab74059de4e78f49f6b5684eddae6e7ce46f09cfa059c1d1339e8b1ea0a6", size = 19909902, upload-time = "2025-01-15T15:06:51.997Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a3/25/e46f05359df7f0049c3adc5eaeb9aee0f5fbde1d959d05c78eb1de8f4d12/biopython-1.85-cp312-cp312-macosx_10_9_x86_64.whl", hash = "sha256:cc5b981b9e3060db7c355b6145dfe3ce0b6572e1601b31211f6d742b10543874", size = 2789327, upload-time = "2025-01-15T15:13:17.086Z" },
+    { url = "https://files.pythonhosted.org/packages/54/5b/8b3b029c94c63ab4c1781d141615b4a837e658422381d460c5573d5d8262/biopython-1.85-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:6fe47d704c2d3afac99aeb461219ec5f00273120d2d99835dc0a9a617f520141", size = 2765805, upload-time = "2025-01-15T15:13:26.92Z" },
+    { url = "https://files.pythonhosted.org/packages/69/0a/9a8a38eff03c4607b9cec8d0e08c76b346b1cee1f77bc6d00efebfc7ec83/biopython-1.85-cp312-cp312-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:e54e495239e623660ad367498c2f7a1a294b1997ba603f2ceafb36fd18f0eba6", size = 3249276, upload-time = "2025-01-15T15:13:36.639Z" },
+    { url = "https://files.pythonhosted.org/packages/b4/0d/b7a0f10f5100dcf51ae36ba31490169bfa45617323bd82af43e1fb0098fb/biopython-1.85-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:d024ad48997ad53d53a77da24b072aaba8a550bd816af8f2e7e606a9918a3b43", size = 3268869, upload-time = "2025-01-15T15:13:44.009Z" },
+    { url = "https://files.pythonhosted.org/packages/07/51/646a4b7bdb4c1153786a70d33588ed09178bfcdda0542dfdc976294f4312/biopython-1.85-cp312-cp312-win32.whl", hash = "sha256:6985e17a2911defcbd30275a12f5ed5de2765e4bc91a60439740d572fdbfdf43", size = 2787011, upload-time = "2025-01-15T15:13:48.958Z" },
+    { url = "https://files.pythonhosted.org/packages/c1/84/c583fa2ac6e7d392d24ebdc5c99e95e517507de22cf143efb6cf1fc93ff5/biopython-1.85-cp312-cp312-win_amd64.whl", hash = "sha256:d6f8efb2db03f2ec115c5e8c764dbadf635e0c9ecd4c0e91fc8216c1b62f85f5", size = 2820972, upload-time = "2025-01-15T15:13:54.475Z" },
+    { url = "https://files.pythonhosted.org/packages/c3/3f/65814bf221f0bfdd2633830e573ac8594794686f54110571dce98cc32fd3/biopython-1.85-cp313-cp313-macosx_10_13_x86_64.whl", hash = "sha256:bae6f17262f20e9587d419ba5683e9dc93a31ee1858b98fa0cff203694d5b786", size = 2789844, upload-time = "2025-01-15T15:14:01.171Z" },
+    { url = "https://files.pythonhosted.org/packages/be/61/1443ce34226e261c20ae4a154b2bab72c109cf31415c92c54c1aada36b00/biopython-1.85-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:b1e4918e6399ab0183dd863527fec18b53b7c61b6f0ef95db84b4adfa430ce75", size = 2765767, upload-time = "2025-01-15T15:14:07.096Z" },
+    { url = "https://files.pythonhosted.org/packages/53/51/bec4c763c704e2715691bb087cfab5907804a1bbef5873588698cece1a30/biopython-1.85-cp313-cp313-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:86e487b6fe0f20a2b0138cb53f3d4dc26a7e4060ac4cb6fb1d19e194d445ef46", size = 3248867, upload-time = "2025-01-15T15:14:12.822Z" },
+    { url = "https://files.pythonhosted.org/packages/9e/a4/552f20253a7c95988067c4955831bd17dd9b864fd5c215d15c2f63f2d415/biopython-1.85-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:327184048b5a50634ae0970119bcb8a35b76d7cefb2658a01f772915f2fb7686", size = 3268479, upload-time = "2025-01-15T15:14:20.414Z" },
+    { url = "https://files.pythonhosted.org/packages/97/f4/6dfc6ef3e0997f792f93893551d4a9bf7f6052a70d34f4e1b1e5e4a359f6/biopython-1.85-cp313-cp313-manylinux_2_5_i686.manylinux1_i686.manylinux_2_17_i686.manylinux2014_i686.whl", hash = "sha256:66b08905fb1b3f5194f908aaf04bbad474c4e3eaebad6d9f889a04e64dd1faf4", size = 3192338, upload-time = "2025-01-15T15:14:26.843Z" },
+    { url = "https://files.pythonhosted.org/packages/9d/8c/73da6588fab3a7d734118f21ac619c0a949f51d3cf7b1b8343d175c33460/biopython-1.85-cp313-cp313-win32.whl", hash = "sha256:5a236ab1e2797c7dcf1577d80fdaafabead2908bc338eaed0aa1509dab769fef", size = 2787017, upload-time = "2025-01-15T15:14:33.802Z" },
+    { url = "https://files.pythonhosted.org/packages/60/ff/fe8f03ac0ccc7219e0959010750c6ac1a5b1411c91c7f4ec3a37d8313673/biopython-1.85-cp313-cp313-win_amd64.whl", hash = "sha256:1b61593765e9ebdb71d73307d55fd4b46eb976608d329ae6803c084d90ed34c7", size = 2821012, upload-time = "2025-01-15T15:14:40.825Z" },
+]
+
+[[package]]
 name = "bleach"
 version = "6.4.0"
 source = { registry = "https://pypi.org/simple" }
@@ -385,8 +409,10 @@ name = "bromodomain-triage"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "biopython" },
     { name = "gemmi" },
     { name = "medchem" },
+    { name = "pyfamsa" },
     { name = "rdkit" },
 ]
 
@@ -397,8 +423,10 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "biopython", specifier = "==1.85" },
     { name = "gemmi", specifier = ">=0.7.5" },
     { name = "medchem", specifier = ">=2.1.1" },
+    { name = "pyfamsa", specifier = "==0.5.2" },
     { name = "rdkit", specifier = ">=2024.3.5" },
 ]
 
@@ -3008,6 +3036,22 @@ wheels = [
 ]
 
 [[package]]
+name = "pyfamsa"
+version = "0.5.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "scoring-matrices" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/18/a6/9f5677d7c6cf9a1233f48ecab5bbf23dcff3658fee953f055af955ea3420/pyfamsa-0.5.2.tar.gz", hash = "sha256:5715eccfaf0ac38f9eba951285de900086e10007b0e2508e3735879d7e4e5fce", size = 2628725, upload-time = "2024-09-19T15:06:51.971Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b8/4b/d838ac080da47bfdc518d556c60f1e38dbd8a291c1a4bc3746a08f39ec14/pyfamsa-0.5.2-cp312-cp312-macosx_10_9_x86_64.whl", hash = "sha256:c995682e0fde59e2086800d59f783258a9e552fbf1a79cf2c95b987a4c24c3fa", size = 1528760, upload-time = "2024-09-19T15:05:46.647Z" },
+    { url = "https://files.pythonhosted.org/packages/9e/a0/c3c325149fe380691a5736d1694caa3bfd8f36382372b255df0e97e433d2/pyfamsa-0.5.2-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:69736975df219ffd44f6f3f46833573443efc47f08e1c53f78491ea7a24c8f04", size = 1494525, upload-time = "2024-09-19T15:05:48.407Z" },
+    { url = "https://files.pythonhosted.org/packages/ba/be/357fec1aa03e2f72e8174f587379da5302ec46b35edadbe37ca64b5c2148/pyfamsa-0.5.2-cp312-cp312-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:1197a653b1a1047fdf7d7ae32c4d0d97b2508ff4c9c5e7611fe0a3e791290c3a", size = 6019334, upload-time = "2024-09-19T15:05:50.107Z" },
+    { url = "https://files.pythonhosted.org/packages/4c/33/c4aacd3c3fe7722574717430f293153f9f701c152dfa7a022609977ddec8/pyfamsa-0.5.2-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:83c379e4bcc95b950190ee58a5394198e50b6b0f3fd2776b4838b7b72e4c6ab8", size = 6571802, upload-time = "2024-09-19T15:05:51.72Z" },
+    { url = "https://files.pythonhosted.org/packages/95/44/299bdecc785fa95694598344567ec64d14a34447b39fb131f189329799a3/pyfamsa-0.5.2-cp312-cp312-win_amd64.whl", hash = "sha256:c7d030dc5b7fcf0588fc51629c788581405b8d0dc75c1934e5fee76a7f13f4c5", size = 1421616, upload-time = "2024-09-19T15:05:53.25Z" },
+]
+
+[[package]]
 name = "pygments"
 version = "2.21.0"
 source = { registry = "https://pypi.org/simple" }
@@ -3533,6 +3577,19 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/cf/d9/135be205d9de8783193aff9cc3bf483a03a38e4b29432c954e8cb66ac14e/scipy-1.18.1-cp315-cp315t-musllinux_1_2_x86_64.whl", hash = "sha256:179ce34a8d0fe273d8883ba59e17e052247d08973dfcb743ca52bb1cce2d60b0", size = 37521946, upload-time = "2026-08-21T23:28:35.245Z" },
     { url = "https://files.pythonhosted.org/packages/5c/a2/5b7d5270621ab7cfa3f7766067bf95dc360b5efb6394694e8143b4156e2b/scipy-1.18.1-cp315-cp315t-win_amd64.whl", hash = "sha256:5632e3ae3d09197c446310cd5187de63e28448ce22f0f67b2b93d97503c0c230", size = 37408295, upload-time = "2026-08-21T23:28:40.724Z" },
     { url = "https://files.pythonhosted.org/packages/63/ad/741c19fcb66755ff953daf9243af8480e4bf3d7fbe57583c178c7d2b6b51/scipy-1.18.1-cp315-cp315t-win_arm64.whl", hash = "sha256:eda632a7981f69730d6281f451db9c1c370993a2c0d7ddb43e2a809a2862b83a", size = 25319710, upload-time = "2026-08-21T23:28:45.713Z" },
+]
+
+[[package]]
+name = "scoring-matrices"
+version = "0.2.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/38/ef/f8f55afafb7b85dccfe7bfd95ef6f86aff39d01689d80150497088ccd602/scoring-matrices-0.2.2.tar.gz", hash = "sha256:2192df3f5f8ecd144071858cc287c958d2a842cdc8cc082c13755dfefe2f66b8", size = 44542, upload-time = "2024-06-24T10:43:34.373Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e0/b2/3cc9dd2d4b41d2250939dc32ea8aabc1997d1776ef5062b68c3e745c711e/scoring_matrices-0.2.2-cp312-cp312-macosx_10_12_x86_64.whl", hash = "sha256:8ed338e1f33384f4b350d535ea329f64e47e04c83423e94b85dff04f28175866", size = 117594, upload-time = "2024-06-24T10:42:36.448Z" },
+    { url = "https://files.pythonhosted.org/packages/65/53/3c663ba3cff2dd8811dc3d7add81ca053686470a642eaec09bba98c28756/scoring_matrices-0.2.2-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:f552589a3567209433fee51c80290874ceee3fe77d18b01e33b1c06c5c506b13", size = 115784, upload-time = "2024-06-24T10:42:38.338Z" },
+    { url = "https://files.pythonhosted.org/packages/a7/aa/874db1c01bcc3206257447ca4f008243387e5d4259c0a4382fd0f592c827/scoring_matrices-0.2.2-cp312-cp312-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:acd3185867723b246471ac1c9e87023e5b7543bf6845cc8b17c2dfe8339d928b", size = 451885, upload-time = "2024-06-24T10:42:40.053Z" },
+    { url = "https://files.pythonhosted.org/packages/36/38/efafef5b40f9e28a541e69028b525f4cba84187c5d71629ed785fd6f7a7d/scoring_matrices-0.2.2-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:c2cb7c79b21119ca5ea4e7d04aee158a1557568ee56145b5f0574a21691dc3b5", size = 461119, upload-time = "2024-06-24T10:42:41.383Z" },
+    { url = "https://files.pythonhosted.org/packages/78/a7/66fe92732602a2dbba20c7c30af542f7c3ac2eb66958c4b0d36cec47327a/scoring_matrices-0.2.2-cp312-cp312-win_amd64.whl", hash = "sha256:1352d35c806883910c6faf0d9111da5fed0582b278b57b5b770652fd373b7e17", size = 112100, upload-time = "2024-06-24T10:42:44.477Z" },
 ]
 
 [[package]]
