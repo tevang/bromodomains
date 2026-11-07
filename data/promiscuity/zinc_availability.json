@@ -1,0 +1,117 @@
+{
+  "records": {
+    "availability-0df71fa03cbc73a706877d88": {
+      "availability_record_id": "availability-0df71fa03cbc73a706877d88",
+      "counts": null,
+      "failure_reason": "mcp-zinc not configured",
+      "growth_vector_id": "growth-d7885177bb21dc3d8d687fdc",
+      "query": {
+        "growth_vector_context": {
+          "analogue_set": "chembl",
+          "attachment": "[*:1]",
+          "binder_compound_id": "MHQMGRWLTOOIHZ-UHFFFAOYSA-N",
+          "binder_variable": "COc1ccc(C(=O)NC(=S)N[*:1])cc1",
+          "kind": "mmp",
+          "seed_compound_id": "MHQMGRWLTOOIHZ-UHFFFAOYSA-N",
+          "transform_hash": "e4c68811c4fad30c"
+        },
+        "requested_spaces": [
+          "catalogue",
+          "make_on_demand"
+        ],
+        "seed_compound_id": "MHQMGRWLTOOIHZ-UHFFFAOYSA-N",
+        "seed_source_visibility": "public_fixture",
+        "similarity": null
+      },
+      "request_hash": "0df71fa03cbc73a706877d8826c697703200fda9c108094f81dce12a52e0fe06",
+      "response": null,
+      "response_hash": null,
+      "schema_version": 1,
+      "source": {
+        "egress_decision": "offline; no service invocation",
+        "operations": null,
+        "product": null,
+        "retrieved_at": null,
+        "server": null,
+        "service": "mcp-zinc",
+        "terms": "No live response; ZINC22/CartBlanche22 provider terms not retrieved."
+      },
+      "state": "not_configured"
+    },
+    "availability-9f8f0dc218519108a472aff9": {
+      "availability_record_id": "availability-9f8f0dc218519108a472aff9",
+      "counts": null,
+      "failure_reason": "mcp-zinc not configured",
+      "growth_vector_id": "growth-530da4be9855060bbe26e00f",
+      "query": {
+        "growth_vector_context": {
+          "analogue_set": "chembl",
+          "kind": "fallback",
+          "nearest_analogue_compound_id": "RGABPCIHBXDKPJ-UHFFFAOYSA-N",
+          "no_mmp_reason": "no extending MMP variable is recorded; use cited pose/assay context",
+          "seed_compound_id": "RGABPCIHBXDKPJ-UHFFFAOYSA-N"
+        },
+        "requested_spaces": [
+          "catalogue",
+          "make_on_demand"
+        ],
+        "seed_compound_id": "RGABPCIHBXDKPJ-UHFFFAOYSA-N",
+        "seed_source_visibility": "public_fixture",
+        "similarity": null
+      },
+      "request_hash": "9f8f0dc218519108a472aff98597def0b321a81aecf8151640147a0ebc9e305b",
+      "response": null,
+      "response_hash": null,
+      "schema_version": 1,
+      "source": {
+        "egress_decision": "offline; no service invocation",
+        "operations": null,
+        "product": null,
+        "retrieved_at": null,
+        "server": null,
+        "service": "mcp-zinc",
+        "terms": "No live response; ZINC22/CartBlanche22 provider terms not retrieved."
+      },
+      "state": "not_configured"
+    },
+    "availability-b5cafee3ec8c9b5ab83f344e": {
+      "availability_record_id": "availability-b5cafee3ec8c9b5ab83f344e",
+      "counts": null,
+      "failure_reason": "mcp-zinc not configured",
+      "growth_vector_id": "growth-e6aed909e9d6067ad6baa669",
+      "query": {
+        "growth_vector_context": {
+          "analogue_set": "pdb",
+          "attachment": "[*:1]",
+          "binder_compound_id": "UIHJJMSWZNYBQU-OYHNWAKOSA-N",
+          "binder_variable": "CC(=O)N1c2ccc([*:1])cc2[C@H](NC(=O)OC(C)C)C[C@@H]1C",
+          "kind": "mmp",
+          "seed_compound_id": "UIHJJMSWZNYBQU-OYHNWAKOSA-N",
+          "transform_hash": "a3c1d1a005e8d1d5"
+        },
+        "requested_spaces": [
+          "catalogue",
+          "make_on_demand"
+        ],
+        "seed_compound_id": "UIHJJMSWZNYBQU-OYHNWAKOSA-N",
+        "seed_source_visibility": "public_fixture",
+        "similarity": null
+      },
+      "request_hash": "b5cafee3ec8c9b5ab83f344e83b96cd403ba6be785a2adfe48dea67b6fff942b",
+      "response": null,
+      "response_hash": null,
+      "schema_version": 1,
+      "source": {
+        "egress_decision": "offline; no service invocation",
+        "operations": null,
+        "product": null,
+        "retrieved_at": null,
+        "server": null,
+        "service": "mcp-zinc",
+        "terms": "No live response; ZINC22/CartBlanche22 provider terms not retrieved."
+      },
+      "state": "not_configured"
+    }
+  },
+  "schema_version": 1
+}

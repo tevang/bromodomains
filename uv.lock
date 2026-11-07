@@ -425,7 +425,7 @@ dev = [
 requires-dist = [
     { name = "biopython", specifier = "==1.85" },
     { name = "gemmi", specifier = ">=0.7.5" },
-    { name = "medchem", specifier = ">=2.1.1" },
+    { name = "medchem", specifier = "==2.1.1" },
     { name = "pyfamsa", specifier = "==0.5.2" },
     { name = "rdkit", specifier = ">=2024.3.5" },
 ]

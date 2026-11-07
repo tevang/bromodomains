@@ -8,6 +8,7 @@ import pytest
 
 from bromodomain_triage.chemistry.standardise import standardise_structure
 from bromodomain_triage.chemotypes.matches import load_fixture_hits
+from bromodomain_triage.promiscuity.availability import read_availability_store
 from bromodomain_triage.triage.evidence import (
     load_exact_structure_evidence,
     load_match_rows,
@@ -92,6 +93,28 @@ def test_a_b_hits_have_growth_analogue_and_discriminating_experiment(
     assert proposal.nearest_analogue
     assert expected_experiment in proposal.discriminating_experiment
     assert proposal.evidence_refs
+    assert proposal.growth_vector_id.startswith("growth-")
+    assert proposal.availability.growth_vector_id == proposal.growth_vector_id
+    assert proposal.availability.status == "availability-unavailable: mcp-zinc not configured"
+    assert proposal.availability.catalogue_count is None
+    assert proposal.availability.make_on_demand_count is None
+    repeated = derive_next_experiment(
+        decision, row, structure, _nearest_refs(row, analogue_set), SCREEN
+    )
+    assert repeated.growth_vector_id == proposal.growth_vector_id
+    assert repeated.growth_vector_context == proposal.growth_vector_context
+    records = read_availability_store()
+    assert len(records) == 3
+    selected = [record for record in records.values() if record["growth_vector_id"] == proposal.growth_vector_id]
+    assert len(selected) == 1
+    assert selected[0]["state"] == "not_configured"
+    assert selected[0]["failure_reason"] == "mcp-zinc not configured"
+    assert selected[0]["response"] is None and selected[0]["counts"] is None
+    assert selected[0]["availability_record_id"] == proposal.availability.availability_record_id
+    assert not ({"query_smiles", "query_variable", "query_structure"} & set(proposal.growth_vector_context))
+    if proposal.growth_vector_context["kind"] == "mmp":
+        assert proposal.growth_vector_context["seed_compound_id"] == proposal.growth_vector_context["binder_compound_id"]
+        assert proposal.growth_vector_context["attachment"] == "[*:1]"
     if hit == "Plate 4 B5":
         assert "[*:1]" in proposal.growth_vector
     if hit == "Plate 4 E6":

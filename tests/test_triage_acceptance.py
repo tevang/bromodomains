@@ -22,6 +22,7 @@ from bromodomain_triage.chemotypes.matches import (
 )
 from bromodomain_triage.ledger import Ledger
 from bromodomain_triage.ledger import init_db as init_ledger
+from bromodomain_triage.promiscuity.models import PromiscuityValidationError
 from bromodomain_triage.triage.chembl_census import load_chembl_lookup
 from bromodomain_triage.triage.evidence import load_match_rows, resolve_claim_citations
 from bromodomain_triage.triage.pipeline import (
@@ -31,7 +32,10 @@ from bromodomain_triage.triage.pipeline import (
     run_triage_report,
 )
 from bromodomain_triage.triage.render import (
+    FIXTURE_COLUMNS,
+    PROMISCUITY_COLUMNS,
     REPORT_COLUMNS,
+    STRENGTH_COLUMNS,
     render_csv,
     render_dossier,
     render_validated_report,
@@ -137,6 +141,8 @@ def fresh_acceptance(tmp_path_factory):
         summary = replay_stores_into_ledger(ledger, registry)
         assert summary["structure_skipped_uncuratable"] == 13
         assert summary["chembl_skipped_uncuratable"] == 0
+        assert summary["promiscuity_observations_written"] == 15
+        assert summary["promiscuity_observations_skipped"] == 0
 
     csv_path = root / "hit_triage_report.csv"
     dossier_path = root / "hit_triage_dossier.md"
@@ -325,6 +331,116 @@ def test_fresh_replay_citation_gate_and_byte_stable_pipeline_rerun(fresh_accepta
     assert second_csv.read_bytes() == CSV_PATH.read_bytes()
     assert second_dossier.read_bytes() == DOSSIER_PATH.read_bytes()
     assert second_report.claim_refs == report.claim_refs
+
+
+def test_promiscuity_fields_and_fresh_ledger_recurrence_citations(fresh_acceptance):
+    report = fresh_acceptance["report"]
+    assert REPORT_COLUMNS == FIXTURE_COLUMNS + STRENGTH_COLUMNS + PROMISCUITY_COLUMNS
+    f8 = next(assessment for assessment in report.assessments if assessment.hit == "Plate 5 F8")
+    assert f8.recurrence.pdb_entry_count == 5
+    assert f8.recurrence.observed_class_count == 5
+    assert f8.recurrence.unrelated_group_count == 5
+    assert f8.recurrence.promiscuity_liability
+    assert f8.promiscuity_flag == "appears in ≥3 unrelated fragment campaigns"
+    assert set(f8.recurrence.target_classes) == {
+        "Viral non-structural protein",
+        "Tubulin-tyrosine ligase",
+        "Rho guanine nucleotide exchange factor",
+        "E3 ubiquitin-protein ligase",
+        "Viral nucleoprotein",
+    }
+    assert len(f8.recurrence.observation_ids) == len(f8.recurrence.evidence_refs) == 5
+    assert len(report.claim_refs["Plate 5 F8:recurrence"]) == 5
+    with Ledger(fresh_acceptance["ledger_path"]) as ledger:
+        replayed = ledger.query({"run_id": "replay-promiscuity-observed-binding-v1"})
+        assert len(replayed) == 15
+        assert all("binding_context=non_bromodomain" in row["infra_note"] for row in replayed)
+        resolved = resolve_evidence_refs(ledger, f8.recurrence.evidence_refs)
+        assert all(len(row_ids) == 1 for _, row_ids in resolved)
+
+    rows = _by_hit(_csv_rows(fresh_acceptance["csv_path"]))
+    f8_row = rows["Plate 5 F8"]
+    assert f8_row["promiscuity_liability"] == "true"
+    assert f8_row["observed_target_class_count"] == "5"
+    assert f8_row["unrelated_target_class_count"] == "5"
+    assert set(f8_row["promiscuity_target_classes"].split(";")) == set(f8.recurrence.target_classes)
+    assert set(f8_row["promiscuity_observation_ids"].split(";")) == set(f8.recurrence.observation_ids)
+    assert f8_row["medchem_alert_fingerprint"] == f8.alert_screen.fingerprint
+
+    proposed = [assessment for assessment in report.assessments if assessment.next_experiment is not None]
+    assert {assessment.hit for assessment in proposed} == {"Plate 4 B5", "Plate 4 E6", "Plate 5 F8"}
+    for assessment in report.assessments:
+        row = rows[assessment.hit]
+        proposal = assessment.next_experiment
+        if proposal is None:
+            assert row["growth_vector_id"] == row["growth_vector_availability"] == ""
+            assert row["zinc_availability_record_id"] == ""
+            continue
+        availability = proposal.availability
+        assert availability.status == "availability-unavailable: mcp-zinc not configured"
+        assert row["growth_vector_availability"] == availability.status
+        assert row["zinc_availability_record_id"] == availability.availability_record_id
+        for column in (
+            "catalogue_analogue_count", "make_on_demand_analogue_count",
+            "overlap_analogue_count", "distinct_analogue_union_count",
+        ):
+            assert row[column] == ""
+        assert "synthesis-required" not in row["growth_vector_availability"]
+
+    dossier = fresh_acceptance["dossier_path"].read_text(encoding="utf-8")
+    f8_section = dossier.split("### Plate 5 F8\n", 1)[1].split("\n### ", 1)[0]
+    assert "distinct unrelated groups=5" in f8_section
+    for target_class in f8.recurrence.target_classes:
+        assert target_class in f8_section
+    for match in f8.alert_screen.matches:
+        assert match.matched_smiles in dossier
+        assert match.match_fingerprint in dossier
+        assert "[" + ",".join(str(index) for index in match.atom_indices) + "]" in dossier
+
+
+def test_post_render_gate_rejects_stale_recurrence_and_medchem_claims(fresh_acceptance):
+    report = fresh_acceptance["report"]
+    assessments = list(report.assessments)
+    index = next(i for i, assessment in enumerate(assessments) if assessment.hit == "Plate 5 F8")
+    stale_recurrence = replace(assessments[index].recurrence, unrelated_group_count=4)
+    stale_assessments = list(assessments)
+    stale_assessments[index] = replace(assessments[index], recurrence=stale_recurrence)
+    with Ledger(fresh_acceptance["ledger_path"]) as ledger:
+        with pytest.raises(ValueError, match="recurrence claim is stale"):
+            render_validated_report(replace(report, assessments=tuple(stale_assessments)), ledger)
+
+        missing_citations = replace(
+            report,
+            claim_refs={key: value for key, value in report.claim_refs.items() if key != "Plate 5 F8:recurrence"},
+        )
+        with pytest.raises(ValueError, match="recurrence claim_refs are incomplete"):
+            render_validated_report(missing_citations, ledger)
+
+        stale_screen = replace(assessments[index].alert_screen, fingerprint="0" * 64)
+        stale_alerts = list(assessments)
+        stale_alerts[index] = replace(assessments[index], alert_screen=stale_screen)
+        with pytest.raises(ValueError, match="structural-alert claim is stale"):
+            render_validated_report(replace(report, assessments=tuple(stale_alerts)), ledger)
+
+
+def test_post_render_gate_rejects_tampered_availability_claim(fresh_acceptance):
+    report = fresh_acceptance["report"]
+    assessments = list(report.assessments)
+    index = next(i for i, assessment in enumerate(assessments) if assessment.next_experiment is not None)
+    proposal = assessments[index].next_experiment
+    tampered_availability = replace(
+        proposal.availability,
+        catalogue_count=0,
+        status="availability-unavailable: fabricated count",
+    )
+    tampered_assessments = list(assessments)
+    tampered_assessments[index] = replace(
+        assessments[index],
+        next_experiment=replace(proposal, availability=tampered_availability),
+    )
+    with Ledger(fresh_acceptance["ledger_path"]) as ledger:
+        with pytest.raises(PromiscuityValidationError, match="contradicts its validated source record"):
+            render_validated_report(replace(report, assessments=tuple(tampered_assessments)), ledger)
 
 
 def test_post_render_gate_rejects_an_unresolvable_claim(fresh_acceptance):

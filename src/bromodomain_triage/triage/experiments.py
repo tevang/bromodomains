@@ -5,6 +5,12 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from bromodomain_triage.promiscuity.availability import (
+    GrowthVectorAvailability,
+    availability_for_context,
+    growth_vector_id,
+    unavailable_record,
+)
 from bromodomain_triage.triage.evidence import ExactStructureEvidence
 from bromodomain_triage.triage.tiers import (
     CitationError,
@@ -20,6 +26,9 @@ class NextExperiment:
     nearest_analogue: str
     discriminating_experiment: str
     evidence_refs: tuple[dict, ...]
+    growth_vector_id: str
+    growth_vector_context: Mapping[str, object]
+    availability: GrowthVectorAvailability
 
 
 def _association_refs(hit: Mapping[str, object]) -> list[dict]:
@@ -36,6 +45,7 @@ def derive_next_experiment(
     structure: ExactStructureEvidence,
     nearest_evidence_refs: Mapping[str, Mapping[str, Sequence[Mapping[str, object]]]],
     screen_evidence_ref: Mapping[str, object],
+    availability_records: Mapping[str, Mapping[str, object]] | None = None,
 ) -> NextExperiment | None:
     """Return a cited proposal for A/B and exactly ``None`` for C/D."""
 
@@ -92,6 +102,18 @@ def derive_next_experiment(
             f"{extension['binder_compound_id']}; the query-side variable remains confidential)."
         )
         growth_refs = extension_refs
+        vector_context = {
+            "kind": "mmp",
+            # Similarity enumerates analogues of the public binder whose
+            # variable actually defines this vector, which need not be the
+            # separately cited nearest literature analogue.
+            "seed_compound_id": extension["binder_compound_id"],
+            "analogue_set": analogue_set,
+            "binder_compound_id": extension["binder_compound_id"],
+            "transform_hash": extension["transform_hash"],
+            "binder_variable": extension["binder_variable"],
+            "attachment": "[*:1]",
+        }
     else:
         growth = (
             f"Use the elaboration face of nearest {analogue_set} analogue {binder_id} "
@@ -99,6 +121,20 @@ def derive_next_experiment(
             "fallback vector is taken from the cited matched-binder pose/assay context."
         )
         growth_refs = list(analogue_refs)
+        vector_context = {
+            "kind": "fallback",
+            "seed_compound_id": binder_id,
+            "analogue_set": analogue_set,
+            "nearest_analogue_compound_id": binder_id,
+            "no_mmp_reason": "no extending MMP variable is recorded; use cited pose/assay context",
+        }
+
+    vector_id = growth_vector_id(vector_context)
+    availability = (
+        availability_for_context(availability_records, vector_context)
+        if availability_records is not None
+        else GrowthVectorAvailability.from_record(unavailable_record(vector_context))
+    )
 
     if tier.tier == "A" and structure.non_bromodomain_entries:
         entries = ", ".join(structure.non_bromodomain_entries)
@@ -125,6 +161,9 @@ def derive_next_experiment(
         analogue,
         experiment,
         unique_refs([screen_evidence_ref, *analogue_refs, *growth_refs]),
+        vector_id,
+        dict(vector_context),
+        availability,
     )
 
 

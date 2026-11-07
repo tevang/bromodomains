@@ -1,4 +1,9 @@
-"""Byte-stable ranked CSV and templated Markdown triage dossier."""
+"""Byte-stable ranked CSV/dossier with additive recurrence, alert and availability fields.
+
+Legacy fixture columns and tier/ranking inputs remain unchanged. Ledger-bound
+recurrence and ledger-independent medchem/ZINC records use separate post-render
+resolvers so unavailable chemical space never becomes a numeric empty result.
+"""
 
 from __future__ import annotations
 
@@ -7,8 +12,16 @@ import io
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from bromodomain_triage.chemistry.alerts import (
+    AGGREGATION_FREQUENT_HITTER,
+    REACTIVE_UNSTABLE,
+    validate_alert_screen,
+)
 from bromodomain_triage.chemotypes.library import load_library
 from bromodomain_triage.ledger import Ledger
+from bromodomain_triage.promiscuity.availability import validate_rendered_availability
+from bromodomain_triage.promiscuity.observations import read_observations
+from bromodomain_triage.promiscuity.recurrence import assess_recurrence
 from bromodomain_triage.triage.assessments import HitAssessment, TriageReport
 from bromodomain_triage.triage.chembl_census import load_chembl_lookup
 from bromodomain_triage.triage.evidence import load_match_rows, resolve_claim_citations
@@ -36,8 +49,61 @@ FIXTURE_COLUMNS = (
     "promiscuity_flag",
 )
 STRENGTH_COLUMNS = ("measured_kd_uM", "ligand_efficiency", "best_measured_note")
-REPORT_COLUMNS = FIXTURE_COLUMNS + STRENGTH_COLUMNS
+PROMISCUITY_COLUMNS = (
+    "promiscuity_liability",
+    "observed_target_class_count",
+    "unrelated_target_class_count",
+    "promiscuity_target_classes",
+    "promiscuity_observation_ids",
+    "aggregation_frequent_hitter_alerts",
+    "reactive_unstable_alerts",
+    "medchem_alert_fingerprint",
+    "growth_vector_id",
+    "growth_vector_availability",
+    "zinc_availability_record_id",
+    "catalogue_analogue_count",
+    "make_on_demand_analogue_count",
+    "overlap_analogue_count",
+    "distinct_analogue_union_count",
+    "catalogue_supplier_ids",
+    "make_on_demand_supplier_ids",
+)
+REPORT_COLUMNS = FIXTURE_COLUMNS + STRENGTH_COLUMNS + PROMISCUITY_COLUMNS
 _BINDER_SET_LABELS = {"pdb": "PDB", "chembl": "ChEMBL"}
+
+
+def _alert_cell(matches: Sequence[object]) -> str:
+    if not matches:
+        return "none"
+    return " | ".join(
+        "catalogue={0.catalogue},filter={0.filter_name},"
+        "atom_indices=[{1}],matched_smiles={0.matched_smiles},"
+        "match_fingerprint={0.match_fingerprint}".format(
+            match, ",".join(str(index) for index in match.atom_indices)
+        )
+        for match in matches
+    )
+
+
+def _availability_csv_fields(assessment: HitAssessment) -> dict[str, str | int]:
+    proposal = assessment.next_experiment
+    if proposal is None:
+        return {column: "" for column in PROMISCUITY_COLUMNS if column.startswith((
+            "growth_vector_", "zinc_", "catalogue_", "make_on_demand_",
+            "overlap_", "distinct_",
+        ))}
+    availability = proposal.availability
+    return {
+        "growth_vector_id": proposal.growth_vector_id,
+        "growth_vector_availability": availability.status,
+        "zinc_availability_record_id": availability.availability_record_id,
+        "catalogue_analogue_count": "" if availability.catalogue_count is None else availability.catalogue_count,
+        "make_on_demand_analogue_count": "" if availability.make_on_demand_count is None else availability.make_on_demand_count,
+        "overlap_analogue_count": "" if availability.overlap_count is None else availability.overlap_count,
+        "distinct_analogue_union_count": "" if availability.distinct_union_count is None else availability.distinct_union_count,
+        "catalogue_supplier_ids": ";".join(availability.catalogue_supplier_ids),
+        "make_on_demand_supplier_ids": ";".join(availability.make_on_demand_supplier_ids),
+    }
 
 
 def _fixed(value: float, digits: int) -> str:
@@ -103,6 +169,23 @@ def assessment_csv_row(
         else _fixed(assessment.strength.ligand_efficiency, 3),
         "best_measured_note": assessment.best_measured_note,
     }
+    recurrence = getattr(assessment, "recurrence", None)
+    alert_screen = getattr(assessment, "alert_screen", None)
+    row.update({
+        "promiscuity_liability": "" if recurrence is None else str(recurrence.promiscuity_liability).lower(),
+        "observed_target_class_count": "" if recurrence is None else recurrence.observed_class_count,
+        "unrelated_target_class_count": "" if recurrence is None else recurrence.unrelated_group_count,
+        "promiscuity_target_classes": "none" if recurrence is not None and not recurrence.target_classes else (
+            "" if recurrence is None else ";".join(recurrence.target_classes)
+        ),
+        "promiscuity_observation_ids": "none" if recurrence is not None and not recurrence.observation_ids else (
+            "" if recurrence is None else ";".join(recurrence.observation_ids)
+        ),
+        "aggregation_frequent_hitter_alerts": "" if alert_screen is None else _alert_cell(alert_screen.by_category(AGGREGATION_FREQUENT_HITTER)),
+        "reactive_unstable_alerts": "" if alert_screen is None else _alert_cell(alert_screen.by_category(REACTIVE_UNSTABLE)),
+        "medchem_alert_fingerprint": "" if alert_screen is None else alert_screen.fingerprint,
+    })
+    row.update(_availability_csv_fields(assessment))
     if "pdb" in scope:
         row.update(
             {
@@ -150,7 +233,10 @@ def _citation_lines(refs: Sequence[Mapping[str, object]]) -> list[str]:
 
 
 def _claim_citations(report: TriageReport, claim: str) -> list[str]:
-    return _citation_lines(report.claim_refs[claim])
+    refs = report.claim_refs.get(claim)
+    if refs is None:
+        raise ValueError(f"{claim} claim_refs are incomplete")
+    return _citation_lines(refs)
 
 
 def render_dossier(report: TriageReport) -> str:
@@ -226,13 +312,28 @@ def render_dossier(report: TriageReport) -> str:
         proposal = assessment.next_experiment
         if proposal is None:
             continue
+        availability = proposal.availability
+        count = lambda value: "unknown" if value is None else str(value)
+        suppliers = lambda values, unknown: ";".join(values) if values else ("unknown" if unknown else "none")
+        counts_unknown = availability.catalogue_count is None
         lines.extend(
             [
                 f"### {assessment.hit} — tier {assessment.tier.tier}",
                 "",
                 f"- **Growth vector:** {proposal.growth_vector}",
+                f"- **Growth-vector identity:** `{proposal.growth_vector_id}`",
                 f"- **Nearest literature analogue:** {proposal.nearest_analogue}",
                 f"- **Discriminating experiment:** {proposal.discriminating_experiment}",
+                f"- **Growth-vector availability:** {availability.status}; "
+                f"catalogue={count(availability.catalogue_count)}; "
+                f"make-on-demand={count(availability.make_on_demand_count)}; "
+                f"overlap={count(availability.overlap_count)}; "
+                f"distinct union={count(availability.distinct_union_count)}.",
+                f"- **Availability suppliers:** catalogue="
+                f"{suppliers(availability.catalogue_supplier_ids, counts_unknown)}; "
+                f"make-on-demand={suppliers(availability.make_on_demand_supplier_ids, counts_unknown)}.",
+                f"- **Availability derived record:** `{availability.availability_record_id}` "
+                f"(mcp-zinc state `{availability.state}`; null counts mean unknown, never zero).",
                 "- **Proposal citations:**",
                 *_citation_lines(proposal.evidence_refs),
                 "",
@@ -255,6 +356,37 @@ def render_dossier(report: TriageReport) -> str:
                 f"{assessment.structure.retrieval_date}.",
             ]
         )
+        recurrence = getattr(assessment, "recurrence", None)
+        if recurrence is not None:
+            liability = recurrence.liability_text or "below the three-unrelated-group liability threshold"
+            lines.append(
+                "- **Observed non-bromodomain recurrence:** "
+                f"PDB entries={recurrence.pdb_entry_count}; "
+                f"distinct observed classes={recurrence.observed_class_count}; "
+                f"distinct unrelated groups={recurrence.unrelated_group_count}; "
+                f"classes={';'.join(recurrence.target_classes) or 'none'}; "
+                f"liability={liability}; observations="
+                f"{';'.join(recurrence.observation_ids) or 'none'}. Recurrence is liability context, never tier support."
+            )
+        alert_screen = getattr(assessment, "alert_screen", None)
+        if alert_screen is not None:
+            lines.append(
+                "- **Advisory medchem screen (not an experimental outcome):** "
+                f"medchem `{alert_screen.medchem_version}`; catalogue rules "
+                f"`{alert_screen.catalogue_rule_version}`; standardised parent "
+                f"`{alert_screen.parent_compound_id}`; screen fingerprint "
+                f"`{alert_screen.fingerprint}`."
+            )
+            for category, label in (
+                (AGGREGATION_FREQUENT_HITTER, "Aggregation/frequent-hitter-risk alerts"),
+                (REACTIVE_UNSTABLE, "Reactive/unstable-group alerts"),
+            ):
+                lines.append(f"- **{label}:**")
+                matches = alert_screen.by_category(category)
+                if matches:
+                    lines.extend(f"  - `{_alert_cell((match,))}`" for match in matches)
+                else:
+                    lines.append("  - none")
         metric_parts = []
         for name in scope:
             universe = "PDB" if name == "pdb" else "ChEMBL active-universe"
@@ -312,6 +444,13 @@ def render_dossier(report: TriageReport) -> str:
                 [
                     "- **PDB exact-lookup subject citations (entries are in the committed cache):**",
                     *_claim_citations(report, f"{assessment.hit}:PDB exact lookup"),
+                ]
+            )
+        if recurrence is not None and recurrence.evidence_refs:
+            lines.extend(
+                [
+                    "- **Recurrence structural-observation citations:**",
+                    *_claim_citations(report, f"{assessment.hit}:recurrence"),
                 ]
             )
         if assessment.strength.kd_evidence_ref is not None:
@@ -402,11 +541,60 @@ def render_dossier(report: TriageReport) -> str:
     return "\n".join(lines)
 
 
+def _validate_derived_report_records(
+    report: TriageReport, csv_text: str, dossier: str
+) -> None:
+    """Recompute chemistry/service claims and verify their rendered source IDs."""
+
+    observations = read_observations()
+    for assessment in report.assessments:
+        expected_recurrence = assess_recurrence(assessment.compound_id, observations)
+        if assessment.recurrence != expected_recurrence:
+            raise ValueError(f"{assessment.hit}: recurrence claim is stale or contradictory")
+        if assessment.recurrence.evidence_refs:
+            claim = f"{assessment.hit}:recurrence"
+            if report.claim_refs.get(claim) != assessment.recurrence.evidence_refs:
+                raise ValueError(f"{assessment.hit}: recurrence claim_refs are incomplete")
+        for observation_id in assessment.recurrence.observation_ids:
+            if observation_id not in csv_text or observation_id not in dossier:
+                raise ValueError(f"{assessment.hit}: recurrence observation ID was not rendered")
+
+        validate_alert_screen(assessment.smiles, assessment.alert_screen)
+        if (
+            assessment.alert_screen.fingerprint not in csv_text
+            or assessment.alert_screen.fingerprint not in dossier
+        ):
+            raise ValueError(f"{assessment.hit}: medchem screen fingerprint was not rendered")
+        for match in assessment.alert_screen.matches:
+            if match.match_fingerprint not in csv_text or match.match_fingerprint not in dossier:
+                raise ValueError(f"{assessment.hit}: medchem match fingerprint was not rendered")
+
+        proposal = assessment.next_experiment
+        if proposal is None:
+            continue
+        availability = proposal.availability
+        validate_rendered_availability(availability)
+        if (
+            availability.growth_vector_id != proposal.growth_vector_id
+            or availability.source_record.get("query", {}).get("growth_vector_context")
+            != dict(proposal.growth_vector_context)
+        ):
+            raise ValueError(f"{assessment.hit}: availability query/vector mismatch")
+        for token in (
+            proposal.growth_vector_id,
+            availability.availability_record_id,
+            availability.status,
+        ):
+            if token not in csv_text or token not in dossier:
+                raise ValueError(f"{assessment.hit}: availability source/status was not rendered: {token}")
+
+
 def render_validated_report(report: TriageReport, ledger: Ledger) -> tuple[str, str]:
-    """Render first, then re-resolve EVERY claim against the fresh ledger."""
+    """Render first, then resolve ledger and typed derived-record claims."""
 
     csv_text = render_csv(report)
     dossier = render_dossier(report)
+    _validate_derived_report_records(report, csv_text, dossier)
     resolved = resolve_claim_citations(ledger, report.claim_refs)
     for claim, refs in report.claim_refs.items():
         for ref in refs:
@@ -436,6 +624,7 @@ def write_report(
 
 __all__ = [
     "FIXTURE_COLUMNS",
+    "PROMISCUITY_COLUMNS",
     "REPORT_COLUMNS",
     "STRENGTH_COLUMNS",
     "assessment_csv_row",
