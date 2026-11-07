@@ -333,6 +333,49 @@ def test_fresh_replay_citation_gate_and_byte_stable_pipeline_rerun(fresh_accepta
     assert second_report.claim_refs == report.claim_refs
 
 
+def test_b5_analogue_text_and_refs_survive_full_recurrence_replay(fresh_acceptance):
+    """Non-bromodomain recurrence must not rewrite seeded analogue evidence."""
+
+    report = fresh_acceptance["report"]
+    b5 = next(assessment for assessment in report.assessments if assessment.hit == "Plate 4 B5")
+    proposal = b5.next_experiment
+    assert proposal is not None
+    expected_analogue = (
+        "ZDALGCTWWSVNDR-UHFFFAOYSA-N "
+        "(pdb Tanimoto 1.000000; pdb_id:5R4Z/GWA/A)"
+    )
+    assert proposal.nearest_analogue == expected_analogue
+    expected_structural_rows = [
+        *(
+            (f"5N2L/8J2/{chain}", "UIHJJMSWZNYBQU-OYHNWAKOSA-N", "P25440:344-455")
+            for chain in "ABCD"
+        ),
+        ("5N2M/8J2/A", "UIHJJMSWZNYBQU-OYHNWAKOSA-N", "O60885:56-166"),
+        ("5R4Z/GWA/A", "ZDALGCTWWSVNDR-UHFFFAOYSA-N", "Q6PL18:980-1094"),
+    ]
+    assert proposal.evidence_refs == (
+        b5.strength.screen_evidence_ref,
+        *(
+            {
+                "evidence_type": "structural_pose",
+                "provenance_kind": "pdb_id",
+                "provenance_ref": provenance_ref,
+                "compound_id": compound_id,
+                "target_domain_id": target_domain_id,
+            }
+            for provenance_ref, compound_id, target_domain_id in expected_structural_rows
+        ),
+    )
+
+    dossier = fresh_acceptance["dossier_path"].read_text(encoding="utf-8")
+    b5_proposal = dossier.split("### Plate 4 B5 — tier A\n", 1)[1].split("\n### ", 1)[0]
+    assert f"- **Nearest literature analogue:** {expected_analogue}" in b5_proposal
+    recurrence_refs = {"5QIA/GWA/4/1", "5QRT/GWA/3/1", "5RB0/GWA/4/1", "7H2R/GWA/4/2"}
+    assert {ref["provenance_ref"] for ref in b5.recurrence.evidence_refs} == recurrence_refs
+    assert report.claim_refs["Plate 4 B5:recurrence"] == b5.recurrence.evidence_refs
+    assert all(f"pdb_id:{ref}" not in b5_proposal for ref in recurrence_refs)
+
+
 def test_promiscuity_fields_and_fresh_ledger_recurrence_citations(fresh_acceptance):
     report = fresh_acceptance["report"]
     assert REPORT_COLUMNS == FIXTURE_COLUMNS + STRENGTH_COLUMNS + PROMISCUITY_COLUMNS

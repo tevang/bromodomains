@@ -35,7 +35,7 @@ Citations:
 
 - **Growth vector:** Extend at [*:1] in the public matched-binder variable CC(=O)N1c2ccc([*:1])cc2[C@H](NC(=O)OC(C)C)C[C@@H]1C (binder UIHJJMSWZNYBQU-OYHNWAKOSA-N; the query-side variable remains confidential).
 - **Growth-vector identity:** `growth-e6aed909e9d6067ad6baa669`
-- **Nearest literature analogue:** ZDALGCTWWSVNDR-UHFFFAOYSA-N (pdb Tanimoto 1.000000; pdb_id:5QIA/GWA/4/1; pdb_id:5QRT/GWA/3/1; pdb_id:5R4Z/GWA/A; pdb_id:5RB0/GWA/4/1; pdb_id:7H2R/GWA/4/2)
+- **Nearest literature analogue:** ZDALGCTWWSVNDR-UHFFFAOYSA-N (pdb Tanimoto 1.000000; pdb_id:5R4Z/GWA/A)
 - **Discriminating experiment:** Counter-screen the non-bromodomain exact-lookup context (5QIA, 5QRT, 5RB0, 7H2R) and co-crystallise with CaBdf1-BD2 (Q5A4W8:383-494), distinguishing bromodomain-driven binding from promiscuous binding.
 - **Growth-vector availability:** availability-unavailable: mcp-zinc not configured; catalogue=unknown; make-on-demand=unknown; overlap=unknown; distinct union=unknown.
 - **Availability suppliers:** catalogue=unknown; make-on-demand=unknown.
@@ -47,11 +47,7 @@ Citations:
   - `structural_pose|pdb_id:5N2L/8J2/C|UIHJJMSWZNYBQU-OYHNWAKOSA-N|P25440:344-455`
   - `structural_pose|pdb_id:5N2L/8J2/D|UIHJJMSWZNYBQU-OYHNWAKOSA-N|P25440:344-455`
   - `structural_pose|pdb_id:5N2M/8J2/A|UIHJJMSWZNYBQU-OYHNWAKOSA-N|O60885:56-166`
-  - `structural_pose|pdb_id:5QIA/GWA/4/1|ZDALGCTWWSVNDR-UHFFFAOYSA-N|Q460N5:1208-1388`
-  - `structural_pose|pdb_id:5QRT/GWA/3/1|ZDALGCTWWSVNDR-UHFFFAOYSA-N|O15178:41-211`
   - `structural_pose|pdb_id:5R4Z/GWA/A|ZDALGCTWWSVNDR-UHFFFAOYSA-N|Q6PL18:980-1094`
-  - `structural_pose|pdb_id:5RB0/GWA/4/1|ZDALGCTWWSVNDR-UHFFFAOYSA-N|Q7LBC6:1380-1728`
-  - `structural_pose|pdb_id:7H2R/GWA/4/2|ZDALGCTWWSVNDR-UHFFFAOYSA-N|Q32ZE1:1509-1675`
 
 ### Plate 5 F8 — tier B
 
@@ -206,11 +202,7 @@ Citations:
   - `direct_measurement|internal_plate_well:DSI-2026-01/Plate 4/B5|ZDALGCTWWSVNDR-UHFFFAOYSA-N|Q5A4W8:383-494|observable=weighted CSP`
   - `direct_measurement|chembl_activity_id:5521909|RZFNIZJTLFKUNN-UHFFFAOYSA-N|Q92830:726-834`
   - `direct_measurement|chembl_activity_id:5522744|YAQVVKHKBVKKTI-UHFFFAOYSA-N|Q92830:726-834`
-  - `structural_pose|pdb_id:5QIA/GWA/4/1|ZDALGCTWWSVNDR-UHFFFAOYSA-N|Q460N5:1208-1388`
-  - `structural_pose|pdb_id:5QRT/GWA/3/1|ZDALGCTWWSVNDR-UHFFFAOYSA-N|O15178:41-211`
   - `structural_pose|pdb_id:5R4Z/GWA/A|ZDALGCTWWSVNDR-UHFFFAOYSA-N|Q6PL18:980-1094`
-  - `structural_pose|pdb_id:5RB0/GWA/4/1|ZDALGCTWWSVNDR-UHFFFAOYSA-N|Q7LBC6:1380-1728`
-  - `structural_pose|pdb_id:7H2R/GWA/4/2|ZDALGCTWWSVNDR-UHFFFAOYSA-N|Q32ZE1:1509-1675`
 - **Motif-justification citations:**
   - `direct_measurement|internal_plate_well:DSI-2026-01/Plate 4/B5|ZDALGCTWWSVNDR-UHFFFAOYSA-N|Q5A4W8:383-494|observable=weighted CSP`
   - `structural_pose|pdb_id:4A9J/TYL/A|RZVAJINKPMORJF-UHFFFAOYSA-N|P25440:72-182`

@@ -184,7 +184,7 @@ def build_assessments(
         )
         direct = direct_pose_refs(ledger, compound_id, seed)
         nearest_refs = nearest_ledger_refs(
-            match_row, ledger, allowed_sets, include_all_neighbours=True
+            match_row, ledger, allowed_sets, include_all_neighbours=True, seed=seed
         )
         decision = evaluate_tier(
             match_row,
@@ -204,7 +204,7 @@ def build_assessments(
             strength.screen_evidence_ref,
             availability_records,
         )
-        all_nearest_refs = nearest_ledger_refs(match_row, ledger, allowed_sets)
+        all_nearest_refs = nearest_ledger_refs(match_row, ledger, allowed_sets, seed=seed)
         match_refs = unique_refs(
             [strength.screen_evidence_ref, *direct]
             + [
