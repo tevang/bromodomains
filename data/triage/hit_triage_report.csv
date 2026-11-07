@@ -1,0 +1,9 @@
+hit,smiles,MW,HA,cLogP,TPSA,RotB,stereo,motifs,nn_tanimoto_PDB,nn_tanimoto_ChEMBL,is_substructure_of_PDB_BRD,is_substructure_of_ChEMBL_BRD,chembl_id,chembl_activity_records,pdb_bromodomain_entries,pdb_entries_non_bromodomain,evidence_tier,promiscuity_flag,measured_kd_uM,ligand_efficiency,best_measured_note
+Plate 4 B5,COCC(=O)NC1=CC=CC(NC(C)=O)=C1,222.2,16,1.23,67.4,4,0,acetamido-aryl,1.0,0.42,1,1,none,0,5R4Z,4,A: direct structural evidence on a bromodomain,appears in ≥3 unrelated fragment campaigns,,,best-supported hit; best-measured is Plate 11 D6
+Plate 5 F8,CNC(=O)C1=CC=C(C=C1)S(N)(=O)=O,214.2,14,-0.31,89.3,2,0,N-methyl/NH amide (acetyl-lysine mimic); aryl sulfonamide,0.47,0.51,0,6,CHEMBL67676,4,none,5,B: substructure/near-neighbour in known bromodomain binders,appears in ≥3 unrelated fragment campaigns,,,
+Plate 4 E6,CC(C)NC(=O)C1=CC(C)=NN1C,181.2,13,0.87,46.9,2,0,1-methyl-pyrazole,0.28,0.35,2,20,none,0,none,0,B: substructure/near-neighbour in known bromodomain binders,,,,
+Plate 5 E9,CNC(=O)C1=CN=C(C)S1,156.2,10,0.81,42.0,1,0,N-methyl/NH amide (acetyl-lysine mimic),0.42,0.29,0,1,none,0,none,4,C: carries a recognised KAc-mimetic motif only,appears in ≥3 unrelated fragment campaigns,,,
+Plate 1 E7,CN(C)S(=O)(=O)C1=CN=C(N)C=C1,201.3,13,-0.09,76.3,2,0,aryl sulfonamide,0.23,0.34,0,1,CHEMBL4547512,6,none,0,C: carries a recognised KAc-mimetic motif only,,,,
+Plate 11 D6,CC1(C)CCN1C(=O)NC1=NN=CS1,212.3,14,1.55,58.1,1,0,thiazole/thiadiazole amide; urea,0.28,0.28,0,0,none,0,none,0,C: carries a recognised KAc-mimetic motif only,,1138.0,0.287,best-measured hit; best-supported is Plate 4 B5
+Plate 2 B8,CC1=NC(CN2C[C@@H](F)C[C@H]2CN)=CS1,229.3,15,1.32,42.2,3,2,none,0.28,0.28,0,0,none,0,none,1,D: no public bromodomain evidence found,,,,
+Plate 4 F6,CCN(CC)C(=O)C1=CC=NC(C)=N1,193.2,14,1.27,46.1,3,0,none,0.27,0.27,0,0,none,0,none,1,D: no public bromodomain evidence found,,,,

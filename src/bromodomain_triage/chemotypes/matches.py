@@ -307,6 +307,15 @@ def resolve_evidence_refs(
         for row in ledger.query({"evidence_type": evidence_type}):
             key = evidence_ref_key(row)
             for i in index.get(key, []):
+                # The committed chemotype keys remain the original five fields.
+                # A citation may add row selectors when several measurements
+                # share plate/well provenance (the disclosed D6 NMR and KD).
+                if any(
+                    str(row.get(selector)) != str(value)
+                    for selector in ("assay_observable", "assay_method", "run_id")
+                    if (value := refs[i].get(selector)) is not None
+                ):
+                    continue
                 resolved[i].append(str(row["id"]))
     return list(zip(refs, resolved))
 

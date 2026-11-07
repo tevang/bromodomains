@@ -339,7 +339,7 @@ def test_motifs_carry_prevalence_refs(library, census):
     for motif in result["motifs"]:
         assert set(motif["prevalence"]) == {"pdb", "chembl"}
         assert motif["prevalence"]["pdb"]["count"] >= 1
-    assert result["library_version"] == "1"
+    assert result["library_version"] == library.version
     assert result["census_fingerprint"] == census["fingerprint"]
 
 

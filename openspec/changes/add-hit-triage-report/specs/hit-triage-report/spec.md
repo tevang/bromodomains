@@ -83,13 +83,25 @@ explanations.
 
 ### Requirement: Ranked table and written dossier
 
-The system SHALL emit a ranked table (CSV) plus a written dossier. The ranked table's
-row content for the eight disclosed hits SHALL match the already-produced
-`fragment_hit_evidence_dossier.csv` acceptance fixture on its evidence columns.
+The system SHALL emit a ranked table (CSV) plus a written dossier. For the eight
+ disclosed hits, hit identity, motifs (after the specified display-name normalisation),
+ descriptor columns, PDB binder metrics, PDB bromodomain/non-bromodomain entries and
+ promiscuity, evidence tiers, and compound-level ChEMBL ID/activity-count cells SHALL
+ match `fragment_hit_evidence_dossier.csv` per cell.
+ Only `nn_tanimoto_ChEMBL` and `is_substructure_of_ChEMBL_BRD` are CLASS-3
+ measured-universe cells that MAY differ from the fixture when the measured universe
+ differs. Their fixture, active-universe, and whole-record deviations SHALL be rendered
+ explicitly with scope notes, SHALL NOT be silently conformed, and SHALL NOT replace the
+ committed active-universe tier inputs. No other produced-CSV cell is eligible for
+ CLASS-3 deviation.
 
 #### Scenario: Milestone-1 acceptance shape
 
 - **GIVEN** the acceptance fixture `fragment_hit_evidence_dossier.csv`
 - **WHEN** the full pipeline runs on the disclosed eight hits
-- **THEN** the produced CSV agrees with the fixture on hit identity, motif assignment,
-  binder-set counts, PDB bromodomain / non-bromodomain entries, and evidence tier
+- **THEN** hit identity, motifs, descriptors, PDB binder metrics/entries/promiscuity,
+  tiers, and compound-level ChEMBL ID/activity-count cells match the fixture per cell;
+  only `nn_tanimoto_ChEMBL` and `is_substructure_of_ChEMBL_BRD` MAY differ as CLASS-3
+  measured-universe cells, with fixture-versus-active-versus-whole-record deviations
+  explicitly rendered and scoped, never silently conformed, and never substituted for
+  the committed active-universe tier inputs
