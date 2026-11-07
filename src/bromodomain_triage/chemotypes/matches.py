@@ -59,6 +59,12 @@ from bromodomain_triage.ledger.schema import init_db as init_ledger_db
 from bromodomain_triage.ledger.store import Ledger
 from bromodomain_triage.structures import store as structure_store
 from bromodomain_triage.structures.ledger_writer import write_structural_pose_rows
+from bromodomain_triage.promiscuity.ledger_writer import write_observed_binding_rows
+from bromodomain_triage.promiscuity.observations import (
+    DEFAULT_EXACT_LOOKUP_PATH,
+    DEFAULT_OBSERVATION_PATH,
+    read_observations,
+)
 from bromodomain_triage.targets.seed import load_seed
 from rdkit import Chem
 
@@ -147,6 +153,8 @@ def replay_stores_into_ledger(
     structure_store_path: str | Path = census_module.DEFAULT_STRUCTURE_STORE,
     chembl_dir: str | Path = census_module.DEFAULT_CHEMBL_DIR,
     seed_path: str | Path = census_module.DEFAULT_SEED_PATH,
+    observed_binding_path: str | Path = DEFAULT_OBSERVATION_PATH,
+    exact_lookup_path: str | Path = DEFAULT_EXACT_LOOKUP_PATH,
 ) -> dict:
     """Replay the committed stores into the local ledger + registry.
 
@@ -223,6 +231,16 @@ def replay_stores_into_ledger(
                 except ChemistryError:
                     chembl_skipped += 1
     curatable_summary["chembl_skipped_uncuratable"] = chembl_skipped
+
+    # Public non-bromodomain context is replayed only after the ordinary
+    # seeded-domain PDB/ChEMBL universes. The new rows remain outside those
+    # universes and can never become direct seeded-domain tier-A poses.
+    observed = read_observations(
+        observed_binding_path, exact_lookup_path=exact_lookup_path
+    )
+    observed_report = write_observed_binding_rows(observed, ledger, registry)
+    curatable_summary["promiscuity_observations_written"] = len(observed_report.written_ids)
+    curatable_summary["promiscuity_observations_skipped"] = len(observed_report.skipped)
     return curatable_summary
 
 

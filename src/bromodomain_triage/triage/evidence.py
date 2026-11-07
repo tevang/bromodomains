@@ -16,7 +16,7 @@ from bromodomain_triage.chemotypes.matches import (
 )
 from bromodomain_triage.ledger import Ledger
 from bromodomain_triage.structures import store as structure_store
-from bromodomain_triage.targets import TargetSeed
+from bromodomain_triage.targets import TargetSeed, load_seed
 from bromodomain_triage.triage.motifs import DisplayMotif
 from bromodomain_triage.triage.tiers import CitationError, nearest_neighbours
 
@@ -198,9 +198,11 @@ def nearest_ledger_refs(
     binder_sets: Sequence[str],
     *,
     include_all_neighbours: bool = False,
+    seed: TargetSeed | None = None,
 ) -> dict[str, dict[str, tuple[dict, ...]]]:
     """Resolve NN binders to public rows for tiering and cited analogue selection."""
 
+    pdb_seed = (seed or load_seed()) if "pdb" in binder_sets else None
     output: dict[str, dict[str, tuple[dict, ...]]] = {}
     for binder_set in binder_sets:
         neighbours = nearest_neighbours(match_row, binder_set)
@@ -208,14 +210,20 @@ def nearest_ledger_refs(
         output[binder_set] = {}
         for neighbour in selected:
             binder_id = str(neighbour["binder_compound_id"])
-            evidence_type = "structural_pose" if binder_set == "pdb" else "direct_measurement"
+            if binder_set == "pdb":
+                # Recurrence adds non-bromodomain poses for these same public
+                # compounds; analogue/tier evidence remains seed-domain scoped.
+                assert pdb_seed is not None
+                output[binder_set][binder_id] = direct_pose_refs(
+                    ledger, binder_id, pdb_seed
+                )
+                continue
             rows = ledger.query(
-                {"compound_id": binder_id, "evidence_type": evidence_type}
+                {"compound_id": binder_id, "evidence_type": "direct_measurement"}
             )
             # ChEMBL and the disclosed screen share direct_measurement; a binder ID
             # cannot be the confidential query unless it also has public ChEMBL refs.
-            if binder_set == "chembl":
-                rows = [row for row in rows if row["provenance_kind"] == "chembl_activity_id"]
+            rows = [row for row in rows if row["provenance_kind"] == "chembl_activity_id"]
             output[binder_set][binder_id] = refs_from_rows(rows)
     return output
 

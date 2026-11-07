@@ -10,10 +10,20 @@ from pathlib import Path
 from rdkit import Chem
 from rdkit.Chem import Crippen, Descriptors as RDKitDescriptors, rdMolDescriptors
 
+from bromodomain_triage.chemistry.alerts import (
+    DetailedAlertScreen,
+    match_alert_details,
+)
 from bromodomain_triage.chemistry.standardise import standardise_structure, stereo_counts
 from bromodomain_triage.chemotypes.library import Library, load_library
 from bromodomain_triage.chemotypes.matches import load_fixture_hits
 from bromodomain_triage.ledger import Ledger
+from bromodomain_triage.promiscuity.availability import read_availability_store
+from bromodomain_triage.promiscuity.observations import read_observations
+from bromodomain_triage.promiscuity.recurrence import (
+    RecurrenceAssessment,
+    assess_recurrence,
+)
 from bromodomain_triage.targets import TargetSeed, load_seed
 from bromodomain_triage.triage.chembl_census import load_chembl_lookup
 from bromodomain_triage.triage.evidence import (
@@ -64,6 +74,8 @@ class HitAssessment:
     chembl_id: str
     chembl_activity_records: int
     chembl_drift: Mapping[str, object]
+    recurrence: RecurrenceAssessment
+    alert_screen: DetailedAlertScreen
     best_measured_note: str = ""
 
     @property
@@ -130,6 +142,8 @@ def build_assessments(
     structures: Mapping[str, ExactStructureEvidence] | None = None,
     chembl_lookup: Mapping[str, object] | None = None,
     chembl_drift: Mapping[str, dict] | None = None,
+    observations: Sequence[Mapping[str, object]] | None = None,
+    availability_records: Mapping[str, Mapping[str, object]] | None = None,
 ) -> tuple[HitAssessment, ...]:
     """Build all eight hit assessments without network access or ledger writes."""
 
@@ -140,10 +154,17 @@ def build_assessments(
     structures = structures or load_exact_structure_evidence()
     chembl_lookup = chembl_lookup or load_chembl_lookup()
     chembl_drift = chembl_drift or load_chembl_drift()
+    observations = list(observations) if observations is not None else read_observations()
+    availability_records = (
+        availability_records
+        if availability_records is not None
+        else read_availability_store()
+    )
 
     assessments: list[HitAssessment] = []
     for query in load_fixture_hits():
-        compound_id = standardise_structure(query.smiles).inchikey
+        standardised = standardise_structure(query.smiles)
+        compound_id = standardised.inchikey
         match_row = match_rows[compound_id]
         if match_row.get("universe_id") != "fragment_hit_evidence_dossier_v1":
             raise ValueError(f"{query.hit}: unexpected chemotype match universe")
@@ -152,7 +173,9 @@ def build_assessments(
         strength = strengths[query.hit]
         if strength.compound_id != compound_id:
             raise ValueError(f"{query.hit}: screen/match compound identity mismatch")
-        parent = standardise_structure(query.smiles).parent_mol
+        parent = standardised.parent_mol
+        recurrence = assess_recurrence(compound_id, observations)
+        alert_screen = match_alert_details(parent, parent_compound_id=compound_id)
         motifs = tuple(display_motifs(match_row["motifs"], parent, library))
         motif_ref_map = motif_ledger_refs(motifs, library, ledger)
         motif_refs = unique_refs(
@@ -161,7 +184,7 @@ def build_assessments(
         )
         direct = direct_pose_refs(ledger, compound_id, seed)
         nearest_refs = nearest_ledger_refs(
-            match_row, ledger, allowed_sets, include_all_neighbours=True
+            match_row, ledger, allowed_sets, include_all_neighbours=True, seed=seed
         )
         decision = evaluate_tier(
             match_row,
@@ -174,9 +197,14 @@ def build_assessments(
         )
         structure = structures[compound_id]
         next_experiment = derive_next_experiment(
-            decision, match_row, structure, nearest_refs, strength.screen_evidence_ref
+            decision,
+            match_row,
+            structure,
+            nearest_refs,
+            strength.screen_evidence_ref,
+            availability_records,
         )
-        all_nearest_refs = nearest_ledger_refs(match_row, ledger, allowed_sets)
+        all_nearest_refs = nearest_ledger_refs(match_row, ledger, allowed_sets, seed=seed)
         match_refs = unique_refs(
             [strength.screen_evidence_ref, *direct]
             + [
@@ -210,6 +238,8 @@ def build_assessments(
                 chembl_id=census["chembl_id"] or "none",
                 chembl_activity_records=int(census["chembl_activity_records"]),
                 chembl_drift=chembl_drift[query.hit],
+                recurrence=recurrence,
+                alert_screen=alert_screen,
             )
         )
     return tuple(assessments)
@@ -277,6 +307,8 @@ def assemble_report(
             claims[f"{assessment.hit}:PDB exact lookup"] = unique_refs(
                 [assessment.strength.screen_evidence_ref, *assessment.tier.evidence_refs]
             )
+        if assessment.recurrence.evidence_refs:
+            claims[f"{assessment.hit}:recurrence"] = assessment.recurrence.evidence_refs
         if assessment.strength.kd_evidence_ref is not None:
             claims[f"{assessment.hit}:strength"] = unique_refs(
                 [assessment.strength.screen_evidence_ref, assessment.strength.kd_evidence_ref]
