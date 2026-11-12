@@ -5,6 +5,7 @@ triage in-house NMR fragment-screening hits. Spec-driven with OpenSpec (schema `
 
 ## Layout
 
+- `README.md` — project overview, scientific invariants and controlled multi-agent delivery workflow.
 - `openspec/` — source of truth: `project.md` (conventions), `specs/<capability>/spec.md`
   (main specs), `changes/<change-id>/` (active proposals), `changes/archive/` (completed).
 - `bromodomain_openspec_prompts/` — the 14 build prompts (one OpenSpec change each) plus
