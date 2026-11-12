@@ -1,0 +1,167 @@
+# Offline agent orchestration
+
+The additive orchestration entry point coordinates the existing acquisition, curation/write,
+inference and assessment capabilities. It does not replace the legacy `run_triage_report` API and
+does not change evidence tiers, ranking, analogue selection, recurrence semantics or report cells.
+The canonical command uses only committed validated inputs; it does not contact a source service or
+export traces.
+
+## Command
+
+Create a run with an explicit stable identity:
+
+```bash
+uv run bromodomain-triage-orchestrate \
+  --run-id canonical-local-1 \
+  --workers 1 \
+  --requery-cap 2 \
+  --inference-rerun-cap 2 \
+  --conflict-policy manual_review_with_corrections.v1
+```
+
+The worker limit must be 1–4. Both global iteration caps must be non-negative integers; initial
+acquisition and initial inference consume neither cap. The alternative conflict policy is
+`manual_review_only.v1`, which also requires an authorised curator decision for a correction.
+`--allow-external-egress` records the explicit authorization needed by a nonpublic **live** adapter;
+it does not authorize implicitly and does not cause the canonical cached run to invoke transport.
+
+The default run root is `.work/orchestration/<run-id>/`. Override its parent with `--store-root`.
+Final deliverables default to `<run-root>/outputs/hit_triage_report.csv` and
+`<run-root>/outputs/hit_triage_dossier.md`; `--csv` and `--dossier` select different destinations.
+The command prints a JSON summary containing the terminal status, logical fingerprint, final
+snapshot ID and local audit/output paths. A completed run exits zero; a returned non-completed
+status exits 2. Validation and execution errors are nonzero and must not be interpreted as a
+completed assessment.
+
+### Curated domain groups
+
+By default the canonical map is explicitly unmapped, so no support-gap request can be invented from
+a similarity or homology distance. A versioned map can instead be supplied as strict typed JSON:
+
+```bash
+uv run bromodomain-triage-orchestrate \
+  --run-id canonical-with-groups \
+  --domain-group-map config/domain_groups.json
+```
+
+The document has `schema_version`, `version`, `groups` (group name to exact target-domain IDs) and
+`curation_ref` fields, for example:
+
+```json
+{
+  "schema_version": 1,
+  "version": "curated-site-groups-v1",
+  "groups": {
+    "group-A": ["O15164:899-1006"]
+  },
+  "curation_ref": "curated:local-review-2026-11-12"
+}
+```
+
+Every assigned target must occur in at most one curated group; unmapped targets fail closed and
+cannot route feedback. The canonical cached runner does not
+fabricate live request drivers: a nonempty grouped map therefore fails closed if feedback would
+require them. Programmatic runs use `plan_targeted_requeries` and `FeedbackController` with declared
+source/group scopes. Their egress guard checks the complete batch before the first client call.
+Whole-acquisition merge APIs retain unaffected shards and citations during any targeted refresh.
+
+### Resume and incomplete runs
+
+Resume with the same run ID and identical immutable configuration, including worker count, caps,
+policy, group map, egress setting and committed input content:
+
+```bash
+uv run bromodomain-triage-orchestrate \
+  --run-id canonical-local-1 \
+  --workers 1 \
+  --requery-cap 2 \
+  --inference-rerun-cap 2 \
+  --conflict-policy manual_review_with_corrections.v1 \
+  --resume
+```
+
+A manifest is created as `pending` before tool execution and atomically updated throughout the run.
+`resumable`/`incomplete` means a durable boundary or cross-store publication still needs validated
+reconciliation; it never means assessment completed. An artifact failure after a ledger commit
+preserves that ledger history and leaves the affected phase uncommitted. Resume verifies run and
+parent lineage, tool registry, immutable inputs, full ledger state, write IDs/content keys, artifact
+hashes, counters, conflict decisions and durable trace position before continuing. A valid later
+worker/artifact/trace suffix is monotonic progress; a changed checkpoint prefix is refused.
+Completed appends and issued requests are deduplicated, and consumed cap counters are retained.
+`failed` children remain visible and block assessment. `cap_reached` is terminal and records the
+independent exhausted counter and safe attempted operation; assessment is not started.
+
+Use these local files for diagnosis:
+
+- `manifest.json` — redacted run specification, all child outcomes, writes, coverage, conflicts,
+  artifacts, caps and final/incomplete status;
+- `events.jsonl` — deterministic parent/child/phase/attempt traces, including refused and zero-row
+  calls;
+- `checkpoint.json` — last validated phase boundary;
+- `evaluation.json` — offline ordering, snapshot, cap and manifest-coverage evaluation;
+- `private_state.json`, private databases and worker staging — exact local resume material only.
+
+Run roots beneath `.work` are ignored. Public manifests/artifacts reject confidential structures,
+raw query/response payloads and secret-bearing keys recursively. `private_state.json` can contain
+exact target sequences needed for local resume and is not a publishable artifact.
+
+## Python API
+
+The CLI is only a wrapper around the public canonical API:
+
+```python
+from bromodomain_triage.orchestration.runner import (
+    CanonicalInputPaths,
+    make_canonical_spec,
+    run_orchestrated,
+)
+
+paths = CanonicalInputPaths()  # replace fields to pin another committed input set
+spec = make_canonical_spec(
+    paths,
+    worker_cap=4,
+    requery_cap=0,
+    inference_rerun_cap=1,
+    conflict_policy="manual_review_with_corrections.v1",
+    allow_external_egress=False,
+    run_id="canonical-api-4",
+)
+result = run_orchestrated(
+    spec,
+    paths,
+    store_root=".work/orchestration",
+    csv_path=".work/canonical-api-4/report.csv",
+    dossier_path=".work/canonical-api-4/dossier.md",
+)
+
+# After an interrupted run, reconstruct the IDENTICAL spec and paths, then:
+resumed = run_orchestrated(
+    spec,
+    paths,
+    store_root=".work/orchestration",
+    csv_path=".work/canonical-api-4/report.csv",
+    dossier_path=".work/canonical-api-4/dossier.md",
+    resume=True,
+)
+```
+
+Use a different run ID for a fresh worker-count comparison. Scientific outputs and logical
+fingerprints exclude physical scheduling and environment-local ledger UUIDs.
+
+## Service boundaries and checks
+
+No MCP or host SDK invocation, LangFuse SDK/service, external trace exporter, online fake or graph
+workflow runtime is configured or required. Local JSONL traces follow the future export boundary,
+but are never represented as submitted telemetry. The explicit linear phase DAG plus bounded loop
+controllers is sufficient here; **maize is intentionally unnecessary**. Only the existing runtime
+dependencies are used.
+
+Run focused and offline verification from the repository root:
+
+```bash
+uv run pytest -q tests/test_orchestration_*.py tests/test_structures_pipeline.py
+uv run pytest -q -m "not online"
+```
+
+Tests that genuinely contact external services must remain marked `@pytest.mark.online` and are
+excluded from the offline check.

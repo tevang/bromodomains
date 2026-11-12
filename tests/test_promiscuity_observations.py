@@ -10,7 +10,10 @@ from bromodomain_triage.ledger import Ledger, init_db as init_ledger
 from bromodomain_triage.promiscuity.build_observations import build_observation_records
 from bromodomain_triage.promiscuity.models import PromiscuityValidationError
 from bromodomain_triage.promiscuity.observations import (
+    TARGET_CLASSES,
     expected_non_bromodomain_pairs,
+    finalise_observation,
+    observation_provenance_ref,
     read_observations,
     validate_observations,
     write_observations,
@@ -134,6 +137,96 @@ def test_observed_replay_is_idempotent_nonseeded_and_exact(observations, tmp_pat
             assert "binding_context=non_bromodomain" in row["infra_note"]
             assert observation["observation_hash"] in row["infra_note"]
         assert not any(row["target_domain_id"].startswith("Q5A4W8:") for row in rows)
+
+
+def _observed_correction(stored, run_id, **changes):
+    replacement = {
+        key: value for key, value in stored.items()
+        if key not in {"id", "superseded_by", "created_at"}
+    }
+    replacement.update(agent="observed-binding-curator", run_id=run_id, **changes)
+    return replacement
+
+
+def _observed_stores(tmp_path):
+    init_ledger(tmp_path / "ledger.sqlite")
+    init_registry(tmp_path / "compounds.sqlite")
+    return Ledger(tmp_path / "ledger.sqlite"), CompoundRegistry(tmp_path / "compounds.sqlite")
+
+
+def test_observed_replay_never_resurrects_corrected_observation(observations, tmp_path):
+    observation = observations[0]
+    provenance_ref = observation_provenance_ref(observation)
+    ledger, registry = _observed_stores(tmp_path)
+    with ledger, registry:
+        first = write_observed_binding_rows([observation], ledger, registry)
+        predecessor = ledger.query({"id": first.written_ids[0]})[0]
+        successor_id = ledger.supersede(
+            predecessor["id"],
+            _observed_correction(
+                predecessor, "observation-correction",
+                infra_note=predecessor["infra_note"] + " curated_correction=review-1",
+            ),
+        )
+        for _ in range(2):
+            replay = write_observed_binding_rows([observation], ledger, registry)
+            assert replay.written_ids == []
+            assert replay.skipped[0]["reason"] == "corrected_current_present"
+        assert [row["id"] for row in ledger.query({"provenance_ref": provenance_ref})] == [
+            successor_id
+        ]
+        history = ledger.query({"provenance_ref": provenance_ref}, include_superseded=True)
+        assert len(history) == 2
+        assert next(row for row in history if row["id"] == predecessor["id"])["superseded_by"] == successor_id
+
+
+def test_observed_replay_respects_corrected_provenance_key(observations, tmp_path):
+    observation = observations[0]
+    old_ref = observation_provenance_ref(observation)
+    new_ref = old_ref + "/corrected"
+    ledger, registry = _observed_stores(tmp_path)
+    with ledger, registry:
+        first = write_observed_binding_rows([observation], ledger, registry)
+        predecessor = ledger.query({"id": first.written_ids[0]})[0]
+        successor_id = ledger.supersede(
+            predecessor["id"],
+            _observed_correction(
+                predecessor, "observation-key-correction", provenance_ref=new_ref
+            ),
+            # This creates legacy key-correction history for reconciliation;
+            # orchestration itself never permits cross-key arbitration.
+            allow_key_change=True,
+        )
+        for _ in range(2):
+            replay = write_observed_binding_rows([observation], ledger, registry)
+            assert replay.written_ids == []
+            assert replay.skipped[0]["reason"] == "superseded"
+        assert ledger.query({"provenance_ref": old_ref}) == []
+        assert [row["id"] for row in ledger.query({"provenance_ref": new_ref})] == [
+            successor_id
+        ]
+        assert len(ledger.query(include_superseded=True)) == 2
+
+
+def test_observed_replay_rejects_contradictory_existing_content(observations, tmp_path):
+    original = observations[0]
+    changed = deepcopy(original)
+    class_id = next(key for key in TARGET_CLASSES if key != original["target_class_id"])
+    taxonomy = TARGET_CLASSES[class_id]
+    changed.update(
+        target_class_id=class_id,
+        target_class_name=taxonomy["name"],
+        unrelated_group_id=taxonomy["group_id"],
+        unrelated_group_name=taxonomy["group_name"],
+    )
+    contradictory = finalise_observation(changed)
+    ledger, registry = _observed_stores(tmp_path)
+    with ledger, registry:
+        assert len(write_observed_binding_rows([contradictory], ledger, registry).written_ids) == 1
+        before = ledger.query(include_superseded=True)
+        with pytest.raises(PromiscuityValidationError, match="contradicts observation"):
+            write_observed_binding_rows([original], ledger, registry)
+        assert ledger.query(include_superseded=True) == before
 
 
 def test_replay_rejects_bad_batch_before_ledger_append(observations, tmp_path):

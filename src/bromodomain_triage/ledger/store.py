@@ -218,7 +218,7 @@ class Ledger:
         supersession — the rare fix of a mis-typed key, or an explicit
         cross-assay refutation (e.g. an ITC row contradicting an NMR-CSP
         call) that must retire the older assertion from the current-best
-        view.
+        view. That legacy escape hatch is never used by orchestration.
 
         Raises :class:`LedgerValidationError` if ``new_row`` is invalid, and
         :class:`LedgerError` if ``row_id`` does not exist, is already
@@ -227,45 +227,104 @@ class Ledger:
         ``sqlite3`` errors are wrapped as :class:`LedgerError`, never
         leaked.
         """
+        return self._supersede(
+            [row_id], new_row, allow_key_change=allow_key_change, idempotent=False
+        )
+
+    def supersede_many(
+        self,
+        row_ids: Sequence[str],
+        winner_row: Mapping[str, object],
+    ) -> str:
+        """Atomically consolidate current participants into one new winner.
+
+        Every participant is validated under one ``BEGIN IMMEDIATE`` lock before
+        anything is inserted. All participants, including the semantic winner's
+        prior representation, point to the newly appended decision-run row, so no
+        duplicate current winner survives. No key-change escape hatch is exposed:
+        compound, exact target domain and assay identity must match every loser.
+
+        Replaying the identical decision is a no-op returning the existing winner
+        when all participants already point at that one successor and its complete
+        deterministic content (including decision-run metadata) matches. A partial
+        or different lineage fails closed for inspection.
+        """
+        return self._supersede(
+            row_ids, winner_row, allow_key_change=False, idempotent=True
+        )
+
+    def _supersede(
+        self,
+        row_ids: Sequence[str],
+        new_row: Mapping[str, object],
+        *,
+        allow_key_change: bool,
+        idempotent: bool,
+    ) -> str:
+        operation = "supersede"
+        row_ids = list(row_ids)
+        if not row_ids or len(set(row_ids)) != len(row_ids):
+            raise LedgerError(f"{operation}: distinct superseded row ids are required")
         violations = [f"new_row: {v}" for v in validate_row(new_row)]
         if violations:
-            raise LedgerValidationError(_format_violations("supersede", violations))
-
+            raise LedgerValidationError(_format_violations(operation, violations))
         runs, run_violations = self._merge_run_records([new_row])
-
         new_id = uuid.uuid4().hex
+
         with self._write_tx():
-            # Existence and identity checks run inside the write transaction
-            # so a second handle cannot supersede the row in between.
-            existing = self._conn.execute(
-                "SELECT id, compound_id, target_domain_id, assay_method,"
-                " assay_observable, superseded_by"
-                " FROM evidence_row WHERE id = ?",
-                (row_id,),
-            ).fetchone()
-            if existing is None:
-                raise LedgerError(f"supersede: row not found: {row_id!r}")
-            if existing["superseded_by"] is not None:
-                raise LedgerError(
-                    f"supersede: row {row_id!r} is already superseded by"
-                    f" {existing['superseded_by']!r}"
+            placeholders = ", ".join("?" for _ in row_ids)
+            existing = list(self._conn.execute(
+                "SELECT * FROM evidence_row WHERE id IN (" + placeholders + ")",
+                row_ids,
+            ))
+            by_id = {str(row["id"]): row for row in existing}
+            missing = [row_id for row_id in row_ids if row_id not in by_id]
+            if missing:
+                raise LedgerError(f"{operation}: row not found: {missing[0]!r}")
+
+            successor_ids = {row["superseded_by"] for row in existing}
+            if idempotent and None not in successor_ids and len(successor_ids) == 1:
+                successor_id = next(iter(successor_ids))
+                successor = self._conn.execute(
+                    "SELECT * FROM evidence_row WHERE id = ?", (successor_id,)
+                ).fetchone()
+                comparable = (*_ROW_FIELDS, "run_id")
+                run_record = None if successor is None else self._conn.execute(
+                    "SELECT agent, started_at, config_hash, code_version FROM run WHERE id = ?",
+                    (successor["run_id"],),
+                ).fetchone()
+                metadata_matches = run_record is not None and all(
+                    new_row.get(field) is None or run_record[field] == new_row[field]
+                    for field in ("agent", "config_hash", "code_version")
                 )
+                if successor is not None and metadata_matches and all(
+                    successor[field] == new_row.get(field) for field in comparable
+                ):
+                    return str(successor_id)
+                raise LedgerError(
+                    f"{operation}: participants have an existing, different winner"
+                )
+            for row in existing:
+                if row["superseded_by"] is not None:
+                    raise LedgerError(
+                        f"{operation}: row {row['id']!r} is already superseded by"
+                        f" {row['superseded_by']!r}"
+                    )
             if not allow_key_change:
                 mismatched = [
-                    f"{field} {new_row[field]!r} != superseded row's"
-                    f" {existing[field]!r}"
+                    f"row {row['id']!r}: {field} {new_row[field]!r} !="
+                    f" superseded row's {row[field]!r}"
+                    for row in existing
                     for field in (
-                        "compound_id",
-                        "target_domain_id",
-                        "assay_method",
-                        "assay_observable",
+                        "compound_id", "target_domain_id",
+                        "assay_method", "assay_observable",
                     )
-                    if new_row[field] != existing[field]
+                    if new_row[field] != row[field]
                 ]
                 if mismatched:
                     raise LedgerError(
-                        "supersede: the replacement must be evidence of the"
-                        " same assertion as the row it supersedes — the same"
+                        f"{operation}: the replacement must be evidence of the"
+                        " same assertion as every row it supersedes — the same"
                         " compound and target domain and the same assay"
                         f" (method and observable): {'; '.join(mismatched)};"
                         " pass allow_key_change=True to explicitly supersede"
@@ -275,17 +334,27 @@ class Ledger:
             violations = run_violations + self._check_runs_against_db(runs)
             if violations:
                 raise LedgerValidationError(
-                    _format_violations("supersede", violations)
+                    _format_violations(operation, violations)
                 )
             self._insert_run_records(runs)
             self._insert_row(new_id, new_row)
-            self._conn.execute(
+            self._conn.executemany(
                 "UPDATE evidence_row SET superseded_by = ? WHERE id = ?",
-                (new_id, row_id),
+                [(new_id, row_id) for row_id in row_ids],
             )
         return new_id
 
     # -- reads -------------------------------------------------------------
+
+    def get_run(self, run_id: str) -> dict[str, object]:
+        """Return the immutable writer/run attribution for one ledger run."""
+        row = self._conn.execute(
+            "SELECT id, agent, started_at, config_hash, code_version FROM run WHERE id = ?",
+            (run_id,),
+        ).fetchone()
+        if row is None:
+            raise LedgerError(f"unknown ledger run_id {run_id!r}")
+        return dict(row)
 
     def query(
         self,

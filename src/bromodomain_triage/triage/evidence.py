@@ -59,6 +59,8 @@ def load_match_rows(path: str | Path = MATCHES_PATH) -> dict[str, dict]:
 
 def load_exact_structure_evidence(
     path: str | Path = EXACT_LOOKUP_PATH,
+    *,
+    fixture_csv: str | Path | None = None,
 ) -> dict[str, ExactStructureEvidence]:
     """Validate and read the eight public-fixture exact-structure lookups."""
 
@@ -67,7 +69,7 @@ def load_exact_structure_evidence(
         raise ValueError("unsupported exact-lookup cache schema")
     expected = {
         standardise_structure(hit.smiles).inchikey: hit.hit
-        for hit in load_fixture_hits()
+        for hit in (load_fixture_hits() if fixture_csv is None else load_fixture_hits(fixture_csv))
     }
     lookups = document.get("lookups", {})
     if set(lookups) != set(expected):

@@ -101,6 +101,8 @@ def ingest_disclosed_hit_extract(
 
 def load_disclosed_hit_strengths(
     path: str | Path = SCREEN_EXTRACT_PATH,
+    *,
+    fixture_csv: str | Path | None = None,
 ) -> dict[str, HitStrength]:
     """Return strengths for every disclosed hit, sourced exclusively from *path*.
 
@@ -111,7 +113,10 @@ def load_disclosed_hit_strengths(
     """
 
     batch = load_disclosed_hit_batch(path)
-    fixture = {hit.hit: hit for hit in load_fixture_hits()}
+    fixture = {
+        hit.hit: hit
+        for hit in (load_fixture_hits() if fixture_csv is None else load_fixture_hits(fixture_csv))
+    }
     grouped: dict[str, list] = {hit: [] for hit in fixture}
     for observation in batch.observations:
         if observation.well_label not in fixture:

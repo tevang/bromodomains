@@ -13,6 +13,7 @@ import pytest
 from bromodomain_triage.chemistry import init_db as init_registry
 from bromodomain_triage.chemistry.store import CompoundRegistry
 from bromodomain_triage.ledger import Ledger, init_db
+from bromodomain_triage.ledger.errors import LedgerError
 from bromodomain_triage.structures.errors import (
     AnchorMismatchError,
     RcsbError,
@@ -234,6 +235,112 @@ def test_write_structural_pose_rows_is_idempotent(records, ledger_and_registry):
     assert second.written_ids == []
     assert all(s["reason"] == "already_ledgered" for s in second.skipped if s["ccd"] in ("LGD", "LGA"))
     assert len(ledger.query({"evidence_type": "structural_pose"})) == 2
+
+
+def _structural_correction(stored, run_id, **changes):
+    replacement = {
+        key: value for key, value in stored.items()
+        if key not in {"id", "superseded_by", "created_at"}
+    }
+    replacement.update(agent="structural-curator", run_id=run_id, **changes)
+    return replacement
+
+
+def test_structural_replay_never_resurrects_corrected_observation(records, ledger_and_registry):
+    ledger, registry = ledger_and_registry
+    record = _by_ccd(records, "LGD")
+    first = write_structural_pose_rows(
+        [record], ledger, registry, seed=make_seed(), run_id="structure-original"
+    )
+    predecessor = ledger.query({"id": first.written_ids[0]})[0]
+    successor_id = ledger.supersede(
+        predecessor["id"],
+        _structural_correction(
+            predecessor, "structure-correction",
+            infra_note=predecessor["infra_note"] + " curated_correction=review-1",
+        ),
+    )
+
+    for _ in range(2):
+        replay = write_structural_pose_rows(
+            [record], ledger, registry, seed=make_seed(), run_id="structure-replay"
+        )
+        assert replay.written_ids == []
+        assert replay.skipped[0]["reason"] == "corrected_current_present"
+
+    current = ledger.query({"provenance_ref": "9ZZZ/LGD/A"})
+    history = ledger.query({"provenance_ref": "9ZZZ/LGD/A"}, include_superseded=True)
+    assert [row["id"] for row in current] == [successor_id]
+    assert len(history) == 2
+    assert next(row for row in history if row["id"] == predecessor["id"])["superseded_by"] == successor_id
+
+
+def test_structural_replay_respects_corrected_provenance_key(records, ledger_and_registry):
+    ledger, registry = ledger_and_registry
+    record = _by_ccd(records, "LGD")
+    first = write_structural_pose_rows(
+        [record], ledger, registry, seed=make_seed(), run_id="structure-key-original"
+    )
+    predecessor = ledger.query({"id": first.written_ids[0]})[0]
+    successor_id = ledger.supersede(
+        predecessor["id"],
+        _structural_correction(
+            predecessor, "structure-key-correction", provenance_ref="9ZZZ/LGD/CORRECTED"
+        ),
+        # Set up pre-existing legacy key-correction history explicitly. The
+        # orchestration conflict service never uses this escape hatch.
+        allow_key_change=True,
+    )
+
+    for _ in range(2):
+        replay = write_structural_pose_rows(
+            [record], ledger, registry, seed=make_seed(), run_id="structure-key-replay"
+        )
+        assert replay.written_ids == []
+        assert replay.skipped[0]["reason"] == "superseded"
+    assert ledger.query({"provenance_ref": "9ZZZ/LGD/A"}) == []
+    assert [row["id"] for row in ledger.query({"provenance_ref": "9ZZZ/LGD/CORRECTED"})] == [
+        successor_id
+    ]
+    assert len(ledger.query(include_superseded=True)) == 2
+
+
+def test_structural_replay_rejects_contradictory_current_content(records, ledger_and_registry):
+    ledger, registry = ledger_and_registry
+    record = _by_ccd(records, "LGD")
+    write_structural_pose_rows(
+        [record], ledger, registry, seed=make_seed(), run_id="structure-existing"
+    )
+    before = ledger.query(include_superseded=True)
+    drifted = dict(record, contact_count=record["contact_count"] + 1)
+    with pytest.raises(LedgerError, match="contradicts replay content"):
+        write_structural_pose_rows(
+            [drifted], ledger, registry, seed=make_seed(), run_id="structure-contradiction"
+        )
+    assert ledger.query(include_superseded=True) == before
+
+
+def test_structural_same_run_duplicate_citation_instances_remain_idempotent(
+    records, ledger_and_registry
+):
+    ledger, registry = ledger_and_registry
+    record = _by_ccd(records, "LGD")
+    duplicate_instance = dict(
+        record, ligand_instance="second/LGD", contact_count=record["contact_count"] + 1
+    )
+    first = write_structural_pose_rows(
+        [record], ledger, registry, seed=make_seed(), run_id="structure-deposited-instances"
+    )
+    # Canonical cached replay is deliberately per-record for chemistry failure
+    # isolation, so the second deposited instance sees the first's current row.
+    second = write_structural_pose_rows(
+        [duplicate_instance], ledger, registry,
+        seed=make_seed(), run_id="structure-deposited-instances",
+    )
+    assert len(first.written_ids) == 1
+    assert second.written_ids == []
+    assert second.skipped[0]["reason"] == "already_ledgered"
+    assert len(ledger.query(include_superseded=True)) == 1
 
 
 def test_write_structural_pose_rows_batch_atomic(records, ledger_and_registry):

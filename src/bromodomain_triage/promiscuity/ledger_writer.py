@@ -49,7 +49,7 @@ def write_observed_binding_rows(
             "evidence_type": "structural_pose",
             "provenance_kind": "pdb_id",
             "provenance_ref": provenance_ref,
-        })
+        }, include_superseded=True)
         infra_note = (
             f"binding_context=non_bromodomain taxonomy_version={record['taxonomy_version']}"
             f" class_id={record['target_class_id']} group_id={record['unrelated_group_id']}"
@@ -63,15 +63,29 @@ def write_observed_binding_rows(
             "assay_observable": "modelled ligand in selected polymer entity",
             "infra_note": infra_note,
         }
-        if len(existing) > 1:
+        current = [row for row in existing if row.get("superseded_by") is None]
+        if len(current) > 1:
             raise PromiscuityValidationError(f"{provenance_ref}: ambiguous existing ledger provenance")
-        if existing:
-            if any(existing[0].get(field) != value for field, value in expected_identity.items()):
-                raise PromiscuityValidationError(f"{provenance_ref}: existing row contradicts observation")
+
+        def same_observation(row):
+            return all(row.get(field) == value for field, value in expected_identity.items())
+
+        if current and same_observation(current[0]):
+            reason = "already_ledgered"
+        elif any(same_observation(row) for row in existing):
+            # A stale candidate whose exact observation remains in history must
+            # never resurrect beside its corrected successor.  This also covers
+            # a successor whose provenance/key no longer matches this old query.
+            reason = "superseded" if not current else "corrected_current_present"
+        elif existing:
+            raise PromiscuityValidationError(f"{provenance_ref}: existing row contradicts observation")
+        else:
+            reason = None
+        if reason is not None:
             report.skipped.append({
                 "observation_id": record["observation_id"],
                 "provenance_ref": provenance_ref,
-                "reason": "already_ledgered",
+                "reason": reason,
             })
             continue
         compound_id = registry.curate(

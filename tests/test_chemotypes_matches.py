@@ -34,6 +34,7 @@ from bromodomain_triage.chemotypes.matches import (
     FIXTURE_HITS_CSV,
     FIXTURE_UNIVERSE_ID,
     MATCHES_DIR,
+    build_binder_sets,
     build_match_rows,
     load_fixture_hits,
     replay_stores_into_ledger,
@@ -45,6 +46,7 @@ from bromodomain_triage.chemotypes.matching import BinderSet
 from bromodomain_triage.chemistry.standardise import standardise_structure
 from bromodomain_triage.ledger.schema import init_db as init_ledger_db
 from bromodomain_triage.ledger.store import Ledger
+from bromodomain_triage.targets.seed import load_seed
 
 
 @pytest.fixture(scope="module")
@@ -119,6 +121,48 @@ def _associations(row: dict):
         for section in ("containment", "mmp"):
             for hit in set_doc[section]["hits"]:
                 yield from hit["associations"]
+
+
+def test_binder_sets_exclude_nonseeded_recurrence_from_analogue_citations(
+    ledger, make_row, monkeypatch
+):
+    seed_record = load_seed(census_module.DEFAULT_SEED_PATH).records[0]
+    curated = standardise_structure("CCO")
+
+    def pose(target_domain_id, target_sequence, provenance_ref):
+        return make_row(
+            compound_id=curated.inchikey,
+            target_domain_id=target_domain_id,
+            target_sequence=target_sequence,
+            measured_on=target_domain_id,
+            assay_method="crystallographic pose",
+            assay_observable="modelled ligand in selected polymer entity",
+            value=None,
+            units=None,
+            threshold_value=None,
+            threshold_comparator=None,
+            evidence_type="structural_pose",
+            provenance_kind="pdb_id",
+            provenance_ref=provenance_ref,
+        )
+
+    ledger.append([
+        pose(seed_record.target_domain_id, seed_record.domain_sequence, "SEED/LIG/A"),
+        pose("P0DTD1:3-5", "AAA", "OBS/LIG/1/1"),
+    ])
+    universes = {
+        "pdb": census_module.Universe({curated.inchikey: curated.parent_mol}, 1, 0, ()),
+        "chembl": census_module.Universe({}, 0, 0, ()),
+    }
+    monkeypatch.setattr(
+        census_module, "compile_universes", lambda *_args: universes
+    )
+
+    binder_sets = build_binder_sets(ledger)
+    assert len(ledger.query({"evidence_type": "structural_pose"})) == 2
+    assert [ref.provenance_ref for ref in binder_sets["pdb"].compounds[0].evidence] == [
+        "SEED/LIG/A"
+    ]
 
 
 def test_match_row_schema_and_group_placeholder(library, census, tmp_path):

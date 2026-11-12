@@ -261,10 +261,20 @@ def build_binder_sets(
     """
 
     universes = census_module.compile_universes(structure_store_path, chembl_dir, seed_path)
+    seed_domains = {record.target_domain_id for record in load_seed(seed_path).records}
 
     def evidence_by_compound(evidence_type: str) -> dict[str, list[BinderEvidence]]:
         table: dict[str, list[BinderEvidence]] = {}
         for row in ledger.query({"evidence_type": evidence_type}):
+            # Observed non-bromodomain recurrence shares the structural_pose
+            # evidence class but is outside the seeded PDB binder universe. It
+            # remains independently citable by recurrence, never as an analogue
+            # or tier-support citation for the same compound.
+            if (
+                evidence_type == "structural_pose"
+                and row["target_domain_id"] not in seed_domains
+            ):
+                continue
             table.setdefault(str(row["compound_id"]), []).append(
                 BinderEvidence(
                     evidence_type=str(row["evidence_type"]),
