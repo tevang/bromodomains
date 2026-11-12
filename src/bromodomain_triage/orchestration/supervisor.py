@@ -5,7 +5,7 @@ import hashlib
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -20,7 +20,7 @@ from .models import (
     content_key,
     fingerprint,
 )
-from .persistence import RunStore, evaluate_offline_run, sha256_file
+from .persistence import RunStore, atomic_write_json, evaluate_offline_run, sha256_file
 from .registry import PHASES, ToolRegistry, validate_worker_cap
 
 
@@ -206,10 +206,25 @@ class Supervisor:
                 raise AuthorizationError("the assessor runs exactly once, last and alone")
             return self.assess(invocations[0])
         ordered = list(invocations)
-        attempts = [item.attempt or index for index, item in enumerate(ordered, 1)]
-        identities = [self._child_id(item.tool, phase, attempt) for item, attempt in zip(ordered, attempts)]
-        if len(identities) != len(set(identities)) or any(identity in {child.child_run_id for child in self._children} for identity in identities):
-            raise RegistryError("child run identity collision; retry with a fresh parent lineage")
+        # A crash can leave any of a child outcome, trace pair, or staging
+        # directory without the others. Advance deterministically past all of
+        # them rather than colliding on a fixed logical attempt.
+        occupied = {child.child_run_id for child in self._children}
+        occupied.update(event.child_run_id for event in self.store.traces())
+        attempts: list[int] = []
+        identities: list[str] = []
+        for index, item in enumerate(ordered, 1):
+            attempt = item.attempt or index
+            identity = self._child_id(item.tool, phase, attempt)
+            while (
+                identity in identities or identity in occupied
+                or (self.store.root / "workers" / phase / identity).exists()
+            ):
+                attempt += 1
+                identity = self._child_id(item.tool, phase, attempt)
+            attempts.append(attempt)
+            identities.append(identity)
+            occupied.add(identity)
 
         resolved = []
         preflight: list[ChildOutcome] = []
@@ -259,6 +274,13 @@ class Supervisor:
                     manifest_snapshot = invocation.payload.get("snapshot_id") if isinstance(invocation.payload, Mapping) else None
                     if result.snapshot_id != manifest_snapshot:
                         raise SnapshotError("inference result has a missing or wrong snapshot ID")
+                if isinstance(result, CandidateBatch):
+                    # Preserve the typed result before its terminal trace/manifest.
+                    # Exact-scope recovery can therefore finish curation without
+                    # repeating a cached acquisition after an interrupted phase.
+                    atomic_write_json(
+                        staging / "candidate_batch.json", result.to_dict(), safe=False,
+                    )
                 status = self._status_for_result(result)
                 output_digest = _result_fingerprint(result)
                 child = ChildOutcome(
@@ -292,17 +314,29 @@ class Supervisor:
         coverage = []
         provenance = dict(self.manifest.retrieval_provenance)
         licences = dict(self.manifest.licences)
+        known_coverage = {record.coverage_id: record for record in self.manifest.coverage}
         writes = list(self.manifest.writes)
         write_ids = {write.row_id for write in writes}
         artifacts = dict(self.manifest.artifacts)
         for result in results:
             if isinstance(result, CandidateBatch):
-                coverage.extend(result.coverage)
+                for record in result.coverage:
+                    previous = known_coverage.get(record.coverage_id)
+                    if previous is not None:
+                        if previous != record:
+                            raise OrchestrationError(f"coverage {record.coverage_id!r} changed on replay")
+                        continue
+                    coverage.append(record)
+                    known_coverage[record.coverage_id] = record
                 provenance[result.batch_id] = result.retrieval_provenance
                 licences.update(result.licences)
             for write in getattr(result, "writes", ()):
                 if write.row_id in write_ids:
-                    raise OrchestrationError("a publication attempted to record the same row twice")
+                    previous = next(item for item in writes if item.row_id == write.row_id)
+                    if previous != write:
+                        raise OrchestrationError("a publication returned contradictory duplicate write metadata")
+                    # Reconciling an already merged journal contributes no new row.
+                    continue
                 writes.append(write)
                 write_ids.add(write.row_id)
             for name, digest in getattr(result, "artifact_hashes", {}).items():
@@ -318,8 +352,34 @@ class Supervisor:
         children = tuple(child for _, child, *_ in executed)
         outcome = PhaseOutcome(phase, results, children)
         if outcome.succeeded:
+            decision_ids = list(self.manifest.conflict_decisions)
+            conflicts = list(self.manifest.conflict_records)
+            if phase == "curation":
+                for invocation, child, result in zip(ordered, children, results):
+                    if child.status not in {"completed", "completed_empty", "zero_rows"}:
+                        continue
+                    if not bool(getattr(result, "phase_committed", False)):
+                        continue
+                    payload = invocation.payload if isinstance(invocation.payload, Mapping) else {}
+                    decision = payload.get("decision") if payload.get("kind") == "decision" else None
+                    if decision is None:
+                        continue
+                    if decision.decision_id not in decision_ids:
+                        decision_ids.append(decision.decision_id)
+                    participants = set(decision.participant_row_ids)
+                    conflicts = [
+                        replace(
+                            record, status="resolved",
+                            unresolved_reason=f"resolved by authorised curator decision {decision.decision_id}",
+                        )
+                        if set(record.participant_row_ids) == participants else record
+                        for record in conflicts
+                    ]
             self._closed_phases.add(phase)
-            self.store.update_manifest(completed_phases=tuple(sorted(self._closed_phases)))
+            self.store.update_manifest(
+                completed_phases=tuple(sorted(self._closed_phases)),
+                conflict_decisions=tuple(decision_ids), conflict_records=tuple(conflicts),
+            )
         else:
             self.store.update_manifest(status="failed", ended_at=_now())
         return outcome
@@ -367,6 +427,28 @@ class Supervisor:
         self._feedback_terminal = True
         self.store.update_manifest(feedback_terminal=True)
 
+    def _unresolved_failures(self) -> list[ChildOutcome]:
+        events = self.store.traces()
+        terminal = [event for event in events if event.status != "started"]
+        unresolved = []
+        for child in self._children:
+            if child.status in {"completed", "completed_empty", "zero_rows"}:
+                continue
+            own = [event for event in terminal if event.child_run_id == child.child_run_id]
+            if not own:
+                unresolved.append(child)
+                continue
+            event = own[-1]
+            if not any(
+                later.sequence > event.sequence
+                and later.input_fingerprint == event.input_fingerprint
+                and later.phase == child.phase and later.tool == child.tool
+                and later.status in {"completed", "completed_empty", "zero_rows"}
+                for later in terminal
+            ):
+                unresolved.append(child)
+        return unresolved
+
     def assess(self, invocation: Invocation) -> PhaseOutcome:
         """Invoke the declared assessor last and alone after the final barriers."""
         with self._active_lock:
@@ -378,15 +460,21 @@ class Supervisor:
             raise AuthorizationError("the required inference phase is not closed")
         if not self._inference_publications_committed or not self._feedback_terminal:
             raise AuthorizationError("the final inference/publication/feedback barrier is not closed")
-        if any(child.status not in {"completed", "completed_empty", "zero_rows"} for child in self._children):
+        if self._unresolved_failures():
             raise AuthorizationError("a failed or refused child prevents assessment")
         return self._run_single_assessment(invocation)
 
     def _run_single_assessment(self, invocation: Invocation) -> PhaseOutcome:
         attempt = invocation.attempt or 1
+        occupied = {child.child_run_id for child in self._children}
+        occupied.update(event.child_run_id for event in self.store.traces())
         child_id = self._child_id(invocation.tool, "assessment", attempt)
-        if child_id in {child.child_run_id for child in self._children}:
-            raise RegistryError("assessment child identity collision")
+        while (
+            child_id in occupied
+            or (self.store.root / "workers" / "assessment" / child_id).exists()
+        ):
+            attempt += 1
+            child_id = self._child_id(invocation.tool, "assessment", attempt)
         started = _now()
         input_digest = fingerprint(invocation.payload)
         try:
@@ -442,20 +530,33 @@ class Supervisor:
         )
         return PhaseOutcome("assessment", (result,), (child,))
 
-    def mark_assessment_published(self, artifacts: Mapping[str, str]) -> None:
+    def mark_assessment_published(
+        self, artifacts: Mapping[str, str], *, final_snapshot_id: str | None = None,
+    ) -> None:
         """Commit the final artifact set only after its atomic publication succeeds."""
         if not any(child.phase == "assessment" and child.status == "completed" for child in self._children):
             raise AuthorizationError("assessment artifacts cannot precede successful assessment")
         if not artifacts:
             raise OrchestrationError("assessment publication set is empty")
         self._assessment_publications_committed = True
+        if final_snapshot_id is not None:
+            if (
+                self.manifest.final_snapshot_id is not None
+                and self.manifest.final_snapshot_id != final_snapshot_id
+            ):
+                raise SnapshotError("final snapshot identity changed within one run")
+            self.store.update_manifest(final_snapshot_id=final_snapshot_id)
         self.store.update_manifest(
             artifacts={**self.manifest.artifacts, **dict(artifacts)},
             assessment_publication_committed=True,
             completed_phases=tuple(sorted(self._closed_phases | {"assessment"})),
         )
 
-    def finish(self, *, status: str = "completed") -> dict[str, object]:
+    def finish(
+        self, *, status: str = "completed",
+        inference_snapshot_id: str | None = None,
+        final_snapshot_id: str | None = None,
+    ) -> dict[str, object]:
         if status not in {"completed", "failed", "cap_reached", "incomplete"}:
             raise ValueError("terminal run status is invalid")
         if status == "completed" and (
@@ -463,8 +564,25 @@ class Supervisor:
             or not self._assessment_publications_committed
         ):
             raise AuthorizationError("a completed run requires successful assessment and committed artifacts")
+        inference = inference_snapshot_id or self._inference_snapshot_id
+        final = final_snapshot_id or self.manifest.final_snapshot_id
+        if inference_snapshot_id is not None and inference_snapshot_id != self._inference_snapshot_id:
+            raise SnapshotError("final evaluation inference snapshot contradicts the closed pass")
+        if (
+            final_snapshot_id is not None
+            and self.manifest.final_snapshot_id is not None
+            and final_snapshot_id != self.manifest.final_snapshot_id
+        ):
+            raise SnapshotError("final evaluation snapshot contradicts assessment publication")
+        if status == "completed" and (inference_snapshot_id is not None or final_snapshot_id is not None):
+            if not inference or not final:
+                raise SnapshotError("completed evaluation requires inference and final snapshot identities")
         manifest = self.store.update_manifest(status=status, ended_at=_now())
-        evaluation = evaluate_offline_run(manifest, self.store.traces())
+        evaluation = evaluate_offline_run(
+            manifest, self.store.traces(),
+            snapshot_ids=[inference] if inference else None,
+            final_snapshot_id=final,
+        )
         self.store.write_evaluation(evaluation)
         return evaluation
 

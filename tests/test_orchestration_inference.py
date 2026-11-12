@@ -11,7 +11,7 @@ from bromodomain_triage.chemistry import CompoundRegistry
 from bromodomain_triage.chemistry import init_db as init_registry
 from bromodomain_triage.chemotypes import census as census_module
 from bromodomain_triage.chemotypes.library import LIBRARY_PATH, load_library
-from bromodomain_triage.chemotypes.matches import replay_stores_into_ledger
+from bromodomain_triage.chemotypes.matches import FIXTURE_UNIVERSE_ID, replay_stores_into_ledger
 from bromodomain_triage.ledger import Ledger, init_db
 from bromodomain_triage.orchestration.errors import PublicationError, SnapshotError
 from bromodomain_triage.orchestration.inference import (
@@ -25,7 +25,10 @@ from bromodomain_triage.orchestration.publication import (
     atomic_artifact_writer,
 )
 from bromodomain_triage.orchestration.snapshot import materialize_snapshot
-from bromodomain_triage.orchestration.supervisor import WorkerContext
+from bromodomain_triage.orchestration.persistence import RunStore
+from bromodomain_triage.orchestration.registry import ToolRegistry
+from bromodomain_triage.orchestration.runner import _resume_inference_results
+from bromodomain_triage.orchestration.supervisor import Invocation, Supervisor, WorkerContext
 from bromodomain_triage.promiscuity.observations import (
     DEFAULT_EXACT_LOOKUP_PATH,
     DEFAULT_OBSERVATION_PATH,
@@ -175,3 +178,42 @@ def test_homology_measurement_inference_and_artifact_failure_resume(tmp_path, ma
         assert inferred[0]["evidence_type"] != direct_before["evidence_type"]
         assert inferred[0]["measured_on"] == source_target["target_domain_id"]
         assert inferred[0]["target_domain_id"] == transfer["claimed_target"]["target_domain_id"]
+
+
+def test_homology_typed_citations_reconstruct_from_trace_and_staging(tmp_path, make_row):
+    from bromodomain_triage.homology.artefacts import read_jsonl, validate_transfer_record
+    from tests.test_orchestration_contracts import spec
+
+    transfer = read_jsonl("data/homology/transfer_records.jsonl", validate_transfer_record)[0]
+    source_target = transfer["source_target"]
+    ledger_path = tmp_path / "ledger.sqlite"
+    init_db(ledger_path)
+    with Ledger(ledger_path) as ledger:
+        ledger.append([make_row(
+            target_domain_id=source_target["target_domain_id"],
+            target_sequence=source_target["domain_sequence"],
+            measured_on=source_target["target_domain_id"],
+            provenance_ref="public-homology-reconstruction-source",
+        )])
+    inputs = {"homology_dir": Path("data/homology").resolve()}
+    snapshot = _snapshot(ledger_path, tmp_path / "snapshot.sqlite", inputs)
+    payload = {
+        "snapshot": snapshot, "snapshot_id": snapshot.snapshot_id,
+        "input_paths": inputs, "universe_id": FIXTURE_UNIVERSE_ID,
+    }
+    run_spec = spec(run_id="homology-reconstruction")
+    registry = ToolRegistry.load(worker_cap=run_spec.worker_cap)
+    store = RunStore.create(
+        run_spec, root=tmp_path / "runs", registry_fingerprint=registry.fingerprint,
+    )
+    supervisor = Supervisor(
+        run_spec, registry, {"homology_inference": homology_inference}, store=store,
+    )
+    outcome = supervisor.run_phase("inference", [
+        Invocation("homology-inference", payload),
+    ])
+    outcome.require_success()
+    original = outcome.results[0]
+    assert len(original.rows) == 1
+    reconstructed = _resume_inference_results(supervisor, snapshot, inputs)
+    assert reconstructed == {"homology-inference": original}

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from bromodomain_triage.ledger import Ledger
 from bromodomain_triage.ledger.errors import LedgerError
@@ -78,10 +78,22 @@ def _history(ledger: Ledger) -> dict[str, Mapping[str, object]]:
     return {str(row["id"]): row for row in ledger.query(include_superseded=True)}
 
 
+def _contextual_key(
+    row: Mapping[str, object], declared_context: str | None,
+) -> ExactExperimentalKey:
+    """Bind a curator-declared context without overriding recorded context."""
+    recorded = exact_key(row).context_fingerprint
+    if declared_context is not None and recorded not in {None, declared_context}:
+        raise ConflictError("curator context contradicts the row's recorded experimental context")
+    return exact_key(row, context_fingerprint=declared_context or recorded)
+
+
 def _checked_participants(
     ledger: Ledger,
     participant_ids: Sequence[str],
     participant_keys: Sequence[Mapping[str, str]],
+    *,
+    context_fingerprint: str | None = None,
 ) -> tuple[dict[str, Mapping[str, object]], ExactExperimentalKey]:
     history = _history(ledger)
     if not participant_ids or len(participant_ids) != len(participant_keys):
@@ -94,8 +106,20 @@ def _checked_participants(
         if content_key(row) != dict(expected):
             raise ConflictError(f"participant {row_id!r} stable predecessor content has changed")
         rows.append(row)
-    keys = [exact_key(row) for row in rows]
     try:
+        # Recorded contexts must already be one exact key. A declaration may
+        # supply missing context, never overwrite a contradictory observation.
+        raw_keys = [exact_key(row) for row in rows]
+        recorded_contexts = {key.context_fingerprint for key in raw_keys if key.context_fingerprint is not None}
+        if len(recorded_contexts) > 1:
+            raise ConflictError("cross-key/cross-context arbitration is refused")
+        # Missing context remains unresolved during detection. A curator's
+        # explicit declaration may bind it to the one recorded compatible
+        # context, but every non-context exact-key field must already agree.
+        without_context = [replace(key, context_fingerprint=None) for key in raw_keys]
+        if len({canonical_json(key.to_dict()) for key in without_context}) != 1:
+            raise ConflictError("cross-key/cross-assay/inference arbitration is refused")
+        keys = [_contextual_key(row, context_fingerprint) for row in rows]
         canonical = [canonical_json(key.to_dict()) for key in keys]
         if len(set(canonical)) != 1:
             raise ConflictError("cross-key/cross-assay/inference arbitration is refused")
@@ -115,6 +139,7 @@ def _decision_row(
     policy_version: str,
     replacement: Mapping[str, object] | None = None,
     operation: str = "curator_decision",
+    experimental_context_fingerprint: str | None = None,
 ) -> dict[str, object]:
     for protected in ("id", "superseded_by", "created_at"):
         if replacement is not None and protected in replacement:
@@ -134,8 +159,13 @@ def _decision_row(
     row["confidence_reason"] = (
         f"{prior_reason}; {operation} {decision_id}: {rationale}"
     ).strip("; ")
+    recorded_context = exact_key(winner).context_fingerprint
+    context_token = (
+        f"experimental_context={experimental_context_fingerprint}"
+        if experimental_context_fingerprint is not None and recorded_context is None else None
+    )
     row["infra_note"] = " ".join(filter(None, (
-        str(winner.get("infra_note") or ""),
+        str(winner.get("infra_note") or ""), context_token,
         f"decision_id={decision_id}",
         f"conflict_policy={policy_version}",
         f"curator={curator_identity}",
@@ -168,6 +198,7 @@ def apply_decision(
         raise ConflictError("curator decision policy differs from the run's declared policy")
     history, key = _checked_participants(
         ledger, decision.participant_row_ids, decision.participant_content_keys,
+        context_fingerprint=decision.experimental_context_fingerprint,
     )
     old_rows = [history[row_id] for row_id in decision.participant_row_ids]
     winner = history.get(decision.winner_row_id)
@@ -177,6 +208,7 @@ def apply_decision(
         winner, decision_id=decision.decision_id, decision_run_id=decision.decision_run_id,
         curator_identity=decision.curator_identity, rationale=decision.rationale,
         policy_version=decision.policy_version, replacement=decision.replacement_row,
+        experimental_context_fingerprint=decision.experimental_context_fingerprint,
     )
     try:
         if exact_key(new_row) != key:
@@ -213,7 +245,7 @@ def apply_correction(
         raise ConflictError("correction predecessor is absent")
     if content_key(predecessor) != correction.expected_content_key:
         raise ConflictError("correction stable predecessor content key does not match")
-    key = exact_key(predecessor)
+    key = _contextual_key(predecessor, correction.experimental_context_fingerprint)
     try:
         key.require_arbitrable()
     except ContractError as exc:
@@ -230,6 +262,7 @@ def apply_correction(
             or tuple(decision.participant_content_keys) != (correction.expected_content_key,)
             or decision.replacement_row != correction.replacement_row
             or decision.policy_version != correction.policy_version
+            or decision.experimental_context_fingerprint != correction.experimental_context_fingerprint
         ):
             raise ConflictError("curator decision does not exactly authorize this same-observation correction")
         result = apply_decision(ledger, decision, expected_policy=expected_policy)
@@ -239,6 +272,7 @@ def apply_correction(
         decision_run_id=correction.correction_id, curator_identity=curator,
         rationale=correction.rationale, policy_version=correction.policy_version,
         replacement=correction.replacement_row, operation="curated_correction",
+        experimental_context_fingerprint=correction.experimental_context_fingerprint,
     )
     try:
         if exact_key(new_row) != key:

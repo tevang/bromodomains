@@ -16,6 +16,8 @@ from bromodomain_triage.orchestration.errors import (
 from bromodomain_triage.orchestration.models import (
     Checkpoint,
     ChildOutcome,
+    ConflictRecord,
+    ExactExperimentalKey,
     QueryScope,
     TraceEvent,
     WriteRecord,
@@ -137,6 +139,66 @@ def test_public_state_is_recursive_and_redacted_while_private_resume_state_is_lo
     store.append_trace(event)
     assert store.traces()[-1].refusal_fingerprint == "1" * 64
     assert store.manifest.trace_export == "disabled"
+
+
+def test_private_manifest_redacts_nested_conflicts_writes_and_attempted_operations(tmp_path):
+    run_spec = spec(
+        run_id="recursive-private-redaction",
+        query_scope=QueryScope(
+            scope_id="private-nested", universe_id="unpublished-nested",
+            public=False, compound_ids=("UNPUBLISHED-HIT-42",),
+        ),
+    )
+    registry = ToolRegistry.load(worker_cap=run_spec.worker_cap)
+    store = RunStore.create(
+        run_spec, root=tmp_path / "runs", registry_fingerprint=registry.fingerprint,
+    )
+    stable = content_key({
+        "compound_id": "UNPUBLISHED-HIT-42", "target_sequence": "ACDE",
+        "target_domain_id": "P12345:1-4", "evidence_type": "direct_measurement",
+        "provenance_kind": "internal_plate_well", "provenance_ref": "nested-review-1",
+    })
+    exact = ExactExperimentalKey(
+        compound_id="UNPUBLISHED-HIT-42", target_domain_id="P12345:1-4",
+        target_sequence="ACDE", evidence_type="direct_measurement",
+        assay_method="NMR-CSP", assay_observable="CSP", canonical_units="ppm",
+        context_fingerprint="nested-review-context",
+    )
+    conflict = ConflictRecord(
+        conflict_id="conflict-private-nested", exact_key=exact,
+        participant_row_ids=("row-private-1", "row-private-2"),
+        participant_content_keys=(stable, stable),
+    )
+    write = WriteRecord(
+        row_id="row-private-1", stable_content_key=stable,
+        agent="test-curator", child_run_id="child-private-review", operation="append",
+    )
+    store.update_manifest(
+        conflict_records=(conflict,), writes=(write,),
+        attempted_next_operation={
+            "request": {"support_rows": [{"content": stable}]},
+            "conflict": {"participant_content_keys": [stable]},
+        },
+    )
+    public_text = store.manifest_path.read_text()
+    assert "UNPUBLISHED-HIT-42" not in public_text
+    assert "ACDE" not in public_text
+
+    def keys(value):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                yield key
+                yield from keys(item)
+        elif isinstance(value, list):
+            for item in value:
+                yield from keys(item)
+
+    public = json.loads(public_text)
+    assert "compound_id" not in set(keys(public))
+    assert "target_sequence" not in set(keys(public))
+    private_text = store.private_state_path.read_text()
+    assert "UNPUBLISHED-HIT-42" in private_text
+    assert "ACDE" in private_text
 
 
 def test_checkpoint_resume_retains_inputs_artifacts_counters_and_write_history(tmp_path, make_row):

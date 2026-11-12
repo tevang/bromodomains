@@ -15,6 +15,7 @@ from bromodomain_triage.ledger import Ledger
 from .errors import ConfidentialDocumentError, ResumeError
 from .models import (
     Checkpoint,
+    ChildOutcome,
     RunManifest,
     RunSpec,
     TraceEvent,
@@ -215,9 +216,15 @@ class RunStore:
             ))
         except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
             raise ResumeError("checkpoint is missing or malformed") from exc
-        if checkpoint.checkpoint_id not in self.manifest.checkpoints:
-            raise ResumeError("checkpoint is not bound to the durable manifest")
-        return checkpoint
+        if (
+            checkpoint.checkpoint_id in self.manifest.checkpoints
+            or checkpoint.checkpoint_id == f"checkpoint-{checkpoint.completed_phase}-{len(self.manifest.checkpoints) + 1}"
+        ):
+            # The second form closes the atomic-file window between writing a
+            # new checkpoint and registering that exact next ID in the manifest.
+            # Full prefix/digest validation still runs before any mutation.
+            return checkpoint
+        raise ResumeError("checkpoint is not bound to the durable manifest")
 
     def append_trace(self, event: TraceEvent) -> None:
         with self._trace_lock:
@@ -252,9 +259,14 @@ class RunStore:
         if checkpoint.trace_position != len(traces):
             raise ResumeError("checkpoint trace position does not match durable JSONL")
         atomic_write_json(self.checkpoint_path, checkpoint.to_dict(), safe=True)
+        terminal = self.manifest.status in {"failed", "cap_reached", "incomplete", "completed"}
         self.update_manifest(
-            status="resumable" if checkpoint.state != "completed" else self.manifest.status,
-            checkpoints=(*self.manifest.checkpoints, checkpoint.checkpoint_id),
+            status=self.manifest.status if terminal else (
+                "resumable" if checkpoint.state != "completed" else self.manifest.status
+            ),
+            checkpoints=self.manifest.checkpoints if checkpoint.checkpoint_id in self.manifest.checkpoints else (
+                *self.manifest.checkpoints, checkpoint.checkpoint_id,
+            ),
             requery_used=checkpoint.requery_used,
             inference_reruns_used=checkpoint.inference_reruns_used,
             writes=checkpoint.writes,
@@ -279,49 +291,168 @@ class RunStore:
         worker_count = len(checkpoint.worker_outcomes)
         if checkpoint.worker_outcomes != self.manifest.child_runs[:worker_count]:
             raise ResumeError("checkpoint worker outcomes are stale")
-        # A crash may follow a later completed worker/artifact publication before
-        # its next checkpoint. Those suffixes are monotonic progress, not a reason
-        # to reject the last valid boundary; subsequent phase/journal gates verify
-        # them before any new client call or write. Existing checkpoint state must
-        # remain an exact prefix/subset of the durable manifest.
-        if (
-            checkpoint.writes != self.manifest.writes
-            or any(
-                self.manifest.artifacts.get(name) != digest
-                for name, digest in checkpoint.artifact_hashes.items()
-            )
+        # The checkpoint is an exact prefix, while journals may authenticate a
+        # monotonic suffix produced after its last phase boundary.
+        if checkpoint.writes != self.manifest.writes[:len(checkpoint.writes)]:
+            raise ResumeError("checkpoint write state is stale")
+        if any(
+            self.manifest.artifacts.get(name) != digest
+            for name, digest in checkpoint.artifact_hashes.items()
         ):
-            raise ResumeError("checkpoint write/artifact state is stale")
+            raise ResumeError("checkpoint artifact state is stale")
         if (
-            checkpoint.requery_used != self.manifest.requery_used
-            or checkpoint.inference_reruns_used != self.manifest.inference_reruns_used
-            or checkpoint.conflict_decisions != self.manifest.conflict_decisions
+            self.manifest.requery_used < checkpoint.requery_used
+            or self.manifest.inference_reruns_used < checkpoint.inference_reruns_used
+            or checkpoint.conflict_decisions != self.manifest.conflict_decisions[:len(checkpoint.conflict_decisions)]
         ):
             raise ResumeError("checkpoint counters or conflict decisions are stale")
         issued = tuple(sorted(request.deduplication_key for request in self.manifest.requests))
-        if checkpoint.issued_request_keys != issued:
+        if checkpoint.issued_request_keys != issued[:len(checkpoint.issued_request_keys)]:
             raise ResumeError("checkpoint issued-request deduplication state is stale")
         if current_input_hashes is not None and dict(current_input_hashes) != checkpoint.input_fingerprints:
             raise ResumeError("checkpoint immutable-input fingerprints differ")
-        if not set(checkpoint.artifact_hashes).issubset(artifact_paths):
-            raise ResumeError("checkpoint artifact set is missing or stale")
-        for name, digest in checkpoint.artifact_hashes.items():
+        # Validate the complete manifest artifact suffix, not just the older
+        # checkpoint subset. Journal-only artifact progress is reconciled later.
+        if not set(self.manifest.artifacts).issubset(artifact_paths):
+            raise ResumeError("manifest artifact set is missing or stale")
+        for name, digest in self.manifest.artifacts.items():
             path = artifact_paths[name]
-            if not Path(path).is_file() or sha256_file(path) != digest:
-                raise ResumeError(f"checkpoint artifact {name!r} is missing or tampered")
+            if not Path(path).is_file() or Path(path).is_symlink() or sha256_file(path) != digest:
+                raise ResumeError(f"manifest artifact {name!r} is missing or tampered")
+        events = self.traces()
+        if checkpoint.trace_position > len(events):
+            raise ResumeError("checkpoint trace position is stale")
+        terminal_prefix = [event for event in events[:checkpoint.trace_position] if event.status != "started"]
+        if len(terminal_prefix) != len(checkpoint.worker_outcomes) or any(
+            (event.child_run_id, event.phase, event.tool, event.attempt, event.status)
+            != (child.child_run_id, child.phase, child.tool, child.attempt, child.status)
+            for event, child in zip(terminal_prefix, checkpoint.worker_outcomes)
+        ):
+            raise ResumeError("checkpoint trace prefix is contradictory")
+        # Validate every durable suffix before any reconciliation or new work.
+        # A single orphan ``started`` event is a legitimate crash window; any
+        # terminal event must have exactly one compatible ordered start.
+        self._children_from_valid_traces(events)
         with Ledger(ledger_path) as ledger:
             actual = ledger_state_fingerprint(ledger)
             existing = {row["id"]: row for row in ledger.query(include_superseded=True)}
-        if actual != checkpoint.ledger_fingerprint:
-            raise ResumeError("checkpoint ledger fingerprint no longer matches")
-        for write in checkpoint.writes:
+        chain = self._validate_ledger_journal_chain(checkpoint.ledger_fingerprint, actual)
+        chained_writes = {
+            str(raw["row_id"])
+            for document in chain for raw in document.get("writes", [])
+        }
+        if any(write.row_id not in chained_writes for write in self.manifest.writes[len(checkpoint.writes):]):
+            raise ResumeError("manifest write suffix is not supported by a journal chain")
+        for write in self.manifest.writes:
             row = existing.get(write.row_id)
             if row is None:
-                raise ResumeError(f"checkpoint write {write.row_id!r} is absent")
+                raise ResumeError(f"manifest write {write.row_id!r} is absent")
             if content_key(row) != write.stable_content_key:
-                raise ResumeError(f"checkpoint write {write.row_id!r} stable key differs")
-        if checkpoint.trace_position > len(self.traces()):
-            raise ResumeError("checkpoint trace position is stale")
+                raise ResumeError(f"manifest write {write.row_id!r} stable key differs")
+
+    def _children_from_valid_traces(
+        self, events: list[TraceEvent],
+    ) -> tuple[ChildOutcome, ...]:
+        """Return manifest children plus authenticated structural trace suffixes.
+
+        Trace fingerprints are consistency proofs, not a substitute for worker
+        output validation. The runner separately requires a typed staged result
+        or a committed journal before treating recovered success as reusable.
+        """
+        if [event.sequence for event in events] != list(range(1, len(events) + 1)):
+            raise ResumeError("trace sequence is not one contiguous ordered chain")
+        if any(replace(event, event_id="").event_id != event.event_id for event in events):
+            raise ResumeError("trace event identity is inconsistent with its contents")
+        starts: dict[str, list[TraceEvent]] = {}
+        terminals: dict[str, list[TraceEvent]] = {}
+        for event in events:
+            (starts if event.status == "started" else terminals).setdefault(
+                event.child_run_id, [],
+            ).append(event)
+        known = {child.child_run_id: child for child in self.manifest.child_runs}
+        recovered: list[tuple[int, ChildOutcome]] = []
+        for child_id, outcomes in terminals.items():
+            if len(outcomes) != 1 or len(starts.get(child_id, ())) != 1:
+                raise ResumeError("terminal trace lacks one compatible ordered start")
+            start = starts[child_id][0]
+            event = outcomes[0]
+            if start.sequence >= event.sequence or any(
+                (start.parent_run_id, start.tool, start.phase, start.attempt, start.input_fingerprint)
+                != (event.parent_run_id, event.tool, event.phase, event.attempt, event.input_fingerprint)
+                for _ in (0,)
+            ):
+                raise ResumeError("terminal trace differs from its ordered start")
+            if event.parent_run_id != self.spec.run_id:
+                raise ResumeError("trace suffix parent/run lineage mismatch")
+            child = known.get(child_id)
+            expected = ChildOutcome(
+                child_run_id=child_id, parent_run_id=event.parent_run_id,
+                tool=event.tool, phase=event.phase, attempt=event.attempt,
+                status=event.status, output_fingerprint=event.output_fingerprint,
+                refusal_fingerprint=event.refusal_fingerprint,
+                error=(child.error if child is not None else (
+                    "reconciled terminal failure from durable trace"
+                    if event.status in {"failed", "refused", "cap_reached"} else None
+                )),
+            )
+            if child is not None and any(
+                getattr(child, field) != getattr(expected, field)
+                for field in (
+                    "parent_run_id", "tool", "phase", "attempt", "status",
+                    "output_fingerprint", "refusal_fingerprint",
+                )
+            ):
+                raise ResumeError("terminal trace contradicts its manifest child")
+            recovered.append((event.sequence, expected))
+        missing = set(known).difference(terminals)
+        if missing:
+            raise ResumeError("manifest child lacks its durable terminal trace")
+        return tuple(child for _sequence, child in sorted(recovered))
+
+    def reconcile_trace_suffix(self) -> None:
+        """Adopt a validated trace/manifest-gap suffix in terminal order."""
+        recovered = self._children_from_valid_traces(self.traces())
+        if recovered != self.manifest.child_runs:
+            self.update_manifest(child_runs=recovered)
+
+    def _validate_ledger_journal_chain(self, start: str, actual: str) -> list[dict[str, object]]:
+        """Authenticate ledger progress using durable pre/post digest links.
+
+        A changed ledger without exactly one unambiguous journal path fails
+        closed. Committed journal writes need not yet occur in the manifest;
+        their original adapter resumes artifacts and the supervisor merge.
+        """
+        journal_root = self.root / "journals"
+        documents: list[tuple[Path, dict[str, object]]] = []
+        if journal_root.exists():
+            for path in sorted(journal_root.rglob("*.json")):
+                try:
+                    document = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError) as exc:
+                    raise ResumeError(f"phase journal {path.name!r} is malformed") from exc
+                if document.get("state") == "prepared":
+                    continue
+                before = document.get("ledger_before")
+                after = document.get("ledger_after")
+                if not isinstance(document, dict) or not isinstance(before, str) or not isinstance(after, str):
+                    raise ResumeError(f"phase journal {path.name!r} lacks ledger authentication")
+                documents.append((path, document))
+        current = start
+        used: list[dict[str, object]] = []
+        consumed: set[Path] = set()
+        while current != actual:
+            candidates = [
+                (path, document) for path, document in documents
+                if path not in consumed and document["ledger_before"] == current
+                and document["ledger_after"] != current
+            ]
+            if len(candidates) != 1:
+                raise ResumeError("checkpoint ledger fingerprint suffix lacks one authenticated journal chain")
+            path, document = candidates[0]
+            consumed.add(path)
+            used.append(document)
+            current = str(document["ledger_after"])
+        return used
 
     def write_evaluation(self, document: Mapping[str, object]) -> Path:
         return atomic_write_json(self.evaluation_path, document, safe=True)
@@ -363,6 +494,7 @@ def evaluate_offline_run(
     events: list[TraceEvent],
     *,
     snapshot_ids: list[str] | None = None,
+    final_snapshot_id: str | None = None,
 ) -> dict[str, object]:
     """Evaluate execution evidence locally; this is not a LangFuse submission."""
     # Curation is a barrier after BOTH acquisition and inference, not a single
@@ -416,9 +548,15 @@ def evaluate_offline_run(
             errors.append("trace phase ordering is invalid")
             break
         previous_phase = phase
-    attempts_by_tool: dict[tuple[str, str], list[int]] = {}
+    # Attempts retry one exact operation, not every unrelated invocation of a
+    # shared adapter. For example initial inference publication uses reserved
+    # attempts 101-103 before targeted curation may legitimately use 10-11.
+    # The supervisor separately enforces globally unique child identities.
+    attempts_by_tool: dict[tuple[str, str, str], list[int]] = {}
     for event in terminal:
-        attempts_by_tool.setdefault((event.phase, event.tool), []).append(event.attempt)
+        attempts_by_tool.setdefault(
+            (event.phase, event.tool, event.input_fingerprint), [],
+        ).append(event.attempt)
     if any(
         attempts != sorted(attempts) or len(attempts) != len(set(attempts))
         for attempts in attempts_by_tool.values()
@@ -433,6 +571,16 @@ def evaluate_offline_run(
             errors.append("assessment was not last")
     if snapshot_ids is not None and (not snapshot_ids or len(set(snapshot_ids)) != 1):
         errors.append("one inference pass used contradictory snapshot IDs")
+    if final_snapshot_id is not None:
+        if not snapshot_ids:
+            errors.append("final snapshot evaluation lacks its inference snapshot identity")
+        if manifest.inference_snapshot_id is not None and snapshot_ids and snapshot_ids[0] != manifest.inference_snapshot_id:
+            errors.append("evaluated inference snapshot differs from durable manifest")
+        if manifest.final_snapshot_id is not None and final_snapshot_id != manifest.final_snapshot_id:
+            errors.append("evaluated final snapshot differs from durable manifest")
+        for label, snapshot_id in (("inference", snapshot_ids[0] if snapshot_ids else ""), ("final", final_snapshot_id)):
+            if len(snapshot_id) != 64 or any(character not in "0123456789abcdef" for character in snapshot_id):
+                errors.append(f"evaluated {label} snapshot identity is malformed")
     if manifest.requery_used > manifest.requery_cap or manifest.inference_reruns_used > manifest.inference_rerun_cap:
         errors.append("counter consumption exceeds cap")
     if manifest.status == "cap_reached" and manifest.attempted_next_operation is None:

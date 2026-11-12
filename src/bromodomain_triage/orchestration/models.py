@@ -660,6 +660,7 @@ class Correction(VersionedDocument):
     rationale: str
     correction_provenance: dict[str, object]
     policy_version: str = POLICY_DEFAULT
+    experimental_context_fingerprint: str | None = None
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -673,6 +674,8 @@ class Correction(VersionedDocument):
         _mapping(self.correction_provenance, "correction_provenance")
         if not self.correction_provenance:
             raise ContractError("correction provenance is required")
+        if self.experimental_context_fingerprint is not None:
+            _nonempty(self.experimental_context_fingerprint, "correction experimental context fingerprint")
 
 
 @dataclass(frozen=True)
@@ -708,6 +711,7 @@ class CuratorDecision(VersionedDocument):
     decided_at: str
     rationale: str
     replacement_row: dict[str, object] | None = None
+    experimental_context_fingerprint: str | None = None
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -722,6 +726,8 @@ class CuratorDecision(VersionedDocument):
             raise ContractError("decision participants must be distinct")
         if len(self.participant_content_keys) != len(self.participant_row_ids):
             raise ContractError("decision stable keys and participants differ in length")
+        if self.experimental_context_fingerprint is not None:
+            _nonempty(self.experimental_context_fingerprint, "decision experimental context fingerprint")
 
 
 @dataclass(frozen=True)
@@ -843,6 +849,28 @@ class Checkpoint(VersionedDocument):
             raise ContractError("checkpoint has duplicate write IDs")
 
 
+def _redact_private_identifiers(value: object) -> object:
+    """Recursively redact identifiers in nested requests/refusals/attempts.
+
+    Public scopes retain their audit identifiers. Private scopes use stable
+    hashes regardless of whether an identifier occurs directly in a request,
+    in support rows, or in a cap/refusal envelope added by a controller.
+    """
+    if isinstance(value, Mapping):
+        redacted: dict[str, object] = {}
+        for key, item in value.items():
+            if key == "compound_id":
+                redacted["compound_id_sha256"] = hashlib.sha256(str(item).encode()).hexdigest()
+            elif key == "target_sequence":
+                redacted["target_sequence_sha256"] = hashlib.sha256(str(item).encode()).hexdigest()
+            else:
+                redacted[str(key)] = _redact_private_identifiers(item)
+        return redacted
+    if isinstance(value, (list, tuple)):
+        return [_redact_private_identifiers(item) for item in value]
+    return value
+
+
 @dataclass(frozen=True)
 class RunManifest(VersionedDocument):
     run_id: str
@@ -861,6 +889,10 @@ class RunManifest(VersionedDocument):
     writes: tuple[WriteRecord, ...] = ()
     coverage: tuple[CoverageRecord, ...] = ()
     requests: tuple[RequeryRequest, ...] = ()
+    pending_requery_key: str | None = None
+    pending_requery_iteration: int | None = None
+    processed_requery_keys: tuple[str, ...] = ()
+    feedback_notes: tuple[dict[str, object], ...] = ()
     refusals: tuple[dict[str, object], ...] = ()
     conflict_records: tuple[ConflictRecord, ...] = ()
     conflict_decisions: tuple[str, ...] = ()
@@ -868,6 +900,7 @@ class RunManifest(VersionedDocument):
     checkpoints: tuple[str, ...] = ()
     completed_phases: tuple[str, ...] = ()
     inference_snapshot_id: str | None = None
+    final_snapshot_id: str | None = None
     inference_publications_committed: bool = False
     feedback_terminal: bool = False
     assessment_publication_committed: bool = False
@@ -895,6 +928,21 @@ class RunManifest(VersionedDocument):
         _integer(self.inference_reruns_used, "inference_reruns_used")
         if self.requery_used > self.requery_cap or self.inference_reruns_used > self.inference_rerun_cap:
             raise ContractError("manifest counter consumption exceeds configured cap")
+        # A key may await reservation (iteration None); an iteration may never
+        # exist without its corresponding evidence request key.
+        if self.pending_requery_key is None and self.pending_requery_iteration is not None:
+            raise ContractError("pending re-query iteration lacks its request key")
+        if self.pending_requery_iteration is not None:
+            _integer(self.pending_requery_iteration, "pending re-query iteration", minimum=1)
+        if len(set(self.processed_requery_keys)) != len(self.processed_requery_keys):
+            raise ContractError("processed re-query keys must be unique")
+        known_keys = {request.deduplication_key for request in self.requests}
+        if self.pending_requery_key is not None and self.pending_requery_key not in known_keys:
+            raise ContractError("pending re-query key is absent from issued requests")
+        if any(key not in known_keys for key in self.processed_requery_keys):
+            raise ContractError("processed re-query key is absent from issued requests")
+        if self.pending_requery_key in self.processed_requery_keys:
+            raise ContractError("re-query cannot be both pending and processed")
         if self.status == "cap_reached":
             if self.exhausted_counter not in {"requery", "inference_rerun"} or self.attempted_next_operation is None:
                 raise ContractError("cap_reached manifest needs exhausted counter and safe attempted operation")
@@ -921,8 +969,11 @@ class RunManifest(VersionedDocument):
             for phase in self.completed_phases
         ):
             raise ContractError("manifest completed phase set is invalid")
-        if self.inference_snapshot_id is not None and not _SHA256_RE.fullmatch(self.inference_snapshot_id):
-            raise ContractError("manifest inference snapshot ID is invalid")
+        for snapshot_id, label in (
+            (self.inference_snapshot_id, "inference"), (self.final_snapshot_id, "final"),
+        ):
+            if snapshot_id is not None and not _SHA256_RE.fullmatch(snapshot_id):
+                raise ContractError(f"manifest {label} snapshot ID is invalid")
         if self.status == "completed" and not self.assessment_publication_committed:
             raise ContractError("completed manifest requires committed assessment artifacts")
         if self.logical_fingerprint_override and not _SHA256_RE.fullmatch(self.logical_fingerprint_override):
@@ -961,6 +1012,10 @@ class RunManifest(VersionedDocument):
             "writes": writes,
             "coverage": [record.to_dict() for record in self.coverage],
             "requests": [request.safe_summary() for request in self.requests],
+            "pending_requery_key": self.pending_requery_key,
+            "pending_requery_iteration": self.pending_requery_iteration,
+            "processed_requery_keys": sorted(self.processed_requery_keys),
+            "feedback_notes": list(self.feedback_notes),
             "refusals": list(self.refusals),
             "conflict_records": sorted(({
                 "exact_key": record.exact_key.to_dict(),
@@ -1037,6 +1092,10 @@ class RunManifest(VersionedDocument):
             safe_conflicts.append(document)
         result["conflict_records"] = safe_conflicts
         result["logical_fingerprint"] = self.logical_fingerprint
+        if not self.spec.query_scope.public:
+            # Cover attempted operations and refusal support rows as well as the
+            # first-class request/write fields redacted above.
+            result = _redact_private_identifiers(result)
         return result
 
 

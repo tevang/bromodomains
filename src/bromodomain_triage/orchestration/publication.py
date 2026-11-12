@@ -24,11 +24,15 @@ from .inference import read_homology_requests
 from .models import (
     CandidateBatch,
     InferenceResult,
+    POLICY_DEFAULT,
     WriteRecord,
     canonical_json,
     content_key,
 )
-from .persistence import assert_safe_document, atomic_write_bytes, atomic_write_json, sha256_file
+from .persistence import (
+    assert_safe_document, atomic_write_bytes, atomic_write_json,
+    ledger_state_fingerprint, sha256_file,
+)
 from bromodomain_triage.homology.ledger import write_homology_inferences
 from bromodomain_triage.promiscuity.ledger_writer import write_observed_binding_rows
 
@@ -289,10 +293,12 @@ class CurationWriteCoordinator:
         registry_path: str | Path,
         *,
         seed: TargetSeed,
+        conflict_policy: str = POLICY_DEFAULT,
     ) -> None:
         self.ledger_path = Path(ledger_path)
         self.registry_path = Path(registry_path)
         self.seed = seed
+        self.conflict_policy = conflict_policy
         self._lock = threading.Lock()
         init_ledger(self.ledger_path)
         init_registry(self.registry_path)
@@ -321,6 +327,7 @@ class CurationWriteCoordinator:
         with self._lock:
             try:
                 with Ledger(self.ledger_path) as ledger, CompoundRegistry(self.registry_path) as registry:
+                    ledger_before = ledger_state_fingerprint(ledger)
                     before = {
                         row["id"]: row.get("superseded_by")
                         for row in ledger.query(include_superseded=True)
@@ -354,6 +361,7 @@ class CurationWriteCoordinator:
                         "ledger_committed",
                         writes=[write.to_dict() for write in writes],
                         appended=len(writes), skipped=len(report.skipped), superseded=superseded,
+                        ledger_before=ledger_before, ledger_after=ledger_state_fingerprint(ledger),
                     )
                 journal.advance("artifacts_pending")
                 paths = dict(artifact_writer())
@@ -390,6 +398,7 @@ class CurationWriteCoordinator:
         with self._lock:
             try:
                 with Ledger(self.ledger_path) as ledger:
+                    ledger_before = ledger_state_fingerprint(ledger)
                     before = {
                         row["id"]: row.get("superseded_by")
                         for row in ledger.query(include_superseded=True)
@@ -410,6 +419,7 @@ class CurationWriteCoordinator:
                     journal.advance(
                         "ledger_committed", writes=[write.to_dict() for write in writes],
                         appended=len(writes), skipped=0, superseded=superseded,
+                        ledger_before=ledger_before, ledger_after=ledger_state_fingerprint(ledger),
                     )
                 journal.advance("artifacts_pending")
                 paths = dict(artifact_writer())
@@ -442,6 +452,7 @@ class CurationWriteCoordinator:
         with self._lock:
             try:
                 with Ledger(self.ledger_path) as ledger, CompoundRegistry(self.registry_path) as registry:
+                    ledger_before = ledger_state_fingerprint(ledger)
                     before = {
                         row["id"]: row.get("superseded_by")
                         for row in ledger.query(include_superseded=True)
@@ -459,6 +470,7 @@ class CurationWriteCoordinator:
                         "ledger_committed", writes=[write.to_dict() for write in writes],
                         appended=len(writes), skipped=0,
                         superseded=sum(before[row_id] is None and history[row_id].get("superseded_by") is not None for row_id in before),
+                        ledger_before=ledger_before, ledger_after=ledger_state_fingerprint(ledger),
                     )
                 journal.advance("artifacts_pending")
                 paths = dict(artifact_writer())
@@ -517,14 +529,13 @@ class CurationWriteCoordinator:
                         if path is None or sha256_file(path) != expected:
                             raise PublicationError(f"verified artifact {name!r} changed before phase commit")
                     journal.advance("phase_committed")
-                with Ledger(self.ledger_path) as ledger:
-                    return _publication_outcome(
-                        ledger, written_ids=[write.row_id for write in writes],
-                        before={}, child_run_id=writes[0].child_run_id if writes else "resumed",
-                        operation=writes[0].operation if writes else "append",
-                        skipped=int(journal.document.get("skipped", 0)),
-                        artifacts=journal.document.get("artifacts", {}),
-                    )
+                return PublicationOutcome(
+                    appended=len(writes), skipped=int(journal.document.get("skipped", 0)),
+                    superseded=int(journal.document.get("superseded", 0)),
+                    writes=tuple(writes),
+                    artifact_hashes=dict(journal.document.get("artifacts", {})),
+                    phase_committed=True,
+                )
             except BaseException as exc:
                 journal.fail(exc)
                 raise
@@ -540,8 +551,10 @@ class CurationWriteCoordinator:
         skipped: int,
         artifact_writer: ArtifactWriter,
         supersession_lineage: Mapping[str, Sequence[Mapping[str, str]]] | None = None,
+        ledger_before: str | None = None,
     ) -> PublicationOutcome:
         with Ledger(self.ledger_path) as ledger:
+            ledger_before = ledger_before or ledger_state_fingerprint(ledger)
             outcome = _publication_outcome(
                 ledger, written_ids=written_ids, before=before,
                 child_run_id=child_run_id, operation=operation, skipped=skipped,
@@ -551,6 +564,7 @@ class CurationWriteCoordinator:
                 "ledger_committed", writes=[write.to_dict() for write in outcome.writes],
                 appended=outcome.appended, skipped=skipped, superseded=outcome.superseded,
                 idempotency_key={"child_run_id": child_run_id, "operation": operation},
+                ledger_before=ledger_before, ledger_after=ledger_state_fingerprint(ledger),
             )
         journal.advance("artifacts_pending")
         paths = dict(artifact_writer())
@@ -577,55 +591,67 @@ class CurationWriteCoordinator:
         """Statically bound ``curation_write`` implementation used by Supervisor."""
         kind = payload.get("kind")
         journal_path = Path(str(payload.get("journal_path") or ""))
-        phase_id = f"{context.run_id}:{context.child_run_id}:{context.phase}"
+        # The journal path is the stable operation identity. A replacement
+        # curation child may reconcile it after a crash; embedding the fresh
+        # child ID here would make legitimate authenticated resume impossible.
+        phase_id = f"{context.run_id}:{context.phase}:{journal_path.resolve()}"
         journal = PhaseJournal(journal_path, phase_id=phase_id)
         if journal.state != "prepared":
-            if kind == "homology":
+            if kind in {"homology", "derived"}:
                 result = payload.get("result")
                 if not isinstance(result, InferenceResult):
-                    raise PublicationError("homology resume lacks its typed result")
-                writer = atomic_artifact_writer(result, str(payload["artifact_destination"]))
-            elif kind == "derived":
-                result = payload.get("result")
-                if not isinstance(result, InferenceResult):
-                    raise PublicationError("derived publication resume lacks its typed result")
+                    raise PublicationError("inference resume lacks its typed result")
                 writer = atomic_artifact_writer(result, str(payload["artifact_destination"]))
             else:
                 writer = self._none
-            return self.resume(journal, artifact_writer=writer)
-        try:
-            if kind == "homology":
-                return self.publish_homology(
-                    payload["result"], child_run_id=context.child_run_id, journal=journal,
-                    artifact_destination=Path(str(payload["artifact_destination"])),
-                )
-            if kind == "derived":
-                return self.publish_derived(
-                    payload["result"], child_run_id=context.child_run_id, journal=journal,
-                    artifact_destination=Path(str(payload["artifact_destination"])),
-                )
-            if kind == "decision":
-                return self.apply_curator_decision(
-                    payload["decision"], child_run_id=context.child_run_id, journal=journal,
-                )
-            if kind == "correction":
-                return self.apply_observation_correction(
-                    payload["correction"], child_run_id=context.child_run_id, journal=journal,
-                    decision=payload.get("decision"),
-                )
-            if kind == "prepared_inhouse":
-                return self.publish_prepared_inhouse(
-                    payload["prepared"], child_run_id=context.child_run_id, journal=journal,
-                )
-            if kind == "candidate":
-                return self.publish_candidate(
-                    payload["batch"], child_run_id=context.child_run_id, journal=journal,
-                )
-            raise PublicationError(f"unknown statically declared curation operation {kind!r}")
-        except BaseException as exc:
-            if journal.state == "prepared":
-                journal.fail(exc)
-            raise
+            outcome = self.resume(journal, artifact_writer=writer)
+        else:
+            try:
+                if kind == "homology":
+                    outcome = self.publish_homology(
+                        payload["result"], child_run_id=context.child_run_id, journal=journal,
+                        artifact_destination=Path(str(payload["artifact_destination"])),
+                    )
+                elif kind == "derived":
+                    outcome = self.publish_derived(
+                        payload["result"], child_run_id=context.child_run_id, journal=journal,
+                        artifact_destination=Path(str(payload["artifact_destination"])),
+                    )
+                elif kind == "decision":
+                    outcome = self.apply_curator_decision(
+                        payload["decision"], child_run_id=context.child_run_id, journal=journal,
+                    )
+                elif kind == "correction":
+                    outcome = self.apply_observation_correction(
+                        payload["correction"], child_run_id=context.child_run_id, journal=journal,
+                        decision=payload.get("decision"),
+                    )
+                elif kind == "prepared_inhouse":
+                    outcome = self.publish_prepared_inhouse(
+                        payload["prepared"], child_run_id=context.child_run_id, journal=journal,
+                    )
+                elif kind == "candidate":
+                    outcome = self.publish_candidate(
+                        payload["batch"], child_run_id=context.child_run_id, journal=journal,
+                    )
+                else:
+                    raise PublicationError(f"unknown statically declared curation operation {kind!r}")
+            except BaseException as exc:
+                if journal.state == "prepared":
+                    journal.fail(exc)
+                raise
+        prefix = str(payload.get("artifact_prefix") or "").strip("/")
+        if prefix:
+            outcome = PublicationOutcome(
+                appended=outcome.appended, skipped=outcome.skipped,
+                superseded=outcome.superseded, writes=outcome.writes,
+                artifact_hashes={
+                    f"{prefix}/{name}": digest
+                    for name, digest in outcome.artifact_hashes.items()
+                },
+                phase_committed=outcome.phase_committed,
+            )
+        return outcome
 
     def publish_candidate(
         self,
@@ -643,6 +669,7 @@ class CurationWriteCoordinator:
                 init_ledger(self.ledger_path)
                 init_registry(self.registry_path)
                 with Ledger(self.ledger_path) as ledger, CompoundRegistry(self.registry_path) as registry:
+                    ledger_before = ledger_state_fingerprint(ledger)
                     before = {row["id"]: row.get("superseded_by") for row in ledger.query(include_superseded=True)}
                     if batch.source == "pdb":
                         report = publish_structure_candidates(
@@ -673,6 +700,7 @@ class CurationWriteCoordinator:
                         appended=outcome.appended, skipped=outcome.skipped,
                         superseded=outcome.superseded,
                         idempotency_key={"batch_id": batch.batch_id, "child_run_id": child_run_id},
+                        ledger_before=ledger_before, ledger_after=ledger_state_fingerprint(ledger),
                     )
                 journal.advance("artifacts_pending")
                 paths = dict(artifact_writer())
@@ -698,8 +726,11 @@ class CurationWriteCoordinator:
         with self._lock:
             try:
                 with Ledger(self.ledger_path) as ledger:
+                    ledger_before = ledger_state_fingerprint(ledger)
                     before = {row["id"]: row.get("superseded_by") for row in ledger.query(include_superseded=True)}
-                    applied = apply_decision(ledger, decision)
+                    applied = apply_decision(
+                        ledger, decision, expected_policy=self.conflict_policy,
+                    )
                 lineage = {
                     applied.winner_row_id: tuple({
                         "superseded_row_id": row_id,
@@ -711,7 +742,7 @@ class CurationWriteCoordinator:
                     written_ids=(applied.winner_row_id,), before=before,
                     operation=applied.operation, skipped=0,
                     artifact_writer=artifact_writer or self._none,
-                    supersession_lineage=lineage,
+                    supersession_lineage=lineage, ledger_before=ledger_before,
                 )
             except BaseException as exc:
                 journal.fail(exc)
@@ -731,8 +762,12 @@ class CurationWriteCoordinator:
         with self._lock:
             try:
                 with Ledger(self.ledger_path) as ledger:
+                    ledger_before = ledger_state_fingerprint(ledger)
                     before = {row["id"]: row.get("superseded_by") for row in ledger.query(include_superseded=True)}
-                    applied = apply_correction(ledger, correction, decision=decision)
+                    applied = apply_correction(
+                        ledger, correction, decision=decision,
+                        expected_policy=self.conflict_policy,
+                    )
                 lineage = {
                     applied.winner_row_id: tuple({
                         "superseded_row_id": row_id,
@@ -744,7 +779,7 @@ class CurationWriteCoordinator:
                     written_ids=(applied.winner_row_id,), before=before,
                     operation=applied.operation, skipped=0,
                     artifact_writer=artifact_writer or self._none,
-                    supersession_lineage=lineage,
+                    supersession_lineage=lineage, ledger_before=ledger_before,
                 )
             except BaseException as exc:
                 journal.fail(exc)
@@ -763,6 +798,7 @@ class CurationWriteCoordinator:
         with self._lock:
             try:
                 with Ledger(self.ledger_path) as ledger:
+                    ledger_before = ledger_state_fingerprint(ledger)
                     before = {row["id"]: row.get("superseded_by") for row in ledger.query(include_superseded=True)}
                     report = write_homology_inferences(requests, ledger, run_id=child_run_id)
                     written_ids = list(report.written_ids)
@@ -770,6 +806,7 @@ class CurationWriteCoordinator:
                 return self._finish_locked(
                     journal, child_run_id=child_run_id, written_ids=written_ids,
                     before=before, operation="inferred", skipped=skipped,
+                    ledger_before=ledger_before,
                     artifact_writer=atomic_artifact_writer(result, artifact_destination),
                 )
             except BaseException as exc:

@@ -1,0 +1,656 @@
+"""Runner-level crash recovery and real feedback/conflict integration tests.
+
+The expensive scientific computations are replaced with tiny deterministic
+artifacts.  Scheduling, candidate serialization, ledgers, snapshots,
+journals, checkpoints and atomic publication remain the production paths.
+"""
+from __future__ import annotations
+
+import json
+from collections import Counter
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from bromodomain_triage.ledger import Ledger
+from bromodomain_triage.orchestration import runner
+from bromodomain_triage.orchestration.conflicts import apply_decision
+from bromodomain_triage.orchestration.errors import AuthorizationError, ResumeError
+from bromodomain_triage.orchestration.acquisition import (
+    bioactivity_target_candidates, target_scope_from_seed,
+)
+from bromodomain_triage.orchestration.feedback import FeedbackController
+from bromodomain_triage.orchestration.models import (
+    CandidateBatch,
+    ChemotypeSupport,
+    CoverageRecord,
+    CuratorDecision,
+    DomainGroupMap,
+    EvidenceSnapshot,
+    InferenceResult,
+    QueryScope,
+    RequeryRequest,
+    TargetScope,
+    content_key,
+    fingerprint,
+)
+from bromodomain_triage.orchestration.persistence import RunStore, validate_manifest_writes
+from bromodomain_triage.orchestration.publication import CurationWriteCoordinator
+from bromodomain_triage.orchestration.registry import ToolRegistry
+from bromodomain_triage.orchestration.snapshot import hash_input_path
+from bromodomain_triage.orchestration.supervisor import Invocation, Supervisor
+from bromodomain_triage.targets import load_seed
+from tests.bioactivity_helpers import fake_request, make_seed as make_bioactivity_seed
+from tests.structures_helpers import make_seed
+from tests.test_orchestration_contracts import scope, spec, target
+
+
+class RunnerHarness:
+    def __init__(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, run_id="runner-crash",
+        groups: DomainGroupMap | None = None, target_scope=None,
+        requery_cap=0, inference_rerun_cap=0, query_scope=None,
+    ) -> None:
+        self.root = tmp_path / "runs"
+        self.run_id = run_id
+        self.target_scope = target_scope or scope()
+        self.groups = groups or DomainGroupMap(
+            version="groups-v1", groups={}, curation_ref="curated:none",
+        )
+        files = {}
+        for name in runner.CanonicalInputPaths().as_dict():
+            path = tmp_path / "inputs" / f"{name}.txt"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(f"validated {name}\n".encode())
+            files[name] = path
+        self.paths = runner.CanonicalInputPaths(**files)
+        inputs = {name: hash_input_path(path) for name, path in files.items()}
+        inputs["domain_group_map"] = __import__("hashlib").sha256(
+            runner._json_bytes(self.groups.to_dict())
+        ).hexdigest()
+        self.spec = spec(
+            run_id=run_id, target_scope=self.target_scope,
+            query_scope=query_scope or QueryScope(
+                scope_id="public-test", universe_id="public", public=True,
+            ),
+            domain_group_map=self.groups, inputs=inputs,
+            requery_cap=requery_cap, inference_rerun_cap=inference_rerun_cap,
+        )
+        self.seed = make_seed()
+        self.claims = ()
+        self.calls = Counter()
+        self.custom_bioactivity = None
+        self.custom_homology = None
+        self.driver = None
+        monkeypatch.setattr(runner, "load_seed", lambda _path: self.seed)
+        monkeypatch.setattr(runner, "load_library", lambda _path: SimpleNamespace(
+            version=self.spec.motif_library_version,
+        ))
+        monkeypatch.setattr(runner, "load_disclosed_hit_batch", lambda _path: None)
+        monkeypatch.setattr(runner, "prepare_screen_batch", lambda _batch, _seed: None)
+
+        def empty_prepared(*_args, **_kwargs):
+            return SimpleNamespace(row_ids=(), run_id="test-inhouse", n_compounds=0)
+
+        import bromodomain_triage.ingest
+        monkeypatch.setattr(bromodomain_triage.ingest, "publish_screen_batch", empty_prepared)
+
+        def empty(tool, source, target_scope, *, proof=False):
+            coverage = CoverageRecord(
+                coverage_id=tool + ":coverage", source=source,
+                target_scope=target_scope, domain_group=None,
+                status="completed" if proof else "cached_without_coverage_proof",
+                coverage_proof=fingerprint({"scope": target_scope.to_dict(), "empty": True}) if proof else None,
+                record_count=0,
+            )
+            return CandidateBatch(
+                batch_id=tool, tool=tool, source=source, target_scope=target_scope,
+                candidates=(), coverage=(coverage,), status="completed",
+                retrieval_provenance={"validated_cache": True}, licences={source: "test-public"},
+            )
+
+        def structure(_path, *, target_scope, **_kwargs):
+            self.calls["structure"] += 1
+            return empty("cached-structure-acquisition", "pdb", target_scope)
+
+        def bioactivity(source, _path, *, target_scope, **kwargs):
+            self.calls["bioactivity"] += 1
+            if self.custom_bioactivity is not None:
+                return self.custom_bioactivity(source, target_scope, **kwargs)
+            return empty(
+                "cached-bioactivity-acquisition", source, target_scope,
+                proof="curated-group:" in target_scope.scope_id and ":B" in target_scope.scope_id,
+            )
+
+        monkeypatch.setattr(runner, "cached_structure_candidates", structure)
+        monkeypatch.setattr(runner, "cached_bioactivity_candidates", bioactivity)
+        monkeypatch.setattr(
+            runner, "cached_observation_candidates",
+            lambda *_args, target_scope, **_kwargs: empty(
+                "cached-observation-acquisition", "pdb-exact-lookup", target_scope,
+            ),
+        )
+        monkeypatch.setattr(
+            runner, "cached_auxiliary_candidates",
+            lambda *_args, target_scope, **_kwargs: empty(
+                "cached-auxiliary-acquisition", "zinc-availability", target_scope,
+            ),
+        )
+
+        def chemotype(_payload, context):
+            self.calls["chemotype"] += 1
+            (context.staging_dir / "matches.jsonl").write_bytes(b"")
+            return InferenceResult(
+                snapshot_id=_payload["snapshot_id"], tool="chemotype-inference",
+                rows=(), artifacts={"public": [str(context.staging_dir / "matches.jsonl")], "private": []},
+                status="completed_empty",
+            )
+
+        def homology(_payload, context):
+            self.calls["homology"] += 1
+            if self.custom_homology is not None:
+                self.custom_homology()
+            public = []
+            for name in (
+                "family_alignment.fasta", "family_alignment.json", "reference_manifest.json",
+                "pocket_projections.json", "whole_domain_identity_report.json",
+                "calibration_status.json", "transfer_records.jsonl",
+            ):
+                path = context.staging_dir / name
+                if name.endswith(".json"):
+                    path.write_text('{"rows":[]}\n')
+                else:
+                    path.write_bytes(b"")
+                public.append(str(path))
+            private = context.staging_dir / "homology_requests.jsonl"
+            private.write_bytes(b"")
+            return InferenceResult(
+                snapshot_id=_payload["snapshot_id"], tool="homology-inference",
+                rows=(), artifacts={"public": public, "private": [str(private)]},
+                status="completed_empty",
+            )
+
+        def promiscuity(_payload, context):
+            self.calls["promiscuity"] += 1
+            path = context.staging_dir / "recurrence.json"
+            path.write_text('{"rows":[]}\n')
+            return InferenceResult(
+                snapshot_id=_payload["snapshot_id"], tool="promiscuity-inference",
+                rows=(), artifacts={"public": [str(path)], "private": []},
+                status="completed_empty",
+            )
+
+        monkeypatch.setattr(runner, "chemotype_inference", chemotype)
+        monkeypatch.setattr(runner, "homology_inference", homology)
+        monkeypatch.setattr(runner, "promiscuity_inference", promiscuity)
+        monkeypatch.setattr(
+            runner, "_support_claims_from_matches",
+            lambda _path, motif_library_version: self.claims,
+        )
+        monkeypatch.setattr(
+            runner, "_build_report",
+            lambda snapshot, _inputs, _paths: SimpleNamespace(snapshot_id=snapshot.snapshot_id),
+        )
+
+        def assessor(snapshot, _inputs, _paths, report_holder):
+            def assess(payload, context):
+                assert payload["snapshot"] is snapshot
+                assert payload["snapshot_id"] == snapshot.snapshot_id
+                outputs = []
+                for name in ("hit_triage_report.csv", "hit_triage_dossier.md"):
+                    path = context.staging_dir / name
+                    path.write_bytes(f"{name}:{snapshot.snapshot_id}\n".encode())
+                    outputs.append(str(path))
+                report_holder["report"] = SimpleNamespace(snapshot_id=snapshot.snapshot_id)
+                return InferenceResult(
+                    snapshot_id=snapshot.snapshot_id, tool="triage-assessor", rows=(),
+                    artifacts={"public": outputs, "private": []}, status="completed",
+                )
+            return assess
+
+        monkeypatch.setattr(runner, "_assessor_adapter", assessor)
+
+    def run(self, *, resume=False):
+        output = self.root / self.run_id / "outputs"
+        return runner.run_orchestrated(
+            self.spec, self.paths, store_root=self.root,
+            csv_path=output / "hit_triage_report.csv",
+            dossier_path=output / "hit_triage_dossier.md",
+            resume=resume, requery_driver=self.driver,
+        )
+
+    def store(self):
+        registry = ToolRegistry.load(worker_cap=self.spec.worker_cap)
+        return RunStore.reopen(
+            root=self.root, run_id=self.run_id,
+            registry_fingerprint=registry.fingerprint,
+        )
+
+
+def test_missing_and_unregistered_initial_checkpoint_both_resume_once(tmp_path, monkeypatch):
+    harness = RunnerHarness(tmp_path, monkeypatch)
+    original_checkpoint = runner._checkpoint
+    first = {"value": True}
+
+    def no_initial_checkpoint(*args, **kwargs):
+        if first["value"] and kwargs["phase"] == "initialized":
+            raise RuntimeError("crash before initial checkpoint")
+        return original_checkpoint(*args, **kwargs)
+
+    monkeypatch.setattr(runner, "_checkpoint", no_initial_checkpoint)
+    with pytest.raises(RuntimeError, match="before initial"):
+        harness.run()
+    monkeypatch.setattr(runner, "_checkpoint", original_checkpoint)
+    first_result = harness.run(resume=True)
+    assert first_result.manifest.status == "completed"
+    assert len([c for c in first_result.manifest.child_runs if c.phase == "acquisition"]) == 4
+
+    # Explicitly request the canonical second run so an overridden per-test
+    # fallback cannot be selected by the stale typed specification.
+    second = RunnerHarness(
+        tmp_path / "second", monkeypatch, run_id="checkpoint-registration-gap",
+    )
+    original_update = RunStore.update_manifest
+    injected = {"value": True}
+
+    def crash_before_registration(self, **changes):
+        if injected["value"] and changes.get("checkpoints"):
+            injected["value"] = False
+            raise RuntimeError("crash after atomic checkpoint before registration")
+        return original_update(self, **changes)
+
+    monkeypatch.setattr(RunStore, "update_manifest", crash_before_registration)
+    with pytest.raises(RuntimeError, match="before registration"):
+        second.run()
+    monkeypatch.setattr(RunStore, "update_manifest", original_update)
+    result = second.run(resume=True)
+    assert result.manifest.status == "completed"
+    assert result.manifest.checkpoints[0] == "checkpoint-initialized-1"
+    assert len([c for c in result.manifest.child_runs if c.phase == "acquisition"]) == 4
+
+
+def test_trace_manifest_gap_recovers_staged_acquisition_without_repeating_it(tmp_path, monkeypatch):
+    harness = RunnerHarness(tmp_path, monkeypatch)
+    original_update = RunStore.update_manifest
+    injected = {"value": True}
+
+    def crash_after_traces(self, **changes):
+        if injected["value"] and changes.get("child_runs"):
+            injected["value"] = False
+            raise RuntimeError("terminal traces durable before child manifest")
+        return original_update(self, **changes)
+
+    monkeypatch.setattr(RunStore, "update_manifest", crash_after_traces)
+    with pytest.raises(RuntimeError, match="before child manifest"):
+        harness.run()
+    monkeypatch.setattr(RunStore, "update_manifest", original_update)
+    acquisition_counts = (harness.calls["structure"], harness.calls["bioactivity"])
+    result = harness.run(resume=True)
+    assert (harness.calls["structure"], harness.calls["bioactivity"]) == acquisition_counts
+    assert result.manifest.status == "completed"
+    assert len([c for c in result.manifest.child_runs if c.phase == "acquisition"]) == 4
+    assert json.loads((harness.root / harness.run_id / "evaluation.json").read_text())["passed"]
+
+
+def test_only_failed_inference_sibling_is_retried_and_empty_passes_can_complete(tmp_path, monkeypatch):
+    harness = RunnerHarness(tmp_path, monkeypatch)
+    failed = {"value": True}
+
+    def fail_once():
+        if failed["value"]:
+            failed["value"] = False
+            raise RuntimeError("injected homology failure")
+
+    harness.custom_homology = fail_once
+    with pytest.raises(Exception, match="completed barrier"):
+        harness.run()
+    result = harness.run(resume=True)
+    assert result.manifest.status == "completed"
+    assert harness.calls["homology"] == 2
+    assert harness.calls["chemotype"] == harness.calls["promiscuity"] == 1
+    assert any(c.tool == "homology-inference" and c.status == "failed" for c in result.manifest.child_runs)
+    assert {c.status for c in result.manifest.child_runs if c.phase == "inference"} >= {
+        "completed_empty", "failed",
+    }
+
+
+def test_journal_only_artifacts_reconcile_before_checkpoint(tmp_path, monkeypatch):
+    harness = RunnerHarness(tmp_path, monkeypatch)
+    original = CurationWriteCoordinator.adapter
+    injected = {"value": True}
+
+    def crash_after_derived_commit(self, payload, context):
+        outcome = original(self, payload, context)
+        if injected["value"] and payload.get("kind") == "derived":
+            injected["value"] = False
+            raise RuntimeError("derived journal committed before child outcome")
+        return outcome
+
+    monkeypatch.setattr(CurationWriteCoordinator, "adapter", crash_after_derived_commit)
+    with pytest.raises(Exception, match="completed barrier"):
+        harness.run()
+    monkeypatch.setattr(CurationWriteCoordinator, "adapter", original)
+    inference_counts = tuple(harness.calls[name] for name in ("chemotype", "homology", "promiscuity"))
+    result = harness.run(resume=True)
+    assert tuple(harness.calls[name] for name in ("chemotype", "homology", "promiscuity")) == inference_counts
+    assert result.manifest.inference_publications_committed
+    assert len([c for c in result.manifest.child_runs if c.phase == "assessment"]) == 1
+    assert json.loads((harness.root / harness.run_id / "evaluation.json").read_text())["passed"]
+
+
+def test_post_assessment_publication_crash_replays_bytes_without_second_assessment(tmp_path, monkeypatch):
+    harness = RunnerHarness(tmp_path, monkeypatch)
+    original = Supervisor.mark_assessment_published
+    injected = {"value": True}
+
+    def crash_before_assessment_registration(self, artifacts, **kwargs):
+        if injected["value"]:
+            injected["value"] = False
+            raise RuntimeError("assessment artifacts copied before manifest gate")
+        return original(self, artifacts, **kwargs)
+
+    monkeypatch.setattr(Supervisor, "mark_assessment_published", crash_before_assessment_registration)
+    with pytest.raises(RuntimeError, match="before manifest gate"):
+        harness.run()
+    monkeypatch.setattr(Supervisor, "mark_assessment_published", original)
+    first_bytes = (
+        (harness.root / harness.run_id / "outputs" / "hit_triage_report.csv").read_bytes(),
+        (harness.root / harness.run_id / "outputs" / "hit_triage_dossier.md").read_bytes(),
+    )
+    result = harness.run(resume=True)
+    assert result.manifest.status == "completed"
+    assert len([c for c in result.manifest.child_runs if c.phase == "assessment"]) == 1
+    assert first_bytes == (
+        result.csv_path.read_bytes(), result.dossier_path.read_bytes(),
+    )
+    # A fully completed resume is also a no-op for every worker counter.
+    counts = dict(harness.calls)
+    again = harness.run(resume=True)
+    assert dict(harness.calls) == counts
+    assert again.manifest.logical_fingerprint == result.manifest.logical_fingerprint
+
+
+def _feedback_setup(harness):
+    a = target()
+    b = target("P12346")
+    support = ChemotypeSupport(
+        chemotype_id="chemotype-public-1", chemotype_version="chemotypes-v1",
+        motif_library_version="motifs-v1", target_domain_id=a.target_domain_id,
+        support_rows=(content_key({
+            "evidence_type": "structural_pose", "provenance_kind": "pdb_id",
+            "provenance_ref": "PUB1/LIG/A", "compound_id": "C",
+            "target_domain_id": a.target_domain_id,
+        }),),
+    )
+    harness.claims = (support,)
+
+
+def test_feedback_executes_once_and_evidence_change_drives_versioned_rerun(
+    tmp_path, monkeypatch, make_row,
+):
+    groups = DomainGroupMap(
+        version="feedback-groups-v1", curation_ref="curated:feedback-test",
+        groups={
+            "A": (target().target_domain_id,),
+            "B": (target("P12346").target_domain_id,),
+        },
+    )
+    targets = TargetScope(scope_id="all-targets", targets=(target(), target("P12346")))
+    harness = RunnerHarness(
+        tmp_path, monkeypatch, run_id="feedback-rerun", groups=groups,
+        target_scope=targets, requery_cap=1, inference_rerun_cap=1,
+    )
+    _feedback_setup(harness)
+    requests = []
+
+    def acquisition(request: RequeryRequest, _context):
+        requests.append(request)
+        return CandidateBatch(
+            batch_id="targeted-test", tool="targeted-requery-acquisition",
+            source=request.source, target_scope=request.target_scope,
+            candidates=({"synthetic": "public-candidate"},),
+            coverage=(CoverageRecord(
+                coverage_id="targeted-coverage", source=request.source,
+                target_scope=request.target_scope, domain_group=request.domain_group,
+                status="completed", coverage_proof=None, record_count=1,
+            ),),
+            status="completed", retrieval_provenance={"deterministic": True},
+            licences={request.source: "test-public"},
+        )
+
+    harness.driver = acquisition
+    original_candidate = CurationWriteCoordinator.publish_candidate
+
+    def append_targeted(self, batch, *, child_run_id, journal):
+        if batch.tool == "targeted-requery-acquisition":
+            return self.publish_rows(
+                [make_row()], child_run_id=child_run_id, journal=journal, operation="append",
+            )
+        return original_candidate(self, batch, child_run_id=child_run_id, journal=journal)
+
+    monkeypatch.setattr(CurationWriteCoordinator, "publish_candidate", append_targeted)
+    original_rerun = FeedbackController.begin_inference_rerun
+    injected = {"value": True}
+
+    def crash_before_first_rerun(self, **kwargs):
+        if injected["value"] and kwargs.get("evidence_changed"):
+            injected["value"] = False
+            raise RuntimeError("evidence committed before rerun reservation")
+        return original_rerun(self, **kwargs)
+
+    monkeypatch.setattr(FeedbackController, "begin_inference_rerun", crash_before_first_rerun)
+    with pytest.raises(RuntimeError, match="before rerun reservation"):
+        harness.run()
+    monkeypatch.setattr(FeedbackController, "begin_inference_rerun", original_rerun)
+    initial_counts = dict(harness.calls)
+    result = harness.run(resume=True)
+    assert len(requests) == 1
+    assert harness.calls["chemotype"] == initial_counts["chemotype"] + 1
+    assert result.manifest.requery_used == result.manifest.inference_reruns_used == 1
+    assert result.manifest.feedback_terminal
+    assert result.manifest.processed_requery_keys == (requests[0].deduplication_key,)
+    assert any(name.startswith("inference-rerun-1/") for name in result.manifest.artifacts)
+    assert json.loads((harness.root / harness.run_id / "evaluation.json").read_text())["passed"]
+
+
+def test_uncertain_targeted_driver_is_never_retried(tmp_path, monkeypatch):
+    groups = DomainGroupMap(
+        version="feedback-groups-v1", curation_ref="curated:feedback-test",
+        groups={"A": (target().target_domain_id,), "B": (target("P12346").target_domain_id,)},
+    )
+    targets = TargetScope(scope_id="all-targets", targets=(target(), target("P12346")))
+    harness = RunnerHarness(
+        tmp_path, monkeypatch, run_id="uncertain-driver", groups=groups,
+        target_scope=targets, requery_cap=1, inference_rerun_cap=1,
+    )
+    _feedback_setup(harness)
+    calls = []
+
+    def fail_driver(request, _context):
+        calls.append(request.deduplication_key)
+        raise RuntimeError("source outcome uncertain")
+
+    harness.driver = fail_driver
+    with pytest.raises(AuthorizationError):
+        harness.run()
+    with pytest.raises(ResumeError, match="failed acquisition child|uncertain"):
+        harness.store(), harness.run(resume=True)
+    assert len(calls) == 1
+    assert harness.store().manifest.requery_used == 1
+
+
+def test_private_feedback_is_refused_in_planning_before_driver(tmp_path, monkeypatch):
+    groups = DomainGroupMap(
+        version="feedback-groups-v1", curation_ref="curated:feedback-test",
+        groups={"A": (target().target_domain_id,), "B": (target("P12346").target_domain_id,)},
+    )
+    targets = TargetScope(scope_id="all-targets", targets=(target(), target("P12346")))
+    harness = RunnerHarness(
+        tmp_path, monkeypatch, run_id="private-plan", groups=groups, target_scope=targets,
+        query_scope=QueryScope(scope_id="private", universe_id="unpublished", public=False),
+        requery_cap=1, inference_rerun_cap=1,
+    )
+    _feedback_setup(harness)
+    harness.driver = lambda *_args: pytest.fail("private request reached acquisition")
+    result = harness.run()
+    assert result.manifest.requery_used == 0
+    assert any(
+        note.get("reason") == "nonpublic_query_scope_requires_explicit_egress_authorization"
+        for note in result.manifest.feedback_notes
+    )
+
+
+def test_completed_assessment_cannot_be_rebound_to_another_snapshot(tmp_path, monkeypatch):
+    harness = RunnerHarness(tmp_path, monkeypatch, run_id="assessment-lineage")
+    completed = harness.run()
+    store = harness.store()
+    supervisor = SimpleNamespace(store=store, manifest=store.manifest)
+    snapshot = runner._snapshot_from_sidecar(store.root / "snapshots" / "final.sqlite")
+    input_paths = {
+        **harness.paths.as_dict(),
+        "domain_group_map": store.root / "inputs" / "domain_group_map.json",
+        **runner._assessment_artifact_paths(store, iteration=0),
+    }
+    reconstructed = runner._resume_assessment_result(supervisor, snapshot, input_paths)
+    assert reconstructed is not None
+    assert reconstructed.snapshot_id == snapshot.snapshot_id
+    assert completed.manifest.final_snapshot_id == snapshot.snapshot_id
+    other_snapshot = replace(
+        snapshot, snapshot_id="", motif_library_version="another-final-pass-v1",
+    )
+    with pytest.raises(ResumeError, match="different final snapshot"):
+        runner._resume_assessment_result(supervisor, other_snapshot, input_paths)
+
+
+def test_existing_snapshot_must_match_current_ledger_rows(tmp_path, ledger, make_row):
+    ledger.append([make_row()])
+    immutable = tmp_path / "seed.json"
+    immutable.write_text('{"seed":"v1"}\n')
+    input_paths = {"seed": immutable}
+    input_versions = {"seed": "seed-v1"}
+    run_spec = spec()
+    database = tmp_path / "inference.sqlite"
+
+    snapshot = runner._materialize_or_verify(
+        ledger._path, database, input_paths, input_versions, run_spec,
+    )
+    assert runner._materialize_or_verify(
+        ledger._path, database, input_paths, input_versions, run_spec,
+    ) == snapshot
+
+    # The existing database and sidecar remain intact, but a committed ledger
+    # suffix makes their scientific rows stale and therefore unsafe to reuse.
+    ledger.append([make_row(provenance_ref="10.1000/stale-snapshot")])
+    with pytest.raises(ResumeError, match="current ledger rows"):
+        runner._materialize_or_verify(
+            ledger._path, database, input_paths, input_versions, run_spec,
+        )
+    assert runner._snapshot_from_sidecar(database) == snapshot
+
+
+def test_real_bioactivity_conflict_requires_supervised_decision_then_resumes(
+    tmp_path, monkeypatch,
+):
+    seed = make_bioactivity_seed()
+    scope = target_scope_from_seed(seed, accessions={"O60885"})
+    acquired = bioactivity_target_candidates(
+        "chembl", "O60885", seed=seed, target_scope=scope,
+        staging_dir=tmp_path / "mining", sleep=lambda _seconds: None,
+        request=fake_request, retrieval_date="2026-10-31",
+        retrieved_at="2026-10-31T00:00:00+00:00",
+    )
+    first = dict(acquired.candidates[0])
+    first.update({
+        "assay_description": "BRD4-BD1 curated assay", "source_record_id": "fixture-active",
+        "classification": "active", "normalised_pactivity": 8.0,
+        "reported_value": "10", "reported_relation": "=", "reported_units": "nM",
+        "rejection_reason": None, "ledger_status": "written",
+    })
+    second = dict(first)
+    second.update({
+        "source_record_id": "fixture-inactive", "classification": "inactive",
+        "normalised_pactivity": 5.0, "reported_value": "10000",
+    })
+    harness = RunnerHarness(tmp_path, monkeypatch, run_id="curated-conflict")
+    harness.seed = seed
+
+    def conflicting_bioactivity(source, target_scope, **_kwargs):
+        assert source == "chembl"
+        return replace(
+            acquired, tool="cached-bioactivity-acquisition", target_scope=target_scope,
+            candidates=(first, second), content_fingerprint="",
+        )
+
+    harness.custom_bioactivity = conflicting_bioactivity
+    original_checkpoint = runner._checkpoint
+    injected = {"value": True}
+
+    def stop_after_curation(*args, **kwargs):
+        outcome = original_checkpoint(*args, **kwargs)
+        if injected["value"] and kwargs["phase"] == "acquisition_curation":
+            injected["value"] = False
+            raise RuntimeError("stop with acquired conflict before inference")
+        return outcome
+
+    monkeypatch.setattr(runner, "_checkpoint", stop_after_curation)
+    with pytest.raises(RuntimeError, match="acquired conflict"):
+        harness.run()
+    monkeypatch.setattr(runner, "_checkpoint", original_checkpoint)
+
+    store = harness.store()
+    with Ledger(store.root / "evidence" / "ledger.sqlite") as evidence:
+        current = evidence.query()
+        history = {row["id"]: row for row in evidence.query(include_superseded=True)}
+    assert len(current) == 2
+    (conflict,) = store.manifest.conflict_records
+    assert conflict.status == "ambiguous_context"
+    assert set(conflict.participant_row_ids) == set(history)
+    winner_id = conflict.participant_row_ids[0]
+    decision = CuratorDecision(
+        decision_id="decision-production-conflict", decision_run_id="curator-reviewed-run",
+        policy_version=store.spec.conflict_policy, winner_row_id=winner_id,
+        participant_row_ids=conflict.participant_row_ids,
+        participant_content_keys=conflict.participant_content_keys,
+        curator_identity="curator@example.test", decided_at="2026-11-12T00:00:00+00:00",
+        rationale="the curated source record and common assay trace support this observation",
+        experimental_context_fingerprint="production-fixture-assay-context",
+    )
+    coordinator = CurationWriteCoordinator(
+        store.root / "evidence" / "ledger.sqlite",
+        store.root / "evidence" / "compounds.sqlite",
+        seed=seed, conflict_policy=store.spec.conflict_policy,
+    )
+    registry = ToolRegistry.load(worker_cap=store.spec.worker_cap)
+    supervisor = Supervisor(
+        store.spec, registry, {"curation_write": coordinator.adapter}, store=store,
+    )
+    outcome = supervisor.run_phase("curation", [Invocation(
+        "curation-write-coordinator", {
+            "kind": "decision", "decision": decision,
+            "journal_path": str(store.root / "journals" / "decisions" / "production-conflict.json"),
+        },
+    )])
+    outcome.require_success()
+    with Ledger(store.root / "evidence" / "ledger.sqlite") as evidence:
+        after = {row["id"]: row for row in evidence.query(include_superseded=True)}
+        assert len(evidence.query()) == 1
+    (new_id,) = set(after).difference(history)
+    assert all(after[row_id]["superseded_by"] == new_id for row_id in history)
+    decision_write = next(
+        write for write in store.manifest.writes if write.row_id == new_id
+    )
+    assert decision_write.operation == "decision_winner"
+    assert len(decision_write.supersession_lineage) == 2
+    assert store.manifest.conflict_decisions == (decision.decision_id,)
+    assert store.manifest.conflict_records[0].status == "resolved"
+
+    result = harness.run(resume=True)
+    assert result.manifest.status == "completed"
+    assert result.manifest.conflict_decisions == (decision.decision_id,)
+    assert result.manifest.conflict_records[0].status == "resolved"
+    with Ledger(store.root / "snapshots" / "final.sqlite") as snapshot_ledger:
+        assert len(snapshot_ledger.query()) == 1
+        assert snapshot_ledger.query()[0]["id"] == new_id
+    assert json.loads((store.root / "evaluation.json").read_text())["passed"]

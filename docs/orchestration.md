@@ -91,6 +91,30 @@ Completed appends and issued requests are deduplicated, and consumed cap counter
 `failed` children remain visible and block assessment. `cap_reached` is terminal and records the
 independent exhausted counter and safe attempted operation; assessment is not started.
 
+Recovery distinguishes completed work from an uncertain operation. A missing checkpoint or a gap
+between the checkpoint, terminal trace, manifest child, staging directory and publication journal
+does not by itself authorize repetition. The runner reconstructs a successful child only from the
+exact input fingerprint, validated staged bytes and matching output fingerprint. It retries only a
+missing or failed sibling; nonempty homology citation rows are rebuilt from the validated private
+request ledger before their fingerprint is accepted. Unsupported state, unexplained disk changes
+and snapshot mismatches fail closed. In particular, an intact existing snapshot is reused only when
+its current-row digest equals the current ledger; a later committed ledger suffix makes it stale.
+
+Committed phase journals authenticate artifact suffixes that reached disk after the last checkpoint.
+Resume checks both directions: every on-disk suffix has a committed journal hash, and every
+journal-committed file still exists with that hash. Final assessment publication uses the same
+journal discipline with an unchanged-ledger fingerprint. A crash while copying caller-facing CSV or
+dossier outputs therefore replays the verified staged bytes without running the assessor again, and
+a result from another final snapshot cannot be rebound to the current run.
+
+Targeted re-query counters are reserved before the driver starts. Once a transport outcome may be
+uncertain, resume never invokes that driver again; only a known unissued or safely retryable state
+can continue. Public egress audit records contain only scope hashes/counts and an `egress_mode`
+classification, never credentials or confidential query material. Exact-key disagreements found in
+production acquisition remain visible until an authorised curator decision is submitted through the
+supervised curation coordinator. Its context is checked explicitly, and the consolidated winner and
+all supersession links are journaled before resumed inference.
+
 Use these local files for diagnosis:
 
 - `manifest.json` — redacted run specification, all child outcomes, writes, coverage, conflicts,

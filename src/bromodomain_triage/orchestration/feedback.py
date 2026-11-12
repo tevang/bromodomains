@@ -75,6 +75,7 @@ def plan_targeted_requeries(
     query_scope: QueryScope,
     iteration: int = 1,
     supported_sources: frozenset[str] = SUPPORTED_REQUERY_SOURCES,
+    allow_external_egress: bool = False,
 ) -> FeedbackPlan:
     """Select only A-supported/B-proven-empty public source/group gaps.
 
@@ -130,7 +131,7 @@ def plan_targeted_requeries(
             if gap_group == support_group:
                 continue
             scope = group_scopes[gap_group]
-            if not query_scope.public:
+            if not query_scope.public and not allow_external_egress:
                 notes.append({
                     "chemotype_id": claim.chemotype_id, "coverage_id": record.coverage_id,
                     "reason": "nonpublic_query_scope_requires_explicit_egress_authorization",
@@ -183,6 +184,7 @@ class FeedbackController:
         transport: Callable[[RequeryRequest], object],
         *,
         egress_guard: Callable[[RequeryRequest], object] | None = None,
+        request_checkpoint: Callable[[RequeryRequest], object] | None = None,
     ) -> IssuedRequest:
         key = request.deduplication_key
         if self._terminal:
@@ -229,6 +231,10 @@ class FeedbackController:
             requery_used=iteration,
             requests=(*self.store.manifest.requests, issued),
         )
+        if request_checkpoint is not None:
+            # Durable issued-request state precedes every driver/client entry.
+            # An uncertain outcome is never silently transported a second time.
+            request_checkpoint(issued)
         try:
             result = transport(issued)
         except BaseException as exc:
@@ -241,7 +247,10 @@ class FeedbackController:
             status = getattr(result, "status", "completed")
         return IssuedRequest(issued, str(status), True, result=result)
 
-    def begin_inference_rerun(self, *, evidence_changed: bool = False, initial: bool = False) -> int | None:
+    def begin_inference_rerun(
+        self, *, evidence_changed: bool = False, initial: bool = False,
+        request_key: str | None = None,
+    ) -> int | None:
         """Reserve a rerun slot immediately before its first worker starts.
 
         Returns ``0`` for the initial pass, ``None`` when no evidence changed,
@@ -268,7 +277,16 @@ class FeedbackController:
             )
             self._terminal = True
             raise CapReachedError("a newly committed evidence change exceeds the inference-rerun cap")
-        self.store.update_manifest(inference_reruns_used=used + 1)
+        changes: dict[str, object] = {
+            "inference_reruns_used": used + 1,
+            "inference_publications_committed": False,
+            "feedback_terminal": False,
+        }
+        if request_key is not None:
+            if self.store.manifest.pending_requery_key != request_key:
+                raise ContractError("inference rerun lacks its committed re-query evidence key")
+            changes["pending_requery_iteration"] = used + 1
+        self.store.update_manifest(**changes)
         return used + 1
 
 

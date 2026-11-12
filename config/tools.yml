@@ -43,6 +43,16 @@
       "parallel_safe": true
     },
     {
+      "name": "targeted-requery-acquisition",
+      "adapter": "targeted_requery",
+      "adapter_version": "1.0.0",
+      "phase": "acquisition",
+      "input_schema": "orchestration.requery-request.v1",
+      "output_schema": "orchestration.candidate-batch.v1",
+      "egress": true,
+      "parallel_safe": true
+    },
+    {
       "name": "cached-observation-acquisition",
       "adapter": "cached_observations",
       "adapter_version": "1.0.0",
@@ -81,6 +91,16 @@
       "output_schema": "orchestration.write-record.v1",
       "egress": false,
       "parallel_safe": false
+    },
+    {
+      "name": "curated-feedback-planner",
+      "adapter": "feedback_planner",
+      "adapter_version": "1.0.0",
+      "phase": "feedback",
+      "input_schema": "orchestration.feedback-plan-input.v1",
+      "output_schema": "orchestration.feedback-plan.v1",
+      "egress": false,
+      "parallel_safe": true
     },
     {
       "name": "chemotype-inference",
