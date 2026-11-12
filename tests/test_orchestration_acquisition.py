@@ -36,6 +36,7 @@ from tests.bioactivity_helpers import make_seed as make_bioactivity_seed
 from tests.structures_helpers import make_seed as make_structure_seed
 from tests.structures_helpers import read_fixture
 from tests.test_ingest_screen import FRAGMENTS, _batch, _observation
+from tests.test_chemotypes_matches import _write_fixture_chembl, _write_fixture_structures
 
 
 @contextmanager
@@ -230,3 +231,131 @@ def test_candidate_round_trip_is_versioned(acquired=None):
     scope = target_scope_from_seed(seed, accessions={"O60885"})
     batch = cached_bioactivity_candidates("chembl", "/definitely/not/present", target_scope=scope)
     assert CandidateBatch.from_dict(json.loads(json.dumps(batch.to_dict()))).fingerprint == batch.fingerprint
+
+
+def _curated_accession_scope(accession: str):
+    from bromodomain_triage.targets import load_seed
+
+    scope = target_scope_from_seed(load_seed(), accessions={accession})
+    return dataclasses.replace(scope, scope_id=f"curated-group:proof-v1:group-A:{accession}")
+
+
+def test_real_structure_store_empty_proof_requires_scoped_source_rows(tmp_path):
+    from bromodomain_triage.structures.store import (
+        compile_store, read_records,
+    )
+
+    fixture_root = tmp_path / "fixture"
+    fixture_root.mkdir()
+    fixture = _write_fixture_structures(fixture_root)
+    (record,) = read_records(fixture)
+    # A real retained source record with no pocket contacts is in scope but is
+    # not ledger-eligible.  Compile and read the proof input through production.
+    record.update({
+        "contact_residues": [], "contact_count": 0,
+        "contacts_kac_asn": False, "kac_asn_position": None,
+        "kac_asn_basis": None,
+    })
+    store = tmp_path / "compiled-structure.jsonl"
+    assert compile_store([record], store) == 1
+
+    batch = cached_structure_candidates(
+        store, target_scope=_curated_accession_scope("O15164"),
+        coverage_proof=True, ledgered_only=True, domain_group="group-A",
+    )
+    assert batch.candidates == ()
+    assert batch.retrieval_provenance["scoped_source_record_count"] == 1
+    assert batch.coverage[0].status == "completed_empty"
+    assert batch.coverage[0].coverage_proof is not None
+
+    unproven = cached_structure_candidates(
+        store, target_scope=_curated_accession_scope("O15164"),
+        coverage_proof=False, ledgered_only=True, domain_group="group-A",
+    )
+    assert unproven.coverage[0].status == "cached_without_coverage_proof"
+    assert unproven.coverage[0].coverage_proof is None
+
+    other = dict(record)
+    other.update({
+        "uniprot_accession": "O60885", "target_domain_id": "O60885:281-392",
+    })
+    other_store = tmp_path / "other-target-structure.jsonl"
+    compile_store([other], other_store)
+    missing_scope = cached_structure_candidates(
+        other_store, target_scope=_curated_accession_scope("O15164"),
+        coverage_proof=True, ledgered_only=True, domain_group="group-A",
+    )
+    assert missing_scope.retrieval_provenance["scoped_source_record_count"] == 0
+    assert missing_scope.coverage[0].status == "cached_without_coverage_proof"
+    assert missing_scope.coverage[0].coverage_proof is None
+
+
+def _compiled_inactive_chembl(path, **manifest_kwargs):
+    from bromodomain_triage.bioactivity.store import compile_store, read_records
+
+    fixture_root = path / "fixture"
+    fixture_root.mkdir()
+    (record,) = read_records(_write_fixture_chembl(fixture_root))
+    record.update({
+        "classification": "inactive", "normalised_pactivity": 4.0,
+        "ledger_status": "skipped:already_ledgered",
+    })
+    store = path / "compiled-chembl"
+    compile_store([record], store, **manifest_kwargs)
+    return store
+
+
+def test_real_bioactivity_store_empty_proof_requires_complete_curated_manifest(tmp_path):
+    store = _compiled_inactive_chembl(tmp_path)
+    batch = cached_bioactivity_candidates(
+        "chembl", store, target_scope=_curated_accession_scope("O15164"),
+        coverage_proof=True, ledgered_active_only=True, domain_group="group-A",
+    )
+    assert batch.candidates == ()
+    assert batch.retrieval_provenance["scoped_source_record_count"] == 1
+    assert batch.coverage[0].status == "completed_empty"
+    assert batch.coverage[0].coverage_proof is not None
+
+    unproven = cached_bioactivity_candidates(
+        "chembl", store, target_scope=_curated_accession_scope("O15164"),
+        coverage_proof=False, ledgered_active_only=True, domain_group="group-A",
+    )
+    assert unproven.coverage[0].status == "cached_without_coverage_proof"
+    assert unproven.coverage[0].coverage_proof is None
+
+
+@pytest.mark.parametrize("census_key", ["truncated_aids", "failed_aids"])
+def test_real_bioactivity_store_incomplete_assay_census_blocks_empty_proof(
+    tmp_path, census_key,
+):
+    store = _compiled_inactive_chembl(
+        tmp_path, **{census_key: [{"aid": 321, "accession": "O15164"}]},
+    )
+    batch = cached_bioactivity_candidates(
+        "chembl", store, target_scope=_curated_accession_scope("O15164"),
+        coverage_proof=True, ledgered_active_only=True, domain_group="group-A",
+    )
+    assert batch.candidates == ()
+    assert batch.coverage[0].status == "cached_without_coverage_proof"
+    assert batch.coverage[0].coverage_proof is None
+
+
+def test_real_bioactivity_store_manifest_omission_blocks_empty_proof(tmp_path):
+    from bromodomain_triage.bioactivity.store import compile_store, read_records
+
+    fixture_root = tmp_path / "fixture"
+    fixture_root.mkdir()
+    (record,) = read_records(_write_fixture_chembl(fixture_root))
+    record.update({
+        "target_accession": "O60885", "classification": "inactive",
+        "normalised_pactivity": 4.0, "ledger_status": "skipped:already_ledgered",
+    })
+    store = tmp_path / "other-target-chembl"
+    compile_store([record], store)
+    batch = cached_bioactivity_candidates(
+        "chembl", store, target_scope=_curated_accession_scope("O15164"),
+        coverage_proof=True, ledgered_active_only=True, domain_group="group-A",
+    )
+    assert batch.candidates == ()
+    assert batch.coverage[0].status == "cached_without_coverage_proof"
+    assert batch.coverage[0].coverage_proof is None

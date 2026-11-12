@@ -65,6 +65,13 @@ require them. Programmatic runs use `plan_targeted_requeries` and `FeedbackContr
 source/group scopes. Their egress guard checks the complete batch before the first client call.
 Whole-acquisition merge APIs retain unaffected shards and citations during any targeted refresh.
 
+Cached absence alone is never an empty-result proof. A PDB `completed_empty` result requires source
+records for the explicitly scoped curated group that yield no ledger-eligible rows. A cached
+bioactivity empty proof additionally requires complete manifest coverage for every scoped accession
+and no truncated or failed assays for that scope. Missing scoped records, omitted manifest entries,
+incomplete assay censuses and unproven caches remain `cached_without_coverage_proof`; they cannot
+trigger curated support-gap feedback.
+
 ### Resume and incomplete runs
 
 Resume with the same run ID and identical immutable configuration, including worker count, caps,
@@ -97,15 +104,32 @@ does not by itself authorize repetition. The runner reconstructs a successful ch
 exact input fingerprint, validated staged bytes and matching output fingerprint. It retries only a
 missing or failed sibling; nonempty homology citation rows are rebuilt from the validated private
 request ledger before their fingerprint is accepted. Unsupported state, unexplained disk changes
-and snapshot mismatches fail closed. In particular, an intact existing snapshot is reused only when
-its current-row digest equals the current ledger; a later committed ledger suffix makes it stale.
+and snapshot mismatches fail closed.
 
-Committed phase journals authenticate artifact suffixes that reached disk after the last checkpoint.
-Resume checks both directions: every on-disk suffix has a committed journal hash, and every
-journal-committed file still exists with that hash. Final assessment publication uses the same
-journal discipline with an unchanged-ledger fingerprint. A crash while copying caller-facing CSV or
-dossier outputs therefore replays the verified staged bytes without running the assessor again, and
-a result from another final snapshot cannot be rebound to the current run.
+A crash after a ledger append but before journal advancement can remain in `prepared`. Recovery
+accepts only the exact writer-owned new-row and supersession-link suffix whose removal reproduces
+the journaled pre-append full-history digest. It authenticates the rows already present instead of
+calling the legacy writer or appending them again. Any unrelated insert, change or other drift is
+refused. Ordinarily an existing snapshot requires an exactly matching current-ledger digest. The
+single permitted suffix is an exact homology publication bound to that snapshot, its source rows,
+full before/after digests and authenticated publication journal; without that complete authentication the same
+ledger suffix is stale.
+
+Artifact journals bind the snapshot ID, destination directory and filenames as well as content
+hashes. Atomic directory publication can therefore leave `artifacts_pending` or `verified` state on
+a real resume path. Files in those states remain outside the manifest until coordinator phase
+commit, even though they already exist under `published/`; resume authenticates and promotes them
+without repeating inference or ledger writes. Committed phase journals also authenticate artifact
+suffixes that reached disk after the last checkpoint. Resume checks both directions: every on-disk
+suffix has a committed journal hash, and every journal-committed file still exists with that hash.
+Final assessment publication uses the same journal discipline with an unchanged-ledger fingerprint.
+
+A completed resume is a verification-only path. Before copying caller-facing outputs it validates
+the recorded final snapshot and current ledger, assessor parent/child lineage, registered manifest
+writes, staged and published artifact hashes, and an exact match with freshly recomputed offline
+evaluation. A crash while copying CSV or dossier outputs therefore replays the verified staged bytes
+without running the assessor again; altered evaluation, missing artifacts, unexplained ledger drift
+or a result from another final snapshot cannot be rebound as a successful resume.
 
 Targeted re-query counters are reserved before the driver starts. Once a transport outcome may be
 uncertain, resume never invokes that driver again; only a known unissued or safely retryable state

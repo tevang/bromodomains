@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,7 +17,7 @@ import pytest
 from bromodomain_triage.ledger import Ledger
 from bromodomain_triage.orchestration import runner
 from bromodomain_triage.orchestration.conflicts import apply_decision
-from bromodomain_triage.orchestration.errors import AuthorizationError, ResumeError
+from bromodomain_triage.orchestration.errors import AuthorizationError, PublicationError, ResumeError
 from bromodomain_triage.orchestration.acquisition import (
     bioactivity_target_candidates, target_scope_from_seed,
 )
@@ -37,7 +37,7 @@ from bromodomain_triage.orchestration.models import (
     fingerprint,
 )
 from bromodomain_triage.orchestration.persistence import RunStore, validate_manifest_writes
-from bromodomain_triage.orchestration.publication import CurationWriteCoordinator
+from bromodomain_triage.orchestration.publication import CurationWriteCoordinator, PhaseJournal
 from bromodomain_triage.orchestration.registry import ToolRegistry
 from bromodomain_triage.orchestration.snapshot import hash_input_path
 from bromodomain_triage.orchestration.supervisor import Invocation, Supervisor
@@ -45,6 +45,17 @@ from bromodomain_triage.targets import load_seed
 from tests.bioactivity_helpers import fake_request, make_seed as make_bioactivity_seed
 from tests.structures_helpers import make_seed
 from tests.test_orchestration_contracts import scope, spec, target
+
+
+@dataclass(frozen=True)
+class _ScreenBatchStub:
+    batch_id: str
+
+
+@dataclass(frozen=True)
+class _PreparedScreenStub:
+    run_id: str
+    batch: _ScreenBatchStub
 
 
 class RunnerHarness:
@@ -89,7 +100,12 @@ class RunnerHarness:
             version=self.spec.motif_library_version,
         ))
         monkeypatch.setattr(runner, "load_disclosed_hit_batch", lambda _path: None)
-        monkeypatch.setattr(runner, "prepare_screen_batch", lambda _batch, _seed: None)
+        monkeypatch.setattr(
+            runner, "prepare_screen_batch",
+            lambda _batch, _seed: _PreparedScreenStub(
+                run_id="test-inhouse", batch=_ScreenBatchStub(batch_id="test-inhouse"),
+            ),
+        )
 
         def empty_prepared(*_args, **_kwargs):
             return SimpleNamespace(row_ids=(), run_id="test-inhouse", n_compounds=0)
@@ -340,6 +356,58 @@ def test_journal_only_artifacts_reconcile_before_checkpoint(tmp_path, monkeypatc
     assert json.loads((harness.root / harness.run_id / "evaluation.json").read_text())["passed"]
 
 
+@pytest.mark.parametrize("crash_state", ["artifacts_pending", "verified"])
+def test_real_runner_recovers_renamed_artifacts_without_early_manifest_or_repeat_inference(
+    tmp_path, monkeypatch, crash_state,
+):
+    harness = RunnerHarness(tmp_path, monkeypatch, run_id=f"artifact-{crash_state}")
+    original_advance = PhaseJournal.advance
+    injected = {"value": True}
+
+    def crash_around_verified(self, state, **details):
+        is_chemotype = (
+            self.path.parent.name == "inference"
+            and str(self.document.get("artifact_destination", "")).endswith("/published/chemotype")
+        )
+        if injected["value"] and is_chemotype and state == "verified":
+            injected["value"] = False
+            if crash_state == "artifacts_pending":
+                # The atomic directory rename has happened; its hash journal has not.
+                raise RuntimeError("crash after artifact rename before verified")
+            original_advance(self, state, **details)
+            raise RuntimeError("crash after verified before phase commit")
+        return original_advance(self, state, **details)
+
+    monkeypatch.setattr(PhaseJournal, "advance", crash_around_verified)
+    with pytest.raises(Exception, match="completed barrier"):
+        harness.run()
+    monkeypatch.setattr(PhaseJournal, "advance", original_advance)
+
+    journal_path = next(
+        path for path in (harness.root / harness.run_id / "journals" / "inference").glob("*.json")
+        if str(json.loads(path.read_text()).get("artifact_destination", "")).endswith(
+            "/published/chemotype"
+        )
+    )
+    assert json.loads(journal_path.read_text())["state"] == crash_state
+    store = harness.store()
+    catalog = runner._reconcile_artifact_catalog(store)
+    assert "matches.jsonl" in catalog
+    assert "matches.jsonl" not in store.manifest.artifacts
+    with Ledger(store.root / "evidence" / "ledger.sqlite") as ledger:
+        before_rows = ledger.query(include_superseded=True)
+    worker_counts = dict(harness.calls)
+
+    result = harness.run(resume=True)
+    assert dict(harness.calls) == worker_counts
+    assert result.manifest.status == "completed"
+    assert "matches.jsonl" in result.manifest.artifacts
+    assert json.loads(journal_path.read_text())["state"] == "phase_committed"
+    assert len(list((store.root / "published" / "chemotype").glob("matches.jsonl"))) == 1
+    with Ledger(store.root / "evidence" / "ledger.sqlite") as ledger:
+        assert ledger.query(include_superseded=True) == before_rows
+
+
 def test_post_assessment_publication_crash_replays_bytes_without_second_assessment(tmp_path, monkeypatch):
     harness = RunnerHarness(tmp_path, monkeypatch)
     original = Supervisor.mark_assessment_published
@@ -522,6 +590,77 @@ def test_completed_assessment_cannot_be_rebound_to_another_snapshot(tmp_path, mo
     )
     with pytest.raises(ResumeError, match="different final snapshot"):
         runner._resume_assessment_result(supervisor, other_snapshot, input_paths)
+
+
+def test_only_orchestration_accepts_an_empty_match_artifact(tmp_path):
+    empty = tmp_path / "matches.jsonl"
+    empty.write_bytes(b"")
+    assert runner._load_match_rows_for_orchestration(empty) == {}
+    with pytest.raises(ValueError, match="match artefact is empty"):
+        runner.load_match_rows(empty)
+
+
+@pytest.mark.parametrize("payload", ["[]", "1", '"journal"', "{"])
+def test_malformed_journal_json_has_typed_resume_errors(tmp_path, payload):
+    from bromodomain_triage.orchestration.publication import PhaseJournal
+
+    path = tmp_path / "journal.json"
+    path.write_text(payload)
+    with pytest.raises((PublicationError, ResumeError)):
+        PhaseJournal(path, phase_id="typed-journal")
+    with pytest.raises(ResumeError):
+        runner._journal_documents(tmp_path)
+
+
+def test_completed_resume_revalidates_evaluation_artifacts_lineage_and_ledger(
+    tmp_path, monkeypatch, make_row,
+):
+    harness = RunnerHarness(tmp_path, monkeypatch, run_id="completed-strict-resume")
+    completed = harness.run()
+    store = harness.store()
+    worker_counts = dict(harness.calls)
+    output_bytes = (completed.csv_path.read_bytes(), completed.dossier_path.read_bytes())
+
+    evaluation_path = store.root / "evaluation.json"
+    evaluation_bytes = evaluation_path.read_bytes()
+    evaluation_path.write_text('{"passed":false}\n')
+    with pytest.raises(ResumeError, match="evaluation differs"):
+        harness.run(resume=True)
+    evaluation_path.write_bytes(evaluation_bytes)
+
+    assessment = next(
+        child for child in store.manifest.child_runs if child.phase == "assessment"
+    )
+    staged = store.root / "workers" / "assessment" / assessment.child_run_id / "hit_triage_dossier.md"
+    staged_bytes = staged.read_bytes()
+    staged.write_bytes(staged_bytes + b"tampered\n")
+    with pytest.raises(ResumeError, match="staged assessment output"):
+        harness.run(resume=True)
+    staged.write_bytes(staged_bytes)
+
+    published = store.root / "published" / "final-report" / "hit_triage_dossier.md"
+    published_bytes = published.read_bytes()
+    published.write_bytes(published_bytes + b"tampered\n")
+    with pytest.raises(ResumeError, match="manifest artifact.*missing or tampered"):
+        harness.run(resume=True)
+    published.write_bytes(published_bytes)
+
+    store.update_manifest(final_snapshot_id="0" * 64)
+    with pytest.raises(ResumeError, match="final snapshot differs"):
+        harness.run(resume=True)
+    harness.store().update_manifest(final_snapshot_id=completed.manifest.final_snapshot_id)
+
+    # A valid completed resume remains a no-op after every prior state is restored.
+    resumed = harness.run(resume=True)
+    assert dict(harness.calls) == worker_counts
+    assert (resumed.csv_path.read_bytes(), resumed.dossier_path.read_bytes()) == output_bytes
+
+    with Ledger(resumed.ledger_path) as ledger:
+        ledger.append([make_row(provenance_ref="unexplained-post-completion-drift")])
+    with pytest.raises(ResumeError, match="ledger fingerprint suffix"):
+        harness.run(resume=True)
+    assert dict(harness.calls) == worker_counts
+    assert (resumed.csv_path.read_bytes(), resumed.dossier_path.read_bytes()) == output_bytes
 
 
 def test_existing_snapshot_must_match_current_ledger_rows(tmp_path, ledger, make_row):

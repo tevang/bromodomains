@@ -20,6 +20,7 @@ from .models import (
     RunSpec,
     TraceEvent,
     VersionedDocument,
+    WriteRecord,
     canonical_json,
     content_key,
     fingerprint,
@@ -306,9 +307,37 @@ class RunStore:
             or checkpoint.conflict_decisions != self.manifest.conflict_decisions[:len(checkpoint.conflict_decisions)]
         ):
             raise ResumeError("checkpoint counters or conflict decisions are stale")
-        issued = tuple(sorted(request.deduplication_key for request in self.manifest.requests))
-        if checkpoint.issued_request_keys != issued[:len(checkpoint.issued_request_keys)]:
+        requests = self.manifest.requests
+        issued = {request.deduplication_key for request in requests}
+        # Issued keys are set membership, not a sorted-list prefix: content
+        # hashes may sort before existing keys when an atomic manifest update
+        # wins the race immediately before request_checkpoint.  The request
+        # sequence still authenticates counter/iteration lineage, and every
+        # older key must remain bound to one unmodified typed request.
+        if (
+            len(issued) != len(requests)
+            or self.manifest.requery_used != len(requests)
+            or tuple(request.iteration for request in requests) != tuple(range(1, len(requests) + 1))
+            or not set(checkpoint.issued_request_keys).issubset(issued)
+        ):
             raise ResumeError("checkpoint issued-request deduplication state is stale")
+        checkpoint_keys = set(checkpoint.issued_request_keys)
+        for request in requests:
+            durable_request = self.root / "requests" / request.deduplication_key / "request.json"
+            if not durable_request.exists():
+                if request.deduplication_key in checkpoint_keys:
+                    raise ResumeError("checkpoint issued request lacks its durable identity")
+                continue
+            try:
+                document = json.loads(durable_request.read_text(encoding="utf-8"))
+                if not isinstance(document, dict) or document.get("state") != "issued":
+                    raise ValueError("invalid issued-request state")
+                from .models import RequeryRequest
+                persisted = RequeryRequest.from_dict(document["request"])
+            except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+                raise ResumeError("durable issued request is malformed") from exc
+            if persisted != request:
+                raise ResumeError("durable issued request was rebound")
         if current_input_hashes is not None and dict(current_input_hashes) != checkpoint.input_fingerprints:
             raise ResumeError("checkpoint immutable-input fingerprints differ")
         # Validate the complete manifest artifact suffix, not just the older
@@ -430,11 +459,19 @@ class RunStore:
                     document = json.loads(path.read_text(encoding="utf-8"))
                 except (OSError, json.JSONDecodeError) as exc:
                     raise ResumeError(f"phase journal {path.name!r} is malformed") from exc
+                if not isinstance(document, dict):
+                    raise ResumeError(f"phase journal {path.name!r} is not a JSON object")
                 if document.get("state") == "prepared":
-                    continue
+                    if "ledger_before" not in document:
+                        continue
+                    with Ledger(ledger_path) as current_ledger:
+                        recovered = derive_prepared_ledger_commit(document, current_ledger)
+                    if recovered is None:
+                        continue
+                    document = recovered
                 before = document.get("ledger_before")
                 after = document.get("ledger_after")
-                if not isinstance(document, dict) or not isinstance(before, str) or not isinstance(after, str):
+                if not isinstance(before, str) or not isinstance(after, str):
                     raise ResumeError(f"phase journal {path.name!r} lacks ledger authentication")
                 documents.append((path, document))
         current = start
@@ -462,6 +499,91 @@ def ledger_state_fingerprint(ledger: Ledger) -> str:
     """Replay-safe digest over full history excluding environment-local identity/timing."""
     history = ledger.query(include_superseded=True)
     return fingerprint(normalized_scientific_rows(history))
+
+
+def derive_prepared_ledger_commit(
+    document: Mapping[str, object], ledger: Ledger,
+) -> dict[str, object] | None:
+    """Authenticate a crash between a ledger append and journal advancement.
+
+    A prepared operation records its pre-append digest, the writer run IDs it
+    may touch, and any rows already owned by those runs.  The only acceptable
+    changed state is an exact suffix of newly owned rows plus supersession
+    links to those rows.  Removing that suffix must reconstruct the recorded
+    pre-append digest exactly; otherwise unrelated drift is refused.
+
+    ``None`` means the ledger is still at the pre-append digest and the original
+    operation has not appended evidence.  A returned document is suitable for
+    the ordinary journal/artifact resume path and never invokes a writer.
+    """
+    before = document.get("ledger_before")
+    run_ids = document.get("append_run_ids")
+    previous_ids = document.get("append_previous_row_ids")
+    identity = document.get("idempotency_key")
+    if (
+        document.get("state") != "prepared"
+        or not isinstance(before, str)
+        or not isinstance(run_ids, list)
+        or any(not isinstance(run_id, str) or not run_id for run_id in run_ids)
+        or len(set(run_ids)) != len(run_ids)
+        or not isinstance(previous_ids, list)
+        or any(not isinstance(row_id, str) or not row_id for row_id in previous_ids)
+        or not isinstance(identity, Mapping)
+        or not isinstance(identity.get("child_run_id"), str)
+        or not isinstance(identity.get("operation"), str)
+    ):
+        raise ResumeError("prepared publication lacks authenticated append identity")
+    history = [dict(row) for row in ledger.query(include_superseded=True)]
+    actual = fingerprint(normalized_scientific_rows(history))
+    if actual == before:
+        return None
+    if not run_ids:
+        raise ResumeError("prepared zero-row publication cannot explain ledger drift")
+    before_ids = set(previous_ids)
+    new_rows = [
+        row for row in history
+        if str(row["run_id"]) in run_ids and str(row["id"]) not in before_ids
+    ]
+    if not new_rows:
+        raise ResumeError("prepared publication has no attributable ledger suffix")
+    new_ids = {str(row["id"]) for row in new_rows}
+    if len(new_ids) != len(new_rows) or before_ids.intersection(new_ids):
+        raise ResumeError("prepared publication ledger suffix is ambiguous")
+    restored: list[dict[str, object]] = []
+    for row in history:
+        if str(row["id"]) in new_ids:
+            continue
+        restored_row = dict(row)
+        if str(restored_row.get("superseded_by")) in new_ids:
+            restored_row["superseded_by"] = None
+        restored.append(restored_row)
+    if fingerprint(normalized_scientific_rows(restored)) != before:
+        raise ResumeError("prepared publication ledger suffix contains unexplained drift")
+    child_run_id = str(identity["child_run_id"])
+    operation = str(identity["operation"])
+    writes = []
+    for row in new_rows:
+        run = ledger.get_run(str(row["run_id"]))
+        lineage = tuple({
+            "superseded_row_id": str(previous["id"]),
+            "superseded_by_row_id": str(row["id"]),
+        } for previous in history if previous.get("superseded_by") == row["id"])
+        writes.append(WriteRecord(
+            row_id=str(row["id"]), stable_content_key=content_key(row),
+            agent=str(run["agent"]), child_run_id=child_run_id,
+            operation=operation, supersession_lineage=lineage,
+        ).to_dict())
+    result = dict(document)
+    result.update({
+        "state": "ledger_committed", "writes": writes, "appended": len(writes),
+        "skipped": 0,
+        "superseded": sum(
+            str(row["id"]) not in new_ids and row.get("superseded_by") in new_ids
+            for row in history
+        ),
+        "ledger_after": actual, "recovered_from_prepared": True,
+    })
+    return result
 
 
 def validate_manifest_writes(manifest: RunManifest, ledger: Ledger) -> None:

@@ -85,19 +85,26 @@ from .models import (
     RunManifest,
     RunSpec,
     TargetScope,
+    WriteRecord,
     canonical_json,
     content_key,
     fingerprint,
+    normalized_scientific_rows,
 )
 from .persistence import (
     RunStore,
     atomic_write_bytes,
     atomic_write_json,
+    derive_prepared_ledger_commit,
+    evaluate_offline_run,
     ledger_state_fingerprint,
     sha256_file,
     validate_manifest_writes,
 )
-from .publication import CurationWriteCoordinator, PhaseJournal, atomic_artifact_writer
+from .publication import (
+    CurationWriteCoordinator, PhaseJournal, atomic_artifact_writer,
+    bind_artifact_journal,
+)
 from .registry import ToolRegistry
 from .snapshot import (
     current_rows_digest,
@@ -219,6 +226,98 @@ def _snapshot_from_sidecar(database: Path) -> EvidenceSnapshot:
     return snapshot
 
 
+def _journal_documents(root: Path) -> list[tuple[Path, dict[str, object]]]:
+    documents: list[tuple[Path, dict[str, object]]] = []
+    for path in sorted(root.rglob("*.json")) if root.exists() else ():
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ResumeError(f"publication journal {path.name!r} is malformed") from exc
+        if not isinstance(document, dict):
+            raise ResumeError(f"publication journal {path.name!r} is not a JSON object")
+        documents.append((path, document))
+    return documents
+
+
+def _verify_snapshot_ledger_suffix(
+    snapshot: EvidenceSnapshot,
+    ledger_path: Path,
+    journal_root: Path | None,
+) -> None:
+    """Accept only journal-authenticated homology appended after this snapshot."""
+    with ReadOnlyLedger(ledger_path) as current_ledger:
+        current_history = [dict(row) for row in current_ledger.query(include_superseded=True)]
+        if current_rows_digest(current_ledger) == snapshot.row_digest:
+            return
+    if journal_root is None:
+        raise ResumeError("existing snapshot does not match current ledger rows")
+    with ReadOnlyLedger(snapshot.database_path) as snapshot_ledger:
+        snapshot_history = [dict(row) for row in snapshot_ledger.query(include_superseded=True)]
+    snapshot_full_digest = fingerprint(normalized_scientific_rows(snapshot_history))
+    current_full_digest = fingerprint(normalized_scientific_rows(current_history))
+    snapshot_sources = {
+        str(row["id"]) for row in snapshot_history
+        if row.get("evidence_type") == "direct_measurement"
+    }
+    authorized_ids: set[str] = set()
+    with Ledger(ledger_path) as current_ledger:
+        for _path, original in _journal_documents(journal_root):
+            if (
+                original.get("snapshot_id") != snapshot.snapshot_id
+                or original.get("publication_kind") != "homology"
+            ):
+                continue
+            document = original
+            if document.get("state") == "prepared":
+                recovered = derive_prepared_ledger_commit(document, current_ledger)
+                if recovered is None:
+                    continue
+                document = recovered
+            if document.get("state") not in {
+                "ledger_committed", "artifacts_pending", "verified", "phase_committed",
+            }:
+                raise ResumeError("homology snapshot journal has an unknown state")
+            if document.get("ledger_after") != current_full_digest:
+                # A zero-row replay does not own a ledger transition and cannot
+                # authenticate any suffix by itself.
+                if document.get("writes") or document.get("ledger_before") != document.get("ledger_after"):
+                    raise ResumeError("homology snapshot journal has a stale ledger suffix digest")
+                continue
+            if document.get("ledger_before") != snapshot_full_digest:
+                raise ResumeError("homology snapshot journal does not start at this snapshot")
+            raw_writes = document.get("writes", [])
+            if not isinstance(raw_writes, list):
+                raise ResumeError("homology snapshot journal writes are not a list")
+            for raw in raw_writes:
+                try:
+                    write = WriteRecord.from_dict(raw)
+                except (TypeError, ValueError) as exc:
+                    raise ResumeError("homology snapshot journal has an invalid write record") from exc
+                if write.operation != "inferred" or write.row_id in authorized_ids:
+                    raise ResumeError("homology snapshot journal has a duplicate/wrong-operation write")
+                row = next((item for item in current_history if item["id"] == write.row_id), None)
+                if (
+                    row is None or row.get("evidence_type") != "inferred_by_homology"
+                    or content_key(row) != write.stable_content_key
+                    or row.get("superseded_by") is not None
+                    or current_ledger.get_run(str(row["run_id"]))["agent"] != write.agent
+                ):
+                    raise ResumeError("homology snapshot journal write is absent or contradictory")
+                source_tokens = dict(
+                    token.split("=", 1) for token in str(row.get("infra_note") or "").split()
+                    if "=" in token
+                )
+                if source_tokens.get("source_row_id") not in snapshot_sources:
+                    raise ResumeError("homology journal source row is absent from its bound snapshot")
+                authorized_ids.add(write.row_id)
+    restored = [row for row in current_history if str(row["id"]) not in authorized_ids]
+    restored_digest = fingerprint({
+        "current_rows": normalized_scientific_rows(restored, current_only=True),
+    })
+    if not authorized_ids or restored_digest != snapshot.row_digest:
+        raise ResumeError("existing snapshot has no exact journal-authenticated homology suffix")
+
+
 def _materialize_or_verify(
     ledger_path: Path,
     database: Path,
@@ -227,13 +326,12 @@ def _materialize_or_verify(
     spec: RunSpec,
     *,
     expected_hashes: Mapping[str, str] | None = None,
+    journal_root: Path | None = None,
 ) -> EvidenceSnapshot:
     if database.exists():
         snapshot = _snapshot_from_sidecar(database)
         verify_snapshot(snapshot, input_paths=input_paths)
-        with ReadOnlyLedger(ledger_path) as current_ledger:
-            if current_rows_digest(current_ledger) != snapshot.row_digest:
-                raise ResumeError("existing snapshot does not match current ledger rows")
+        _verify_snapshot_ledger_suffix(snapshot, ledger_path, journal_root)
         return snapshot
     return materialize_snapshot(
         ledger_path, database, input_paths=input_paths,
@@ -288,58 +386,88 @@ def _read_artifact_catalog(store: RunStore) -> dict[str, Path]:
 
 
 def _reconcile_artifact_catalog(store: RunStore) -> dict[str, Path]:
-    """Rebuild the catalog and adopt only journal-committed artifact suffixes.
+    """Reconcile exact journal-bound artifact sets without early promotion.
 
-    A curation child can commit its journal before its terminal outcome reaches
-    the manifest.  The on-disk bytes and the committed journal jointly prove
-    that suffix; unexplained files, deleted artifacts, and changed hashes stay
-    fail-closed instead of being silently adopted or overwritten.
+    Committed sets may be adopted into the manifest. Renamed sets in
+    ``artifacts_pending``/``verified`` are authentic but remain unpublished in
+    the manifest until their original coordinator verifies and commits them.
     """
     catalog = _artifact_catalog(store.root)
+    if any(path.is_symlink() for path in catalog.values()):
+        raise ResumeError("published artifact symlinks are forbidden")
     actual = {name: sha256_file(path) for name, path in catalog.items()}
     for name, digest in store.manifest.artifacts.items():
         if name not in actual or actual[name] != digest:
             raise ResumeError(f"manifest artifact {name!r} is missing or tampered")
-    committed: list[dict[str, str]] = []
-    journals = store.root / "journals"
-    for path in sorted(journals.rglob("*.json")) if journals.exists() else ():
-        try:
-            document = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
-            raise ResumeError("publication journal is malformed during artifact recovery") from exc
-        if document.get("state") != "phase_committed" or document.get("committed") is not True:
+
+    published_root = (store.root / "published").resolve()
+    tolerated: set[str] = set()
+    promotable: set[str] = set(store.manifest.artifacts)
+    for journal_path, document in _journal_documents(store.root / "journals"):
+        destination_raw = document.get("artifact_destination")
+        files_raw = document.get("artifact_files")
+        if destination_raw is None and files_raw is None:
             continue
-        artifacts = document.get("artifacts", {})
-        if not isinstance(artifacts, dict) or any(
-            not isinstance(name, str) or not isinstance(digest, str)
-            for name, digest in artifacts.items()
+        if (
+            not isinstance(destination_raw, str) or not destination_raw
+            or not isinstance(files_raw, list) or not files_raw
+            or any(not isinstance(name, str) or not name or Path(name).name != name for name in files_raw)
+            or len(set(files_raw)) != len(files_raw)
         ):
-            raise ResumeError("committed publication journal has invalid artifact hashes")
-        committed.append(artifacts)
-    for name, digest in actual.items():
-        if name in store.manifest.artifacts:
+            raise ResumeError(f"publication journal {journal_path.name!r} has invalid artifact identity")
+        destination = Path(destination_raw).resolve()
+        try:
+            relative_destination = destination.relative_to(published_root)
+        except ValueError as exc:
+            raise ResumeError("publication artifact destination escapes the run publication root") from exc
+        expected_keys = {
+            name: (
+                name if len(relative_destination.parts) == 1
+                and relative_destination.parts[0] in {"chemotype", "homology", "promiscuity", "final-report"}
+                else (relative_destination / name).as_posix()
+            )
+            for name in files_raw
+        }
+        state = document.get("state")
+        if state not in {"artifacts_pending", "verified", "phase_committed"}:
+            if any(name in actual for name in expected_keys.values()):
+                raise ResumeError("artifact destination exists before its journal staging state")
             continue
-        basename = name.rsplit("/", 1)[-1]
-        authorized = any(
-            (artifacts.get(name) == digest or artifacts.get(basename) == digest)
-            for artifacts in committed
+        if not destination.exists() and state == "artifacts_pending":
+            continue
+        if destination.is_symlink() or not destination.is_dir():
+            raise ResumeError(f"journal artifact destination for {journal_path.name!r} is missing")
+        entries = list(destination.iterdir())
+        if (
+            {path.name for path in entries} != set(files_raw)
+            or any(path.is_symlink() or not path.is_file() for path in entries)
+        ):
+            raise ResumeError("renamed artifact set differs from its journal-bound filenames")
+        hashes = {
+            name: sha256_file(destination / name)
+            for name in files_raw
+        }
+        for name, key in expected_keys.items():
+            if key not in actual or actual[key] != hashes[name]:
+                raise ResumeError("artifact catalog and journal destination disagree")
+        tolerated.update(expected_keys.values())
+        if state in {"verified", "phase_committed"}:
+            artifacts = document.get("artifacts")
+            if not isinstance(artifacts, dict) or artifacts != hashes:
+                raise ResumeError("verified artifact hashes differ from the journal-bound set")
+        if state == "phase_committed":
+            if document.get("committed") is not True:
+                raise ResumeError("phase_committed journal lacks its committed marker")
+            promotable.update(expected_keys.values())
+
+    unexplained = set(actual) - tolerated - set(store.manifest.artifacts)
+    if unexplained:
+        raise ResumeError(
+            "on-disk artifact has no exact journal destination proof: " + sorted(unexplained)[0]
         )
-        if not authorized:
-            raise ResumeError(f"on-disk artifact {name!r} has no committed journal proof")
-    # Also detect deletion of a journal-committed file which had not yet reached
-    # the manifest. Match exact keys first, then the canonical versioned suffix.
-    for artifacts in committed:
-        for name, digest in artifacts.items():
-            candidates = [
-                key for key in actual
-                if key == name or key.endswith("/" + name) or key.rsplit("/", 1)[-1] == name
-            ]
-            if not candidates:
-                raise ResumeError(f"journal-committed artifact {name!r} is missing")
-            if not any(actual[key] == digest for key in candidates):
-                raise ResumeError(f"journal-committed artifact {name!r} changed on disk")
-    if actual != store.manifest.artifacts:
-        store.update_manifest(artifacts=actual)
+    promoted_hashes = {name: actual[name] for name in sorted(promotable)}
+    if promoted_hashes != store.manifest.artifacts:
+        store.update_manifest(artifacts=promoted_hashes)
     _write_artifact_catalog(store, catalog)
     return catalog
 
@@ -573,13 +701,25 @@ def _assessment_artifact_paths(store: RunStore, *, iteration: int = 0) -> dict[s
     }
 
 
+def _load_match_rows_for_orchestration(path: str | Path) -> dict[str, dict]:
+    """A validated empty inference artifact is a valid empty match universe.
+
+    Legacy ``load_match_rows`` deliberately requires its committed fixture to be
+    nonempty; orchestration alone handles its explicit completed-empty result.
+    """
+    path = Path(path)
+    if path.is_file() and not path.read_text(encoding="utf-8").strip():
+        return {}
+    return load_match_rows(path)
+
+
 def _build_report(
     snapshot: EvidenceSnapshot,
     input_paths: Mapping[str, Path],
     paths: CanonicalInputPaths,
 ) -> TriageReport:
     verify_snapshot(snapshot, input_paths=input_paths)
-    match_rows = load_match_rows(input_paths["match_artifact"])
+    match_rows = _load_match_rows_for_orchestration(input_paths["match_artifact"])
     library = load_library(paths.library)
     seed = load_seed(paths.seed)
     chembl_lookup = load_chembl_lookup(paths.chembl_lookup)
@@ -614,7 +754,7 @@ def _assessor_adapter(
             raise ResumeError("assessor snapshot envelope is not the explicit final snapshot")
         verify_snapshot(snapshot, input_paths=input_paths)
         report = _build_report(snapshot, input_paths, paths)
-        match_rows = load_match_rows(input_paths["match_artifact"])
+        match_rows = _load_match_rows_for_orchestration(input_paths["match_artifact"])
         library = load_library(paths.library)
         chembl_lookup = load_chembl_lookup(paths.chembl_lookup)
         from bromodomain_triage.promiscuity.observations import read_observations
@@ -695,6 +835,7 @@ def _publish_assessment(
     )
     writer = atomic_artifact_writer(result, destination)
     try:
+        bind_artifact_journal(journal, writer)
         if journal.state == "prepared":
             with Ledger(ledger_path) as assessment_ledger:
                 ledger_digest = ledger_state_fingerprint(assessment_ledger)
@@ -781,11 +922,13 @@ def _cached_requery_driver(
         batch = cached_structure_candidates(
             paths.structure_store, target_scope=request.target_scope,
             coverage_proof=True, ledgered_only=True,
+            domain_group=request.domain_group,
         )
     else:
         batch = cached_bioactivity_candidates(
             request.source, paths.chembl_dir, target_scope=request.target_scope,
             coverage_proof=True, ledgered_active_only=True,
+            domain_group=request.domain_group,
         )
     if batch.status not in {"completed", "completed_empty"}:
         return batch
@@ -797,7 +940,7 @@ def _support_claims_from_matches(
 ) -> tuple[ChemotypeSupport, ...]:
     """Derive support only from cited associations in the actual match artifact."""
     grouped: dict[tuple[str, str, str], dict[str, dict[str, str]]] = {}
-    for match in load_match_rows(path).values():
+    for match in _load_match_rows_for_orchestration(path).values():
         library_version = str(match["library_version"])
         for motif in match.get("motifs", []):
             chemotype_id = str(motif["motif_id"])
@@ -925,9 +1068,12 @@ def run_orchestrated(
 
     def cached_bioactivity(payload, context):
         scope = payload.get("target_scope") or spec.target_scope
+        group = payload.get("domain_group")
         batch = cached_bioactivity_candidates(
             str(payload["source"]), payload["path"], target_scope=scope,
             ledgered_active_only=True,
+            coverage_proof=group is not None,
+            domain_group=str(group) if group is not None else None,
         )
         return scoped_batch(batch, payload, tool="cached-bioactivity-acquisition")
 
@@ -974,6 +1120,11 @@ def run_orchestrated(
             cached_structure_candidates(
                 payload["path"], target_scope=payload.get("target_scope") or spec.target_scope,
                 ledgered_only=True,
+                coverage_proof=payload.get("domain_group") is not None,
+                domain_group=(
+                    str(payload["domain_group"])
+                    if payload.get("domain_group") is not None else None
+                ),
             ), payload, tool="cached-structure-acquisition",
         ),
         "cached_bioactivity": cached_bioactivity,
@@ -1131,7 +1282,7 @@ def run_orchestrated(
         )
         snapshot = _materialize_or_verify(
             ledger, database, input_paths, input_versions, spec,
-            expected_hashes=initial_hashes,
+            expected_hashes=initial_hashes, journal_root=store.root / "journals",
         )
         if iteration:
             if store.manifest.inference_reruns_used < iteration:
@@ -1234,10 +1385,32 @@ def run_orchestrated(
             raise CapReachedError("run has already reached a feedback cap")
         if store.manifest.status == "completed":
             final_snapshot = _snapshot_from_sidecar(store.root / "snapshots" / "final.sqlite")
+            if store.manifest.final_snapshot_id != final_snapshot.snapshot_id:
+                raise ResumeError("completed resume final snapshot differs from the manifest")
             final_inputs = {
                 **input_paths,
                 **_assessment_artifact_paths(store, iteration=store.manifest.inference_reruns_used),
             }
+            verify_snapshot(final_snapshot, input_paths=final_inputs)
+            _verify_snapshot_ledger_suffix(final_snapshot, ledger, None)
+            if _resume_assessment_result(supervisor, final_snapshot, final_inputs) is None:
+                raise ResumeError("completed resume lacks its exact assessment result")
+            with Ledger(ledger) as final_ledger:
+                validate_manifest_writes(store.manifest, final_ledger)
+            try:
+                persisted_evaluation = json.loads(store.evaluation_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise ResumeError("completed resume evaluation is missing or malformed") from exc
+            if not isinstance(persisted_evaluation, dict):
+                raise ResumeError("completed resume evaluation is not a JSON object")
+            recomputed = evaluate_offline_run(
+                store.manifest, store.traces(),
+                snapshot_ids=[store.manifest.inference_snapshot_id]
+                if store.manifest.inference_snapshot_id else None,
+                final_snapshot_id=final_snapshot.snapshot_id,
+            )
+            if not recomputed["passed"] or persisted_evaluation != recomputed:
+                raise ResumeError("completed resume evaluation differs from recomputed offline evidence")
             report = _build_report(final_snapshot, final_inputs, paths)
             published = store.root / "published" / "final-report"
             atomic_write_bytes(Path(csv_path), (published / "hit_triage_report.csv").read_bytes(), mode=0o644)

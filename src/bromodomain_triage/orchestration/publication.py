@@ -31,7 +31,7 @@ from .models import (
 )
 from .persistence import (
     assert_safe_document, atomic_write_bytes, atomic_write_json,
-    ledger_state_fingerprint, sha256_file,
+    derive_prepared_ledger_commit, ledger_state_fingerprint, sha256_file,
 )
 from bromodomain_triage.homology.ledger import write_homology_inferences
 from bromodomain_triage.promiscuity.ledger_writer import write_observed_binding_rows
@@ -58,11 +58,18 @@ class PhaseJournal:
         self.phase_id = phase_id
         if self.path.exists():
             import json
-            document = json.loads(self.path.read_text(encoding="utf-8"))
+            try:
+                document = json.loads(self.path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as exc:
+                raise PublicationError("phase journal is missing or malformed") from exc
+            if not isinstance(document, dict):
+                raise PublicationError("phase journal must be a JSON object")
             if document.get("schema_version") != 1 or document.get("phase_id") != phase_id:
                 raise PublicationError("phase journal identity/schema mismatch")
             if document.get("state") not in _PHASES:
                 raise PublicationError("phase journal has an unknown state")
+            if not isinstance(document.get("history"), list):
+                raise PublicationError("phase journal history must be a list")
             self._document = document
         else:
             self._document = {
@@ -86,6 +93,16 @@ class PhaseJournal:
     @property
     def document(self) -> dict:
         return dict(self._document)
+
+    def prepare(self, **details: object) -> None:
+        """Durably bind operation/artifact identity before the first mutation."""
+        if self.state != "prepared":
+            raise PublicationError("journal identity can only be bound while prepared")
+        for name, value in details.items():
+            if name in self._document and self._document[name] != value:
+                raise PublicationError(f"prepared journal identity {name!r} was rebound")
+        self._document.update(details)
+        self._save()
 
     def advance(self, state: str, **details: object) -> None:
         if state not in _PHASES:
@@ -247,7 +264,46 @@ def atomic_artifact_writer(
             shutil.rmtree(staging, ignore_errors=True)
             raise
 
+    # The coordinator persists this identity before staging. Function attributes
+    # keep the existing callable ArtifactWriter API additive.
+    write.artifact_destination = str(destination.resolve())
+    write.artifact_files = tuple(sorted(path.name for path in sources))
+    write.snapshot_id = result.snapshot_id
     return write
+
+
+def _artifact_journal_details(writer: ArtifactWriter) -> dict[str, object]:
+    destination = getattr(writer, "artifact_destination", None)
+    files = getattr(writer, "artifact_files", None)
+    snapshot_id = getattr(writer, "snapshot_id", None)
+    if destination is None and files is None and snapshot_id is None:
+        return {}
+    if (
+        not isinstance(destination, str) or not destination
+        or not isinstance(files, tuple) or not files
+        or any(not isinstance(name, str) or not name or Path(name).name != name for name in files)
+        or len(set(files)) != len(files)
+        or not isinstance(snapshot_id, str) or not snapshot_id
+    ):
+        raise PublicationError("artifact writer lacks a valid destination/file/snapshot identity")
+    return {
+        "artifact_destination": destination,
+        "artifact_files": list(files),
+        "snapshot_id": snapshot_id,
+    }
+
+
+def bind_artifact_journal(journal: PhaseJournal, writer: ArtifactWriter) -> None:
+    """Bind or verify the exact atomic artifact set for this publication."""
+    details = _artifact_journal_details(writer)
+    if not details:
+        return
+    if journal.state == "prepared":
+        journal.prepare(**details)
+        return
+    for name, expected in details.items():
+        if journal.document.get(name) != expected:
+            raise PublicationError(f"publication journal artifact identity {name!r} differs")
 
 
 def _publication_outcome(
@@ -307,6 +363,52 @@ class CurationWriteCoordinator:
     def _none() -> dict[str, str | Path]:
         return {}
 
+    def _prepare_ledger_append(
+        self,
+        journal: PhaseJournal,
+        ledger: Ledger,
+        *,
+        child_run_id: str,
+        operation: str,
+        run_ids: Sequence[str],
+        artifact_writer: ArtifactWriter,
+        ledger_before: str,
+        extra_identity: Mapping[str, object] | None = None,
+        publication_kind: str | None = None,
+    ) -> None:
+        """Authenticate the append window before invoking any legacy writer."""
+        bind_artifact_journal(journal, artifact_writer)
+        owners = sorted(set(run_ids))
+        previous_ids = sorted(
+            str(row["id"]) for row in ledger.query(include_superseded=True)
+            if str(row["run_id"]) in owners
+        )
+        journal.prepare(
+            idempotency_key={
+                "child_run_id": child_run_id, "operation": operation,
+                **dict(extra_identity or {}),
+            },
+            ledger_before=ledger_before,
+            append_run_ids=owners,
+            append_previous_row_ids=previous_ids,
+            **({"publication_kind": publication_kind} if publication_kind else {}),
+        )
+
+    def _recover_prepared(self, journal: PhaseJournal) -> bool:
+        """Advance only an exact writer-owned post-append suffix, if present."""
+        if journal.state != "prepared" or "ledger_before" not in journal.document:
+            return False
+        with self._lock, Ledger(self.ledger_path) as ledger:
+            recovered = derive_prepared_ledger_commit(journal.document, ledger)
+        if recovered is None:
+            return False
+        details = {
+            name: value for name, value in recovered.items()
+            if name not in {"schema_version", "phase_id", "state", "history", "committed"}
+        }
+        journal.advance("ledger_committed", **details)
+        return True
+
     def publish(
         self,
         batch: CandidateBatch,
@@ -332,6 +434,12 @@ class CurationWriteCoordinator:
                         row["id"]: row.get("superseded_by")
                         for row in ledger.query(include_superseded=True)
                     }
+                    self._prepare_ledger_append(
+                        journal, ledger, child_run_id=child_run_id, operation=operation,
+                        run_ids=(child_run_id,), artifact_writer=artifact_writer,
+                        ledger_before=ledger_before,
+                        extra_identity={"batch_id": batch.batch_id},
+                    )
                     if batch.source == "pdb":
                         report = publish_structure_candidates(
                             batch, ledger, registry, seed=self.seed, run_id=child_run_id
@@ -403,6 +511,11 @@ class CurationWriteCoordinator:
                         row["id"]: row.get("superseded_by")
                         for row in ledger.query(include_superseded=True)
                     }
+                    self._prepare_ledger_append(
+                        journal, ledger, child_run_id=child_run_id, operation=operation,
+                        run_ids=sorted({str(row["run_id"]) for row in rows}),
+                        artifact_writer=artifact_writer, ledger_before=ledger_before,
+                    )
                     written_ids = ledger.append(rows) if rows else []
                     history = {row["id"]: row for row in ledger.query(include_superseded=True)}
                     writes = tuple(
@@ -449,6 +562,8 @@ class CurationWriteCoordinator:
         """Prepared in-house candidates enter only through this coordinator."""
         from bromodomain_triage.ingest import publish_screen_batch
         artifact_writer = artifact_writer or self._none
+        if journal.state != "prepared":
+            raise PublicationError("a new publication requires a fresh prepared journal")
         with self._lock:
             try:
                 with Ledger(self.ledger_path) as ledger, CompoundRegistry(self.registry_path) as registry:
@@ -457,6 +572,12 @@ class CurationWriteCoordinator:
                         row["id"]: row.get("superseded_by")
                         for row in ledger.query(include_superseded=True)
                     }
+                    self._prepare_ledger_append(
+                        journal, ledger, child_run_id=child_run_id, operation="append",
+                        run_ids=(prepared.run_id,), artifact_writer=artifact_writer,
+                        ledger_before=ledger_before,
+                        extra_identity={"batch_id": prepared.batch.batch_id},
+                    )
                     report = publish_screen_batch(prepared, ledger, registry)
                     history = {row["id"]: row for row in ledger.query(include_superseded=True)}
                     writes = tuple(
@@ -496,9 +617,10 @@ class CurationWriteCoordinator:
         artifact_writer: ArtifactWriter | None = None,
     ) -> PublicationOutcome:
         """Resume after ledger/artifact failure without repeating an append."""
-        if journal.state == "prepared":
-            raise PublicationError("a prepared journal has no completed append to resume")
         artifact_writer = artifact_writer or self._none
+        bind_artifact_journal(journal, artifact_writer)
+        if journal.state == "prepared" and not self._recover_prepared(journal):
+            raise PublicationError("a prepared journal has no completed append to resume")
         with self._lock:
             try:
                 with Ledger(self.ledger_path) as ledger:
@@ -512,6 +634,7 @@ class CurationWriteCoordinator:
                         if _writing_agent(ledger, row) != write.agent:
                             raise PublicationError("journal writing agent differs from ledger run metadata")
                         writes.append(write)
+                paths: dict[str, str | Path] | None = None
                 if journal.state == "ledger_committed":
                     journal.advance("artifacts_pending")
                 if journal.state == "artifacts_pending":
@@ -523,8 +646,9 @@ class CurationWriteCoordinator:
                         hashes[name] = sha256_file(path)
                     journal.advance("verified", artifacts=hashes)
                 if journal.state == "verified":
-                    for name, expected in journal.document.get("artifacts", {}).items():
+                    if paths is None:
                         paths = dict(artifact_writer())
+                    for name, expected in journal.document.get("artifacts", {}).items():
                         path = paths.get(name)
                         if path is None or sha256_file(path) != expected:
                             raise PublicationError(f"verified artifact {name!r} changed before phase commit")
@@ -563,7 +687,6 @@ class CurationWriteCoordinator:
             journal.advance(
                 "ledger_committed", writes=[write.to_dict() for write in outcome.writes],
                 appended=outcome.appended, skipped=skipped, superseded=outcome.superseded,
-                idempotency_key={"child_run_id": child_run_id, "operation": operation},
                 ledger_before=ledger_before, ledger_after=ledger_state_fingerprint(ledger),
             )
         journal.advance("artifacts_pending")
@@ -596,14 +719,17 @@ class CurationWriteCoordinator:
         # child ID here would make legitimate authenticated resume impossible.
         phase_id = f"{context.run_id}:{context.phase}:{journal_path.resolve()}"
         journal = PhaseJournal(journal_path, phase_id=phase_id)
-        if journal.state != "prepared":
-            if kind in {"homology", "derived"}:
-                result = payload.get("result")
-                if not isinstance(result, InferenceResult):
-                    raise PublicationError("inference resume lacks its typed result")
-                writer = atomic_artifact_writer(result, str(payload["artifact_destination"]))
-            else:
-                writer = self._none
+        writer = self._none
+        if kind in {"homology", "derived"}:
+            result = payload.get("result")
+            destination = payload.get("artifact_destination")
+            if not isinstance(result, InferenceResult) or not isinstance(destination, str) or not destination:
+                raise PublicationError("inference publication lacks its typed result/destination")
+            writer = atomic_artifact_writer(result, destination)
+        bind_artifact_journal(journal, writer)
+        if journal.state != "prepared" or self._recover_prepared(journal):
+            # A journal-authenticated append is never followed by another writer
+            # invocation, even when the supervisor allocates a recovery child.
             outcome = self.resume(journal, artifact_writer=writer)
         else:
             try:
@@ -671,6 +797,13 @@ class CurationWriteCoordinator:
                 with Ledger(self.ledger_path) as ledger, CompoundRegistry(self.registry_path) as registry:
                     ledger_before = ledger_state_fingerprint(ledger)
                     before = {row["id"]: row.get("superseded_by") for row in ledger.query(include_superseded=True)}
+                    run_ids = () if batch.source == "zinc-availability" else (child_run_id,)
+                    self._prepare_ledger_append(
+                        journal, ledger, child_run_id=child_run_id, operation="replay",
+                        run_ids=run_ids, artifact_writer=artifact_writer,
+                        ledger_before=ledger_before,
+                        extra_identity={"batch_id": batch.batch_id},
+                    )
                     if batch.source == "pdb":
                         report = publish_structure_candidates(
                             batch, ledger, registry, seed=self.seed, run_id=child_run_id,
@@ -699,7 +832,10 @@ class CurationWriteCoordinator:
                         "ledger_committed", writes=[write.to_dict() for write in outcome.writes],
                         appended=outcome.appended, skipped=outcome.skipped,
                         superseded=outcome.superseded,
-                        idempotency_key={"batch_id": batch.batch_id, "child_run_id": child_run_id},
+                        idempotency_key={
+                            "batch_id": batch.batch_id, "child_run_id": child_run_id,
+                            "operation": "replay",
+                        },
                         ledger_before=ledger_before, ledger_after=ledger_state_fingerprint(ledger),
                     )
                 journal.advance("artifacts_pending")
@@ -728,6 +864,13 @@ class CurationWriteCoordinator:
                 with Ledger(self.ledger_path) as ledger:
                     ledger_before = ledger_state_fingerprint(ledger)
                     before = {row["id"]: row.get("superseded_by") for row in ledger.query(include_superseded=True)}
+                    self._prepare_ledger_append(
+                        journal, ledger, child_run_id=child_run_id,
+                        operation="decision_winner", run_ids=(decision.decision_run_id,),
+                        artifact_writer=artifact_writer or self._none,
+                        ledger_before=ledger_before,
+                        extra_identity={"decision_id": decision.decision_id},
+                    )
                     applied = apply_decision(
                         ledger, decision, expected_policy=self.conflict_policy,
                     )
@@ -764,6 +907,14 @@ class CurationWriteCoordinator:
                 with Ledger(self.ledger_path) as ledger:
                     ledger_before = ledger_state_fingerprint(ledger)
                     before = {row["id"]: row.get("superseded_by") for row in ledger.query(include_superseded=True)}
+                    self._prepare_ledger_append(
+                        journal, ledger, child_run_id=child_run_id,
+                        operation="correction_winner",
+                        run_ids=(correction.correction_id,),
+                        artifact_writer=artifact_writer or self._none,
+                        ledger_before=ledger_before,
+                        extra_identity={"correction_id": correction.correction_id},
+                    )
                     applied = apply_correction(
                         ledger, correction, decision=decision,
                         expected_policy=self.conflict_policy,
@@ -800,6 +951,12 @@ class CurationWriteCoordinator:
                 with Ledger(self.ledger_path) as ledger:
                     ledger_before = ledger_state_fingerprint(ledger)
                     before = {row["id"]: row.get("superseded_by") for row in ledger.query(include_superseded=True)}
+                    artifact_writer = atomic_artifact_writer(result, artifact_destination)
+                    self._prepare_ledger_append(
+                        journal, ledger, child_run_id=child_run_id, operation="inferred",
+                        run_ids=(child_run_id,), artifact_writer=artifact_writer,
+                        ledger_before=ledger_before, publication_kind="homology",
+                    )
                     report = write_homology_inferences(requests, ledger, run_id=child_run_id)
                     written_ids = list(report.written_ids)
                     skipped = len(report.skipped)
@@ -807,7 +964,7 @@ class CurationWriteCoordinator:
                     journal, child_run_id=child_run_id, written_ids=written_ids,
                     before=before, operation="inferred", skipped=skipped,
                     ledger_before=ledger_before,
-                    artifact_writer=atomic_artifact_writer(result, artifact_destination),
+                    artifact_writer=artifact_writer,
                 )
             except BaseException as exc:
                 journal.fail(exc)
@@ -824,12 +981,20 @@ class CurationWriteCoordinator:
         """Publish a validated chemotype/recurrence artifact without inventing rows."""
         if result.tool not in {"chemotype-inference", "promiscuity-inference"}:
             raise PublicationError("derived publication accepts chemotype or recurrence only")
+        artifact_writer = atomic_artifact_writer(result, artifact_destination)
         with self._lock:
             try:
+                with Ledger(self.ledger_path) as ledger:
+                    ledger_before = ledger_state_fingerprint(ledger)
+                    self._prepare_ledger_append(
+                        journal, ledger, child_run_id=child_run_id, operation="inferred",
+                        run_ids=(), artifact_writer=artifact_writer,
+                        ledger_before=ledger_before,
+                    )
                 return self._finish_locked(
                     journal, child_run_id=child_run_id, written_ids=(), before={},
                     operation="inferred", skipped=0,
-                    artifact_writer=atomic_artifact_writer(result, artifact_destination),
+                    artifact_writer=artifact_writer, ledger_before=ledger_before,
                 )
             except BaseException as exc:
                 journal.fail(exc)

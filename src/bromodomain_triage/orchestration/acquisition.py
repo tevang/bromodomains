@@ -253,8 +253,15 @@ def cached_structure_candidates(
     target_scope: TargetScope,
     coverage_proof: bool = False,
     ledgered_only: bool = False,
+    domain_group: str | None = None,
 ) -> CandidateBatch:
-    """Read the validated committed structure cache; absence never proves an empty query."""
+    """Read the validated committed structure cache; absence never proves an empty query.
+
+    A completed-empty proof is possible only for an explicitly curated group
+    whose exact target rows are present in the validated store but survive no
+    ledger-eligibility filtering.  A store with no rows for that scope is an
+    unknown cache gap, not evidence that acquisition completed empty.
+    """
     path = Path(path)
     if not path.is_file():
         return _batch(
@@ -264,6 +271,7 @@ def cached_structure_candidates(
             coverage_status="cached_without_coverage_proof", refusal_reason="committed structure cache is absent",
         )
     records = read_structure_records(path)
+    source_records = list(records)
     source_count = len(records)
     skipped_uncuratable = 0
     skipped_duplicate_citations = 0
@@ -304,6 +312,29 @@ def cached_structure_candidates(
             seen_ledgered_provenance.add(provenance)
             selected.append(record)
         records = selected
+    target_ids = {target.target_domain_id for target in target_scope.targets}
+    scoped_source_records = [
+        record for record in source_records
+        if record.get("target_domain_id") in target_ids
+    ]
+    curated_scope = bool(
+        coverage_proof and domain_group
+        and target_scope.scope_id.startswith("curated-group:")
+    )
+    proof_document = None
+    if curated_scope and scoped_source_records:
+        proof_document = {
+            "proof": "validated-cached-scope-v1",
+            "target_scope": target_scope.to_dict(),
+            "domain_group": domain_group,
+            "source_records": scoped_source_records,
+            "eligible_records": records,
+            "ledgered_only": ledgered_only,
+        }
+    # A nonempty result needs no empty-scope proof.  For an empty result the
+    # presence of scoped source rows is what distinguishes a covered query
+    # from an unavailable/incomplete cache whose coverage is unknown.
+    proof = proof_document if not records else None
     return _batch(
         "cached-structure", "cached-structure-acquisition", "pdb", target_scope, records,
         retrieval_provenance={
@@ -312,10 +343,16 @@ def cached_structure_candidates(
             "skipped_uncuratable": skipped_uncuratable,
             "skipped_duplicate_citations": skipped_duplicate_citations,
             "ledgered_only": ledgered_only,
+            "scoped_source_record_count": len(scoped_source_records),
         },
         licences={"pdb": "RCSB PDB Core Archive: CC0 1.0"},
-        coverage_status="completed" if coverage_proof else "cached_without_coverage_proof",
-        coverage_proof={"committed_structure_store": records} if coverage_proof else None,
+        coverage_status=(
+            "completed_empty" if proof is not None
+            else "completed" if records and curated_scope
+            else "cached_without_coverage_proof"
+        ),
+        domain_group=domain_group,
+        coverage_proof=proof,
     )
 
 
@@ -326,8 +363,15 @@ def cached_bioactivity_candidates(
     target_scope: TargetScope,
     coverage_proof: bool = False,
     ledgered_active_only: bool = False,
+    domain_group: str | None = None,
 ) -> CandidateBatch:
-    """Read one validated committed source store without transport."""
+    """Read one validated committed source store without transport.
+
+    Covered-scope empty proofs require the committed manifest to account for
+    every requested accession.  Single files, manifest omissions, truncated
+    assays and failed assays leave coverage unproven rather than becoming a
+    false ``completed_empty`` acquisition result.
+    """
     if source not in BIOACTIVITY_LICENCES:
         raise ValueError(f"unknown bioactivity source {source!r}")
     path = Path(path)
@@ -340,26 +384,84 @@ def cached_bioactivity_candidates(
             refusal_reason="committed bioactivity cache is absent",
         )
     records = read_bioactivity_records(path)
+    source_records = list(records)
     source_count = len(records)
+    seeded = {target.uniprot_accession for target in target_scope.targets}
+    scoped_source_records = [
+        record for record in source_records
+        if record.get("target_accession") in seeded
+    ]
     if ledgered_active_only:
-        seeded = {target.uniprot_accession for target in target_scope.targets}
         records = [
-            record for record in records
-            if record.get("target_accession") in seeded
-            and record.get("classification") == "active"
+            record for record in scoped_source_records
+            if record.get("classification") == "active"
             and record.get("ledger_status") in {"written", "skipped:already_ledgered"}
             and record.get("smiles")
         ]
+    else:
+        records = scoped_source_records
+    curated_scope = bool(
+        coverage_proof and domain_group
+        and target_scope.scope_id.startswith("curated-group:")
+    )
+    manifest: Mapping[str, object] = {}
+    manifest_complete = False
+    if curated_scope and path.is_dir():
+        try:
+            loaded = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
+            if isinstance(loaded, Mapping):
+                manifest = loaded
+        except (OSError, json.JSONDecodeError):
+            manifest = {}
+        targets = manifest.get("targets", {})
+        target_entries = targets if isinstance(targets, Mapping) else {}
+        incomplete_accessions = {
+            str(item.get("accession"))
+            for key in ("truncated_aids", "failed_aids")
+            for item in manifest.get(key, [])
+            if isinstance(item, Mapping)
+        }
+        manifest_complete = (
+            manifest.get("schema_version") == 1
+            and manifest.get("layout") == "per-target-jsonl-v1"
+            and manifest.get("sources") == [source]
+            and seeded.isdisjoint(incomplete_accessions)
+            and all(
+                isinstance(target_entries.get(accession), Mapping)
+                for accession in seeded
+            )
+        )
+    proof_document = None
+    if manifest_complete:
+        proof_document = {
+            "proof": "validated-cached-scope-v1",
+            "source": source,
+            "target_scope": target_scope.to_dict(),
+            "domain_group": domain_group,
+            "manifest_targets": {
+                accession: target_entries[accession] for accession in sorted(seeded)
+            },
+            "source_records": scoped_source_records,
+            "eligible_records": records,
+            "ledgered_active_only": ledgered_active_only,
+        }
+    proof = proof_document if not records else None
     return _batch(
         f"cached-bioactivity:{source}", "cached-bioactivity-acquisition", source, target_scope, records,
         retrieval_provenance={
             "cache_path": str(path), "cache_present": True,
             "content_sha256": fingerprint(records), "source_record_count": source_count,
             "ledgered_active_only": ledgered_active_only,
+            "scoped_source_record_count": len(scoped_source_records),
         },
         licences={source: BIOACTIVITY_LICENCES[source]},
-        coverage_status="completed" if coverage_proof else "cached_without_coverage_proof",
-        coverage_proof={"committed_bioactivity_store": records} if coverage_proof else None,
+        coverage_status=(
+            "completed_empty" if proof is not None
+            else "completed" if records and curated_scope and manifest_complete
+            else "cached_without_coverage_proof"
+        ),
+        domain_group=domain_group,
+        coverage_proof=proof,
     )
 
 

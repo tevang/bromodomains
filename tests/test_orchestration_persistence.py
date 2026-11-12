@@ -19,6 +19,7 @@ from bromodomain_triage.orchestration.models import (
     ConflictRecord,
     ExactExperimentalKey,
     QueryScope,
+    RequeryRequest,
     TraceEvent,
     WriteRecord,
     content_key,
@@ -26,6 +27,7 @@ from bromodomain_triage.orchestration.models import (
 from bromodomain_triage.orchestration.persistence import (
     RunStore,
     assert_safe_document,
+    atomic_write_json,
     evaluate_offline_run,
     validate_manifest_writes,
     ledger_state_fingerprint,
@@ -82,6 +84,62 @@ def trace_for(store: RunStore, child: ChildOutcome, status: str, sequence: int) 
         refusal_fingerprint=child.refusal_fingerprint if not started else None,
         sequence=sequence,
     )
+
+
+def _persistence_request(run_spec, *, chemotype_id: str, iteration: int) -> RequeryRequest:
+    return RequeryRequest(
+        request_id=f"request-{chemotype_id}", chemotype_id=chemotype_id,
+        chemotype_version="chemotypes-v1", motif_library_version="motifs-v1",
+        support_rows=(content_key({
+            "evidence_type": "structural_pose", "provenance_kind": "pdb_id",
+            "provenance_ref": "PUB1/LIG/A", "compound_id": "PUBLIC-COMPOUND",
+            "target_domain_id": run_spec.target_scope.targets[0].target_domain_id,
+        }),),
+        source="chembl", domain_group="A", target_scope=run_spec.target_scope,
+        reason="completed-empty curated coverage", iteration=iteration,
+    )
+
+
+def _persist_request(store: RunStore, request: RequeryRequest) -> Path:
+    path = store.root / "requests" / request.deduplication_key / "request.json"
+    atomic_write_json(path, {"state": "issued", "request": request.to_dict()}, safe=False)
+    return path
+
+
+def test_checkpoint_request_keys_are_order_independent_but_checkpointed_files_are_required(tmp_path):
+    run_spec = spec(run_id="checkpoint-request-order", requery_cap=3)
+    registry = ToolRegistry.load(worker_cap=run_spec.worker_cap)
+    store = RunStore.create(
+        run_spec, root=tmp_path / "runs", registry_fingerprint=registry.fingerprint,
+    )
+    first = _persistence_request(run_spec, chemotype_id="first", iteration=1)
+    second = next(
+        candidate for index in range(100)
+        if (candidate := _persistence_request(
+            run_spec, chemotype_id=f"later-{index}", iteration=2,
+        )).deduplication_key < first.deduplication_key
+    )
+    first_path = _persist_request(store, first)
+    store.update_manifest(requests=(first,), requery_used=1)
+    ledger_path = tmp_path / "ledger.sqlite"
+    init_db(ledger_path)
+    checkpoint = checkpoint_for(store, ledger_path)
+    store.write_checkpoint(checkpoint)
+
+    # The later request sorts before the checkpointed key. Set-subset semantics
+    # accept that atomic manifest suffix without mistaking it for a rebind.
+    store.update_manifest(requests=(first, second), requery_used=2)
+    assert second.deduplication_key < first.deduplication_key
+    assert not (store.root / "requests" / second.deduplication_key / "request.json").exists()
+    store.validate_resume(checkpoint, ledger_path=ledger_path, artifact_paths={})
+
+    first_path.unlink()
+    with pytest.raises(ResumeError, match="checkpoint issued request lacks"):
+        store.validate_resume(checkpoint, ledger_path=ledger_path, artifact_paths={})
+    _persist_request(store, first)
+    store.update_manifest(requests=(first, replace(second, iteration=3)))
+    with pytest.raises(ResumeError, match="issued-request deduplication state"):
+        store.validate_resume(checkpoint, ledger_path=ledger_path, artifact_paths={})
 
 
 def test_public_state_is_recursive_and_redacted_while_private_resume_state_is_local(tmp_path):
@@ -218,9 +276,24 @@ def test_checkpoint_resume_retains_inputs_artifacts_counters_and_write_history(t
         row_id=row_id, stable_content_key=content_key(row), agent="test-agent",
         child_run_id="child-write", operation="append",
     )
+    request = RequeryRequest(
+        request_id="checkpoint-request", chemotype_id="checkpoint-chemotype",
+        chemotype_version="chemotypes-v1", motif_library_version="motifs-v1",
+        support_rows=(content_key({
+            "evidence_type": "structural_pose", "provenance_kind": "pdb_id",
+            "provenance_ref": "PUB1/LIG/A", "compound_id": "PUBLIC-COMPOUND",
+            "target_domain_id": run_spec.target_scope.targets[0].target_domain_id,
+        }),),
+        source="chembl", domain_group="A", target_scope=run_spec.target_scope,
+        reason="completed-empty curated coverage", iteration=1,
+    )
+    atomic_write_json(
+        store.root / "requests" / request.deduplication_key / "request.json",
+        {"state": "issued", "request": request.to_dict()}, safe=False,
+    )
     store.update_manifest(
         writes=(write,), artifacts={"derived.json": sha256_file(artifact)},
-        requery_used=1, inference_reruns_used=1,
+        requery_used=1, inference_reruns_used=1, requests=(request,),
     )
     store.write_checkpoint(checkpoint_for(store, ledger_path))
     with pytest.raises(ResumeError, match="tool registry is stale"):

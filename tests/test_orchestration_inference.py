@@ -13,7 +13,7 @@ from bromodomain_triage.chemotypes import census as census_module
 from bromodomain_triage.chemotypes.library import LIBRARY_PATH, load_library
 from bromodomain_triage.chemotypes.matches import FIXTURE_UNIVERSE_ID, replay_stores_into_ledger
 from bromodomain_triage.ledger import Ledger, init_db
-from bromodomain_triage.orchestration.errors import PublicationError, SnapshotError
+from bromodomain_triage.orchestration.errors import PublicationError, ResumeError, SnapshotError
 from bromodomain_triage.orchestration.inference import (
     chemotype_inference,
     homology_inference,
@@ -27,7 +27,9 @@ from bromodomain_triage.orchestration.publication import (
 from bromodomain_triage.orchestration.snapshot import materialize_snapshot
 from bromodomain_triage.orchestration.persistence import RunStore
 from bromodomain_triage.orchestration.registry import ToolRegistry
-from bromodomain_triage.orchestration.runner import _resume_inference_results
+from bromodomain_triage.orchestration.runner import (
+    _resume_inference_results, _verify_snapshot_ledger_suffix,
+)
 from bromodomain_triage.orchestration.supervisor import Invocation, Supervisor, WorkerContext
 from bromodomain_triage.promiscuity.observations import (
     DEFAULT_EXACT_LOOKUP_PATH,
@@ -151,7 +153,8 @@ def test_homology_measurement_inference_and_artifact_failure_resume(tmp_path, ma
     coordinator = CurationWriteCoordinator(
         ledger_path, tmp_path / "registry.sqlite", seed=load_seed(),
     )
-    journal = PhaseJournal(tmp_path / "homology-journal.json", phase_id="homology-publication")
+    journal_root = tmp_path / "journals"
+    journal = PhaseJournal(journal_root / "homology-journal.json", phase_id="homology-publication")
     blocked = tmp_path / "published-homology"
     blocked.write_text("destination is not a directory")
     with pytest.raises(PublicationError):
@@ -178,6 +181,84 @@ def test_homology_measurement_inference_and_artifact_failure_resume(tmp_path, ma
         assert inferred[0]["evidence_type"] != direct_before["evidence_type"]
         assert inferred[0]["measured_on"] == source_target["target_domain_id"]
         assert inferred[0]["target_domain_id"] == transfer["claimed_target"]["target_domain_id"]
+
+    # This is the one authenticated ledger suffix that may follow an existing
+    # snapshot: the real homology result, full before/after digests and exact
+    # journal writes are all bound to this snapshot and its source row.
+    _verify_snapshot_ledger_suffix(snapshot, ledger_path, journal_root)
+    with pytest.raises(ResumeError, match="current ledger rows"):
+        _verify_snapshot_ledger_suffix(snapshot, ledger_path, None)
+    with Ledger(ledger_path) as ledger:
+        ledger.append([make_row(provenance_ref="unrelated-snapshot-drift")])
+    with pytest.raises(ResumeError, match="stale ledger suffix digest"):
+        _verify_snapshot_ledger_suffix(snapshot, ledger_path, journal_root)
+
+
+def test_nonempty_homology_prepared_crash_recovers_without_a_second_writer(
+    tmp_path, make_row, monkeypatch,
+):
+    from bromodomain_triage.homology.artefacts import read_jsonl, validate_transfer_record
+
+    transfer = read_jsonl("data/homology/transfer_records.jsonl", validate_transfer_record)[0]
+    source_target = transfer["source_target"]
+    ledger_path = tmp_path / "ledger.sqlite"
+    init_db(ledger_path)
+    with Ledger(ledger_path) as ledger:
+        ledger.append([make_row(
+            target_domain_id=source_target["target_domain_id"],
+            target_sequence=source_target["domain_sequence"],
+            measured_on=source_target["target_domain_id"],
+            provenance_ref="public-homology-prepared-source",
+        )])
+    snapshot = _snapshot(ledger_path, tmp_path / "snapshot.sqlite", {
+        "homology_dir": Path("data/homology").resolve(),
+    })
+    payload = {
+        "snapshot": snapshot, "snapshot_id": snapshot.snapshot_id,
+        "input_paths": {"homology_dir": Path("data/homology").resolve()},
+    }
+    result = homology_inference(payload, _context(tmp_path, "homology-prepared", payload))
+    coordinator = CurationWriteCoordinator(
+        ledger_path, tmp_path / "registry.sqlite", seed=load_seed(),
+    )
+    journal_root = tmp_path / "journals"
+    journal = PhaseJournal(journal_root / "homology.json", phase_id="homology-prepared")
+    original_advance = PhaseJournal.advance
+
+    def crash_after_append(self, state, **details):
+        if self is journal and state == "ledger_committed":
+            raise RuntimeError("nonempty homology appended before its journal state")
+        return original_advance(self, state, **details)
+
+    monkeypatch.setattr(PhaseJournal, "advance", crash_after_append)
+    with pytest.raises(RuntimeError, match="nonempty homology appended"):
+        coordinator.publish_homology(
+            result, child_run_id="homology-prepared-child", journal=journal,
+            artifact_destination=tmp_path / "published" / "homology",
+        )
+    assert journal.state == "prepared"
+    with Ledger(ledger_path) as ledger:
+        assert len(ledger.query({"evidence_type": "inferred_by_homology"})) == 1
+    monkeypatch.setattr(PhaseJournal, "advance", original_advance)
+
+    # The prepared journal itself authenticates the snapshot-to-current suffix.
+    _verify_snapshot_ledger_suffix(snapshot, ledger_path, journal_root)
+
+    def no_repeat(*_args, **_kwargs):
+        pytest.fail("prepared homology recovery invoked its legacy writer again")
+
+    monkeypatch.setattr(
+        "bromodomain_triage.orchestration.publication.write_homology_inferences", no_repeat,
+    )
+    resumed = coordinator.resume(
+        journal,
+        artifact_writer=atomic_artifact_writer(result, tmp_path / "published" / "homology"),
+    )
+    assert resumed.appended == 1
+    assert journal.committed is True
+    with Ledger(ledger_path) as ledger:
+        assert len(ledger.query({"evidence_type": "inferred_by_homology"})) == 1
+    _verify_snapshot_ledger_suffix(snapshot, ledger_path, journal_root)
 
 
 def test_homology_typed_citations_reconstruct_from_trace_and_staging(tmp_path, make_row):

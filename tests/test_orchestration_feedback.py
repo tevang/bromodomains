@@ -23,7 +23,7 @@ from bromodomain_triage.orchestration.models import (
     TargetScope,
     content_key,
 )
-from bromodomain_triage.orchestration.persistence import RunStore
+from bromodomain_triage.orchestration.persistence import RunStore, atomic_write_json
 from bromodomain_triage.orchestration.registry import ToolRegistry
 
 from tests.test_orchestration_contracts import QueryScope, scope, spec, target
@@ -192,7 +192,17 @@ def test_checkpoint_resume_retains_counters_and_issued_request_deduplication(tmp
         query_scope=QueryScope(scope_id="public", universe_id="public", public=True),
     ).requests[0]
     transport = []
-    control.issue_requery(request, lambda req: transport.append(req) or {"status": "completed_empty"})
+
+    def persist_request(issued):
+        atomic_write_json(
+            control.store.root / "requests" / issued.deduplication_key / "request.json",
+            {"state": "issued", "request": issued.to_dict()}, safe=False,
+        )
+
+    control.issue_requery(
+        request, lambda req: transport.append(req) or {"status": "completed_empty"},
+        request_checkpoint=persist_request,
+    )
     assert control.begin_inference_rerun(initial=True) == 0
     assert control.begin_inference_rerun(evidence_changed=True) == 1
     ledger_path = tmp_path / "checkpoint-ledger.sqlite"

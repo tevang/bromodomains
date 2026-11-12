@@ -9,7 +9,9 @@ from pathlib import Path
 import pytest
 
 from bromodomain_triage.ledger import Ledger
-from bromodomain_triage.orchestration.errors import ConfidentialDocumentError, PublicationError
+from bromodomain_triage.orchestration.errors import (
+    ConfidentialDocumentError, PublicationError, ResumeError,
+)
 from bromodomain_triage.orchestration.models import InferenceResult
 from bromodomain_triage.orchestration.publication import (
     CurationWriteCoordinator,
@@ -105,6 +107,81 @@ def test_artifact_failure_after_append_is_incomplete_not_rolled_back(tmp_path):
     with Ledger(tmp_path / "ledger.sqlite") as ledger:
         (preserved,) = ledger.query(include_superseded=True)
     assert preserved["provenance_ref"] == "batch-1/Plate 1/A1"
+
+
+def _crash_before_ledger_commit(monkeypatch, journal):
+    original = PhaseJournal.advance
+
+    def stop(self, state, **details):
+        if self is journal and state == "ledger_committed":
+            raise RuntimeError("crash after ledger commit before journal advancement")
+        return original(self, state, **details)
+
+    monkeypatch.setattr(PhaseJournal, "advance", stop)
+    return original
+
+
+def test_prepared_recovery_authenticates_multiple_new_rows_without_reappending(
+    tmp_path, monkeypatch,
+):
+    coordinator = CurationWriteCoordinator(
+        tmp_path / "ledger.sqlite", tmp_path / "registry.sqlite", seed=make_seed(),
+    )
+    journal = PhaseJournal(tmp_path / "journal.json", phase_id="multi-row-append")
+    original_advance = _crash_before_ledger_commit(monkeypatch, journal)
+    with pytest.raises(RuntimeError, match="after ledger commit"):
+        coordinator.publish_rows(
+            [_row(1), _row(2)], child_run_id="coordinator-child",
+            journal=journal, operation="append",
+        )
+    assert journal.state == "prepared"
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        before_resume = ledger.query(include_superseded=True)
+    assert len(before_resume) == 2
+
+    monkeypatch.setattr(PhaseJournal, "advance", original_advance)
+
+    def no_second_append(self, rows):
+        pytest.fail("journal-authenticated recovery invoked Ledger.append again")
+
+    monkeypatch.setattr(Ledger, "append", no_second_append)
+    artifact = tmp_path / "artifact.json"
+    artifact.write_text('{"verified":true}\n')
+    artifact_calls = []
+
+    def artifacts():
+        artifact_calls.append(True)
+        return {"artifact.json": artifact}
+
+    recovered = coordinator.resume(journal, artifact_writer=artifacts)
+    assert recovered.appended == 2
+    assert len(recovered.writes) == 2
+    assert {write.child_run_id for write in recovered.writes} == {"coordinator-child"}
+    assert {write.operation for write in recovered.writes} == {"append"}
+    assert journal.document["recovered_from_prepared"] is True
+    assert journal.committed is True
+    assert len(artifact_calls) == 1
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        assert ledger.query(include_superseded=True) == before_resume
+
+
+def test_prepared_recovery_rejects_unrelated_ledger_drift(tmp_path, monkeypatch):
+    coordinator = CurationWriteCoordinator(
+        tmp_path / "ledger.sqlite", tmp_path / "registry.sqlite", seed=make_seed(),
+    )
+    journal = PhaseJournal(tmp_path / "journal.json", phase_id="append-with-drift")
+    original_advance = _crash_before_ledger_commit(monkeypatch, journal)
+    with pytest.raises(RuntimeError, match="after ledger commit"):
+        coordinator.publish_rows(
+            [_row(1), _row(2)], child_run_id="coordinator-child",
+            journal=journal, operation="append",
+        )
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        ledger.append([_row(9)])
+    monkeypatch.setattr(PhaseJournal, "advance", original_advance)
+    with pytest.raises(ResumeError, match="unexplained drift"):
+        coordinator.resume(journal)
+    assert journal.state == "prepared"
 
 
 def test_zero_row_publication_is_explicitly_not_an_append(tmp_path):
