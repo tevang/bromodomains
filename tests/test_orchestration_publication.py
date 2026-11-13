@@ -165,6 +165,33 @@ def test_prepared_recovery_authenticates_multiple_new_rows_without_reappending(
         assert ledger.query(include_superseded=True) == before_resume
 
 
+def test_prepared_changed_suffix_without_writer_completion_is_refused(tmp_path, monkeypatch):
+    coordinator = CurationWriteCoordinator(
+        tmp_path / "ledger.sqlite", tmp_path / "registry.sqlite", seed=make_seed(),
+    )
+    journal = PhaseJournal(tmp_path / "journal.json", phase_id="unauthenticated-writer-suffix")
+    original_advance = _crash_before_ledger_commit(monkeypatch, journal)
+    with pytest.raises(RuntimeError, match="after ledger commit"):
+        coordinator.publish_rows(
+            [_row(1), _row(2)], child_run_id="coordinator-child",
+            journal=journal, operation="append",
+        )
+    document = json.loads(journal.path.read_text())
+    assert document["writer_completed"] is True
+    document.pop("writer_completed")
+    journal.path.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n")
+    journal = PhaseJournal(journal.path, phase_id=journal.phase_id)
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        before_resume = ledger.query(include_superseded=True)
+    monkeypatch.setattr(PhaseJournal, "advance", original_advance)
+
+    with pytest.raises(ResumeError, match="completed-writer authentication"):
+        coordinator.resume(journal)
+    assert journal.state == "prepared"
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        assert ledger.query(include_superseded=True) == before_resume
+
+
 def test_prepared_recovery_rejects_unrelated_ledger_drift(tmp_path, monkeypatch):
     coordinator = CurationWriteCoordinator(
         tmp_path / "ledger.sqlite", tmp_path / "registry.sqlite", seed=make_seed(),

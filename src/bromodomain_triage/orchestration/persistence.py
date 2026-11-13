@@ -365,7 +365,9 @@ class RunStore:
         with Ledger(ledger_path) as ledger:
             actual = ledger_state_fingerprint(ledger)
             existing = {row["id"]: row for row in ledger.query(include_superseded=True)}
-        chain = self._validate_ledger_journal_chain(checkpoint.ledger_fingerprint, actual)
+        chain = self._validate_ledger_journal_chain(
+            checkpoint.ledger_fingerprint, actual, ledger_path=ledger_path,
+        )
         chained_writes = {
             str(raw["row_id"])
             for document in chain for raw in document.get("writes", [])
@@ -444,7 +446,9 @@ class RunStore:
         if recovered != self.manifest.child_runs:
             self.update_manifest(child_runs=recovered)
 
-    def _validate_ledger_journal_chain(self, start: str, actual: str) -> list[dict[str, object]]:
+    def _validate_ledger_journal_chain(
+        self, start: str, actual: str, *, ledger_path: str | Path,
+    ) -> list[dict[str, object]]:
         """Authenticate ledger progress using durable pre/post digest links.
 
         A changed ledger without exactly one unambiguous journal path fails
@@ -507,10 +511,12 @@ def derive_prepared_ledger_commit(
     """Authenticate a crash between a ledger append and journal advancement.
 
     A prepared operation records its pre-append digest, the writer run IDs it
-    may touch, and any rows already owned by those runs.  The only acceptable
-    changed state is an exact suffix of newly owned rows plus supersession
-    links to those rows.  Removing that suffix must reconstruct the recorded
-    pre-append digest exactly; otherwise unrelated drift is refused.
+    may touch, and any rows already owned by those runs. A changed state also
+    requires the durable ``writer_completed`` marker written only after the
+    original writer returned. The acceptable changed state is then an exact
+    suffix of newly owned rows plus supersession links to those rows. Removing
+    that suffix must reconstruct the recorded pre-append digest exactly;
+    otherwise unrelated drift is refused.
 
     ``None`` means the ledger is still at the pre-append digest and the original
     operation has not appended evidence.  A returned document is suitable for
@@ -537,6 +543,12 @@ def derive_prepared_ledger_commit(
     actual = fingerprint(normalized_scientific_rows(history))
     if actual == before:
         return None
+    if document.get("writer_completed") is not True:
+        # A crash/HALT inside a multi-step writer can leave only a strict
+        # prefix. Only a durable marker written after the writer returned may
+        # relax the prepared state into ledger_committed. Without it, fail
+        # closed rather than inferring completeness from row counts/ownership.
+        raise ResumeError("prepared publication lacks completed-writer authentication")
     if not run_ids:
         raise ResumeError("prepared zero-row publication cannot explain ledger drift")
     before_ids = set(previous_ids)

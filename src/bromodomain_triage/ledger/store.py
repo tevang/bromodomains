@@ -111,6 +111,8 @@ class Ledger:
                 f"ledger file {path} does not exist; call init_db(path) first"
             )
         self._path = path
+        self._write_depth = 0
+        self._write_failed = False
         try:
             self._conn = connect(path)
         except sqlite3.Error as exc:
@@ -147,6 +149,18 @@ class Ledger:
         self.close()
 
     # -- writes ------------------------------------------------------------
+
+    @contextmanager
+    def atomic(self) -> Iterator[None]:
+        """Group existing append/supersede operations into one transaction.
+
+        The grouped operations keep their normal validation and lineage rules.
+        Any escaping exception rolls back the entire group; an exception caught
+        inside the group also marks it rollback-only, so partial output cannot
+        subsequently be committed as a successful writer result.
+        """
+        with self._write_tx():
+            yield
 
     def append(self, rows: Sequence[Mapping[str, object]] | Mapping[str, object]) -> list[str]:
         """Validate and store a batch of evidence rows atomically.
@@ -439,7 +453,7 @@ class Ledger:
 
     @contextmanager
     def _write_tx(self) -> Iterator[None]:
-        """One serialized write transaction (``BEGIN IMMEDIATE`` … ``COMMIT``).
+        """One serialized, optionally nested write transaction.
 
         Checks dependent on current table state (run-agent match,
         supersession target) and the inserts share a single transaction
@@ -450,30 +464,44 @@ class Ledger:
         ``INSERT`` would race. Raw ``sqlite3`` errors are wrapped as
         :class:`LedgerError` so the storage exception type never leaks
         across the API boundary; ledger errors pass through unchanged.
-        A failure raised at the implicit ``COMMIT`` is rolled back
-        explicitly first — ``commit()`` itself raises without rolling back,
-        which would otherwise leave the connection inside a transaction and
-        wedge every later write on "cannot start a transaction within a
-        transaction".
+        Nested calls join the outermost transaction instead of committing
+        independently. A failure raised at ``COMMIT`` is rolled back
+        explicitly first, leaving the connection usable.
         """
+        outermost = self._write_depth == 0
+        if outermost:
+            self._write_failed = False
+            try:
+                self._conn.execute("BEGIN IMMEDIATE")
+            except sqlite3.Error as exc:
+                raise LedgerError(f"write transaction failed: {exc}") from exc
+        self._write_depth += 1
         try:
-            self._conn.execute("BEGIN IMMEDIATE")
-            with self._conn:
+            if outermost:
+                with self._conn:
+                    yield
+                    if self._write_failed:
+                        raise LedgerError("atomic ledger write is rollback-only")
+            else:
                 yield
         except LedgerError:
+            self._write_failed = True
             raise
         except sqlite3.Error as exc:
-            # Failures inside the body are already rolled back by the
-            # connection's own context manager; a failure at the implicit
-            # COMMIT is not (SQLite does not auto-rollback a failed COMMIT
-            # and CPython's commit() raises without rolling back), so the
-            # transaction would stay open and every later BEGIN IMMEDIATE
-            # would fail with a misleading "cannot start a transaction
-            # within a transaction". Roll back when one is still open so a
-            # wrapped write failure leaves the handle usable.
-            if self._conn.in_transaction:
+            # Failures inside the body are already rolled back by the outer
+            # connection context manager. A failure at COMMIT is not, so roll
+            # back any remaining transaction before wrapping the error.
+            self._write_failed = True
+            if outermost and self._conn.in_transaction:
                 self._conn.rollback()
             raise LedgerError(f"write transaction failed: {exc}") from exc
+        except BaseException:
+            self._write_failed = True
+            raise
+        finally:
+            self._write_depth -= 1
+            if outermost:
+                self._write_failed = False
 
     def _insert_row(self, row_id: str, row: Mapping[str, object]) -> None:
         self._conn.execute(

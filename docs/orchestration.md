@@ -108,12 +108,16 @@ and snapshot mismatches fail closed.
 
 A crash after a ledger append but before journal advancement can remain in `prepared`. Recovery
 accepts only the exact writer-owned new-row and supersession-link suffix whose removal reproduces
-the journaled pre-append full-history digest. It authenticates the rows already present instead of
-calling the legacy writer or appending them again. Any unrelated insert, change or other drift is
-refused. Ordinarily an existing snapshot requires an exactly matching current-ledger digest. The
-single permitted suffix is an exact homology publication bound to that snapshot, its source rows,
-full before/after digests and authenticated publication journal; without that complete authentication the same
-ledger suffix is stale.
+the journaled pre-append full-history digest, and only after the durable `writer_completed` marker
+proves that the writer returned. It authenticates the rows already present instead of calling the
+legacy writer or appending them again. An unchanged prepared ledger permits a retry under the
+original journal-bound writer/run identity; a changed ledger without the completion marker is
+refused. Bioactivity supersessions and their batch append share one SQLite transaction, so a crash
+or HALT after an individual supersession cannot retain a partial rules-bump result. Any unrelated
+insert, change or other drift is refused. Ordinarily an existing snapshot requires an exactly
+matching current-ledger digest. The single permitted suffix is an exact homology publication bound
+to that snapshot, its source rows, full before/after digests and authenticated publication journal;
+without that complete authentication the same ledger suffix is stale.
 
 Artifact journals bind the snapshot ID, destination directory and filenames as well as content
 hashes. Atomic directory publication can therefore leave `artifacts_pending` or `verified` state on
@@ -125,11 +129,13 @@ suffix has a committed journal hash, and every journal-committed file still exis
 Final assessment publication uses the same journal discipline with an unchanged-ledger fingerprint.
 
 A completed resume is a verification-only path. Before copying caller-facing outputs it validates
-the recorded final snapshot and current ledger, assessor parent/child lineage, registered manifest
-writes, staged and published artifact hashes, and an exact match with freshly recomputed offline
-evaluation. A crash while copying CSV or dossier outputs therefore replays the verified staged bytes
-without running the assessor again; altered evaluation, missing artifacts, unexplained ledger drift
-or a result from another final snapshot cannot be rebound as a successful resume.
+the manifest inference snapshot ID against the actual latest-pass inference sidecar and its database,
+then validates the recorded final snapshot and current ledger, assessor parent/child lineage,
+registered manifest writes, staged and published artifact hashes, and an exact match with freshly
+recomputed offline evaluation. A crash while copying CSV or dossier outputs therefore replays the
+verified staged bytes without running the assessor again; altered evaluation, missing artifacts,
+unexplained ledger drift, another valid snapshot substituted for the inference snapshot, or a result
+from another final snapshot cannot be rebound as a successful resume.
 
 Targeted re-query counters are reserved before the driver starts. Once a transport outcome may be
 uncertain, resume never invokes that driver again; only a known unissued or safely retryable state

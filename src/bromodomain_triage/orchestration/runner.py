@@ -938,7 +938,19 @@ def _cached_requery_driver(
 def _support_claims_from_matches(
     path: Path, *, motif_library_version: str,
 ) -> tuple[ChemotypeSupport, ...]:
-    """Derive support only from cited associations in the actual match artifact."""
+    """Derive cited support, rejecting malformed nested match content."""
+    try:
+        return _support_claims_from_match_rows(
+            path, motif_library_version=motif_library_version,
+        )
+    except (AttributeError, KeyError, TypeError) as exc:
+        raise ValueError("match artefact is malformed for chemotype support") from exc
+
+
+def _support_claims_from_match_rows(
+    path: Path, *, motif_library_version: str,
+) -> tuple[ChemotypeSupport, ...]:
+    """Read only associations and evidence citations from the actual artifact."""
     grouped: dict[tuple[str, str, str], dict[str, dict[str, str]]] = {}
     for match in _load_match_rows_for_orchestration(path).values():
         library_version = str(match["library_version"])
@@ -1384,6 +1396,14 @@ def run_orchestrated(
         if store.manifest.status == "cap_reached":
             raise CapReachedError("run has already reached a feedback cap")
         if store.manifest.status == "completed":
+            inference_database = store.root / "snapshots" / (
+                "inference.sqlite" if store.manifest.inference_reruns_used == 0
+                else f"inference-rerun-{store.manifest.inference_reruns_used}.sqlite"
+            )
+            inference_snapshot = _snapshot_from_sidecar(inference_database)
+            if store.manifest.inference_snapshot_id != inference_snapshot.snapshot_id:
+                raise ResumeError("completed resume inference snapshot differs from its sidecar")
+            verify_snapshot(inference_snapshot, input_paths=input_paths)
             final_snapshot = _snapshot_from_sidecar(store.root / "snapshots" / "final.sqlite")
             if store.manifest.final_snapshot_id != final_snapshot.snapshot_id:
                 raise ResumeError("completed resume final snapshot differs from the manifest")

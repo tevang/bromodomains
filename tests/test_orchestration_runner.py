@@ -14,12 +14,21 @@ from types import SimpleNamespace
 
 import pytest
 
-from bromodomain_triage.ledger import Ledger
+from bromodomain_triage.ledger import Ledger, init_db
+from bromodomain_triage.ledger.errors import LedgerError
+from bromodomain_triage.bioactivity.ledger_writer import LedgerSession
 from bromodomain_triage.orchestration import runner
 from bromodomain_triage.orchestration.conflicts import apply_decision
-from bromodomain_triage.orchestration.errors import AuthorizationError, PublicationError, ResumeError
+from bromodomain_triage.orchestration.errors import (
+    AuthorizationError, OrchestrationError, PublicationError, ResumeError,
+)
+from bromodomain_triage.orchestration.inference import (
+    homology_inference as real_homology_inference,
+)
 from bromodomain_triage.orchestration.acquisition import (
-    bioactivity_target_candidates, target_scope_from_seed,
+    bioactivity_target_candidates,
+    cached_bioactivity_candidates as real_cached_bioactivity_candidates,
+    target_scope_from_seed,
 )
 from bromodomain_triage.orchestration.feedback import FeedbackController
 from bromodomain_triage.orchestration.models import (
@@ -63,8 +72,11 @@ class RunnerHarness:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, run_id="runner-crash",
         groups: DomainGroupMap | None = None, target_scope=None,
         requery_cap=0, inference_rerun_cap=0, query_scope=None,
+        ledger_path: Path | None = None, registry_path: Path | None = None,
     ) -> None:
         self.root = tmp_path / "runs"
+        self.ledger_path = ledger_path
+        self.registry_path = registry_path
         self.run_id = run_id
         self.target_scope = target_scope or scope()
         self.groups = groups or DomainGroupMap(
@@ -93,6 +105,7 @@ class RunnerHarness:
         self.claims = ()
         self.calls = Counter()
         self.custom_bioactivity = None
+        self.real_cached_bioactivity = False
         self.custom_homology = None
         self.driver = None
         monkeypatch.setattr(runner, "load_seed", lambda _path: self.seed)
@@ -131,14 +144,19 @@ class RunnerHarness:
             self.calls["structure"] += 1
             return empty("cached-structure-acquisition", "pdb", target_scope)
 
-        def bioactivity(source, _path, *, target_scope, **kwargs):
+        def bioactivity(source, path, *, target_scope, **kwargs):
             self.calls["bioactivity"] += 1
             if self.custom_bioactivity is not None:
                 return self.custom_bioactivity(source, target_scope, **kwargs)
-            return empty(
-                "cached-bioactivity-acquisition", source, target_scope,
-                proof="curated-group:" in target_scope.scope_id and ":B" in target_scope.scope_id,
-            )
+            if self.real_cached_bioactivity:
+                # The runner itself chooses these proof arguments. Never infer
+                # coverage from a test scope name or manufacture a proof hash.
+                assert kwargs["ledgered_active_only"] is True
+                assert kwargs["coverage_proof"] is (kwargs["domain_group"] is not None)
+                return real_cached_bioactivity_candidates(
+                    source, path, target_scope=target_scope, **kwargs,
+                )
+            return empty("cached-bioactivity-acquisition", source, target_scope)
 
         monkeypatch.setattr(runner, "cached_structure_candidates", structure)
         monkeypatch.setattr(runner, "cached_bioactivity_candidates", bioactivity)
@@ -212,6 +230,7 @@ class RunnerHarness:
 
         def assessor(snapshot, _inputs, _paths, report_holder):
             def assess(payload, context):
+                self.calls["assessor"] += 1
                 assert payload["snapshot"] is snapshot
                 assert payload["snapshot_id"] == snapshot.snapshot_id
                 outputs = []
@@ -235,6 +254,7 @@ class RunnerHarness:
             csv_path=output / "hit_triage_report.csv",
             dossier_path=output / "hit_triage_dossier.md",
             resume=resume, requery_driver=self.driver,
+            ledger_path=self.ledger_path, registry_path=self.registry_path,
         )
 
     def store(self):
@@ -243,6 +263,269 @@ class RunnerHarness:
             root=self.root, run_id=self.run_id,
             registry_fingerprint=registry.fingerprint,
         )
+
+
+class _InjectedWriterCrash(BaseException):
+    """A BaseException fault that bypasses Supervisor's ordinary-error capture."""
+
+
+def _replacement_bioactivity_setup(tmp_path: Path):
+    seed = make_bioactivity_seed()
+    target_scope = target_scope_from_seed(seed, accessions={"O60885"})
+    acquired = bioactivity_target_candidates(
+        "chembl", "O60885", seed=seed, target_scope=target_scope,
+        staging_dir=tmp_path / "mining", sleep=lambda _seconds: None,
+        request=fake_request, retrieval_date="2026-10-31",
+        retrieved_at="2026-10-31T00:00:00+00:00",
+    )
+    first = dict(acquired.candidates[0])
+    first.update({
+        "assay_description": "BRD4-BD1 curated assay", "source_record_id": "fixture-replacement-1",
+        "classification": "active", "normalised_pactivity": 8.0,
+        "reported_value": "10", "reported_relation": "=", "reported_units": "nM",
+        "rejection_reason": None, "ledger_status": "written",
+    })
+    second = dict(first, source_record_id="fixture-replacement-2")
+    appended = dict(first, source_record_id="fixture-new-append")
+    return seed, target_scope, acquired, (first, second, appended)
+
+
+@pytest.mark.parametrize("fault", ["before_writer", "hard_crash", "ledger_error"])
+def test_real_runner_bioactivity_supersede_append_is_exactly_once(
+    tmp_path, monkeypatch, fault,
+):
+    seed, target_scope, acquired, records = _replacement_bioactivity_setup(tmp_path)
+    ledger_path = tmp_path / "old-rules-ledger.sqlite"
+    registry_path = tmp_path / "old-rules-registry.sqlite"
+    with LedgerSession(
+        ledger_path=ledger_path, registry_path=registry_path, seed=seed,
+        run_id="legacy-old-rules", rules_version="pactivity_v0",
+    ) as session:
+        original = session.write_bioactivity_rows([dict(records[0]), dict(records[1])])
+    assert len(original.written_ids) == 2
+    with Ledger(ledger_path) as ledger:
+        before_fault = ledger.query(include_superseded=True)
+        old_live_ids = {row["id"] for row in ledger.query()}
+
+    harness = RunnerHarness(
+        tmp_path, monkeypatch, run_id=f"bioactivity-atomic-{fault}",
+        target_scope=target_scope, ledger_path=ledger_path, registry_path=registry_path,
+    )
+    harness.seed = seed
+
+    def replacements(source, candidate_scope, **_kwargs):
+        assert source == "chembl"
+        return replace(
+            acquired, tool="cached-bioactivity-acquisition", target_scope=candidate_scope,
+            candidates=tuple(dict(record) for record in records),
+            coverage=(replace(acquired.coverage[0], record_count=len(records)),),
+            content_fingerprint="",
+        )
+
+    harness.custom_bioactivity = replacements
+    from bromodomain_triage.orchestration import publication
+    original_candidate_writer = publication.publish_bioactivity_candidates
+    original_supersede = Ledger.supersede
+    adapter_calls = []
+    writer_calls = []
+    writer_run_ids = []
+    injected = {"value": True}
+
+    def candidate_writer(*args, **kwargs):
+        adapter_calls.append(True)
+        if fault == "before_writer" and injected["value"]:
+            injected["value"] = False
+            raise _InjectedWriterCrash("prepared journal before bioactivity writer entry")
+        writer_calls.append(True)
+        writer_run_ids.append(kwargs["run_id"])
+        return original_candidate_writer(*args, **kwargs)
+
+    def fail_after_first_supersede(self, row_id, new_row, *, allow_key_change=False):
+        new_id = original_supersede(
+            self, row_id, new_row, allow_key_change=allow_key_change,
+        )
+        if self._path == ledger_path and injected["value"]:
+            injected["value"] = False
+            if fault == "hard_crash":
+                raise _InjectedWriterCrash("hard crash after first supersede before batch append")
+            raise LedgerError("injected writer HALT after first supersede before batch append")
+        return new_id
+
+    monkeypatch.setattr(publication, "publish_bioactivity_candidates", candidate_writer)
+    if fault != "before_writer":
+        monkeypatch.setattr(Ledger, "supersede", fail_after_first_supersede)
+
+    if fault == "ledger_error":
+        with pytest.raises(OrchestrationError, match="completed barrier"):
+            harness.run()
+    else:
+        with pytest.raises(_InjectedWriterCrash):
+            harness.run()
+    assert harness.calls["assessor"] == 0
+    with Ledger(ledger_path) as ledger:
+        assert ledger.query(include_superseded=True) == before_fault
+    store = harness.store()
+    prepared = [
+        document for _path, document in runner._journal_documents(store.root / "journals")
+        if document.get("state") == "prepared"
+        and document.get("idempotency_key", {}).get("batch_id") == acquired.batch_id
+    ]
+    assert len(prepared) == 1
+    assert "ledger_before" in prepared[0]
+    assert prepared[0].get("writer_completed") is not True
+    assert "after first supersede" in prepared[0]["error"] or "before bioactivity writer" in prepared[0]["error"]
+
+    result = harness.run(resume=True)
+    assert result.manifest.status == "completed"
+    assert harness.calls["assessor"] == 1
+    assert len(adapter_calls) == 2
+    assert len(writer_calls) == (1 if fault == "before_writer" else 2)
+    assert len(set(writer_run_ids)) == 1
+    assert writer_run_ids[-1] == prepared[0]["idempotency_key"]["child_run_id"]
+    assessment = [child for child in result.manifest.child_runs if child.phase == "assessment"]
+    assert [(child.status, child.attempt) for child in assessment] == [("completed", 1)]
+
+    with Ledger(ledger_path) as ledger:
+        history = ledger.query(include_superseded=True)
+        live = ledger.query()
+        assert len(history) == 5
+        assert len(live) == 3
+        new_rows = [row for row in history if row["run_id"] != "legacy-old-rules"]
+        assert len(new_rows) == 3
+        assert {row["provenance_ref"] for row in new_rows} == {
+            "fixture-replacement-1", "fixture-replacement-2", "fixture-new-append",
+        }
+        replacements_by_old = {
+            row["id"]: row["superseded_by"] for row in history if row["id"] in old_live_ids
+        }
+        assert len(set(replacements_by_old.values())) == 2
+        assert None not in replacements_by_old.values()
+        assert {row["id"] for row in new_rows}.issuperset(replacements_by_old.values())
+        validate_manifest_writes(result.manifest, ledger)
+
+    repeated = harness.run(resume=True)
+    assert repeated.manifest.logical_fingerprint == result.manifest.logical_fingerprint
+    assert harness.calls["assessor"] == 1
+    assert len(adapter_calls) == 2
+    with Ledger(ledger_path) as ledger:
+        assert ledger.query(include_superseded=True) == history
+
+
+def test_real_runner_recovers_prepared_nonempty_homology_without_writer_replay(
+    tmp_path, monkeypatch, make_row,
+):
+    from bromodomain_triage.homology.artefacts import read_jsonl, validate_transfer_record
+
+    homology_dir = Path("data/homology").resolve()
+    transfer = read_jsonl(homology_dir / "transfer_records.jsonl", validate_transfer_record)[0]
+    source = transfer["source_target"]
+    ledger_path = tmp_path / "homology-runner-ledger.sqlite"
+    init_db(ledger_path)
+    with Ledger(ledger_path) as ledger:
+        source_id = ledger.append([make_row(
+            target_domain_id=source["target_domain_id"],
+            target_sequence=source["domain_sequence"],
+            measured_on=source["target_domain_id"],
+            provenance_ref="runner-nonempty-homology-source",
+        )])[0]
+
+    harness = RunnerHarness(
+        tmp_path, monkeypatch, run_id="prepared-nonempty-homology",
+        ledger_path=ledger_path, registry_path=tmp_path / "homology-registry.sqlite",
+    )
+    harness.paths = replace(harness.paths, homology_dir=homology_dir)
+    harness.spec = replace(harness.spec, inputs={
+        **harness.spec.inputs, "homology_dir": hash_input_path(homology_dir),
+    })
+    homology_calls = []
+
+    def counted_homology(payload, context):
+        homology_calls.append(payload["snapshot_id"])
+        return real_homology_inference(payload, context)
+
+    monkeypatch.setattr(runner, "homology_inference", counted_homology)
+    original_advance = PhaseJournal.advance
+    injected = {"value": True}
+
+    def crash_after_homology_writer(self, state, **details):
+        if (
+            injected["value"] and state == "ledger_committed"
+            and self.document.get("publication_kind") == "homology"
+        ):
+            injected["value"] = False
+            raise _InjectedWriterCrash("complete homology writer before ledger_committed")
+        return original_advance(self, state, **details)
+
+    monkeypatch.setattr(PhaseJournal, "advance", crash_after_homology_writer)
+    with pytest.raises(_InjectedWriterCrash):
+        harness.run()
+    assert harness.calls["assessor"] == 0
+    assert len(homology_calls) == 1
+    with Ledger(ledger_path) as ledger:
+        after_writer = ledger.query(include_superseded=True)
+        assert len(ledger.query({"evidence_type": "inferred_by_homology"})) == 1
+        assert ledger.query({"id": source_id})[0]["superseded_by"] is None
+
+    store = harness.store()
+    journal_path = store.root / "journals" / "inference"
+    prepared = [
+        document for _path, document in runner._journal_documents(journal_path)
+        if document.get("state") == "prepared"
+        and document.get("publication_kind") == "homology"
+    ]
+    assert len(prepared) == 1
+    assert prepared[0]["writer_completed"] is True
+    assert prepared[0]["error"].startswith("_InjectedWriterCrash")
+
+    monkeypatch.setattr(PhaseJournal, "advance", original_advance)
+
+    def no_writer_replay(*_args, **_kwargs):
+        pytest.fail("journal-authenticated homology recovery replayed its writer")
+
+    monkeypatch.setattr(
+        "bromodomain_triage.orchestration.publication.write_homology_inferences",
+        no_writer_replay,
+    )
+    result = harness.run(resume=True)
+    assert result.manifest.status == "completed"
+    assert harness.calls["assessor"] == 1
+    assert len(homology_calls) == 1
+    homology_writes = [
+        write for write in result.manifest.writes
+        if write.stable_content_key["evidence_type"] == "inferred_by_homology"
+    ]
+    assert len(homology_writes) == 1
+    assert homology_writes[0].stable_content_key["target_domain_id"] == (
+        transfer["claimed_target"]["target_domain_id"]
+    )
+    journals = [
+        document for _path, document in runner._journal_documents(journal_path)
+        if document.get("publication_kind") == "homology"
+    ]
+    assert len(journals) == 1
+    assert journals[0]["state"] == "phase_committed"
+    assert journals[0]["recovered_from_prepared"] is True
+    with Ledger(ledger_path) as ledger:
+        assert ledger.query(include_superseded=True) == after_writer
+        validate_manifest_writes(result.manifest, ledger)
+
+    # Reconstruct the runner's typed inference result, not only its ledger row:
+    # this is the nonempty citation set whose terminal fingerprint is resumed.
+    reopened = harness.store()
+    snapshot = runner._snapshot_from_sidecar(reopened.root / "snapshots" / "inference.sqlite")
+    inputs = {
+        **harness.paths.as_dict(),
+        "domain_group_map": reopened.root / "inputs" / "domain_group_map.json",
+    }
+    supervisor = SimpleNamespace(store=reopened, manifest=reopened.manifest)
+    reconstructed = runner._resume_inference_results(supervisor, snapshot, inputs)
+    citations = reconstructed["homology-inference"].rows
+    assert citations == tuple(write.stable_content_key for write in homology_writes)
+    assert citations
+    repeated = harness.run(resume=True)
+    assert repeated.manifest.logical_fingerprint == result.manifest.logical_fingerprint
+    assert harness.calls["assessor"] == 1
+    assert len(homology_calls) == 1
 
 
 def test_missing_and_unregistered_initial_checkpoint_both_resume_once(tmp_path, monkeypatch):
@@ -399,7 +682,9 @@ def test_real_runner_recovers_renamed_artifacts_without_early_manifest_or_repeat
     worker_counts = dict(harness.calls)
 
     result = harness.run(resume=True)
-    assert dict(harness.calls) == worker_counts
+    expected_counts = dict(worker_counts)
+    expected_counts["assessor"] = expected_counts.get("assessor", 0) + 1
+    assert dict(harness.calls) == expected_counts
     assert result.manifest.status == "completed"
     assert "matches.jsonl" in result.manifest.artifacts
     assert json.loads(journal_path.read_text())["state"] == "phase_committed"
@@ -441,8 +726,27 @@ def test_post_assessment_publication_crash_replays_bytes_without_second_assessme
 
 
 def _feedback_setup(harness):
+    from bromodomain_triage.bioactivity.store import compile_store
+
     a = target()
     b = target("P12346")
+    # Compile one real inactive cache record for B. A remains unproven; B has a
+    # legally empty, manifest-authenticated active-evidence result.
+    _seed, _scope, acquired, _records = _replacement_bioactivity_setup(
+        harness.root.parent / "feedback-cache-source",
+    )
+    inactive = dict(acquired.candidates[0])
+    inactive.update({
+        "target_accession": "P12346", "source_record_id": "feedback-inactive-B",
+        "classification": "inactive", "ledger_status": "written",
+    })
+    cache = harness.root.parent / "feedback-chembl-cache"
+    assert compile_store([inactive], cache) == 1
+    harness.real_cached_bioactivity = True
+    harness.paths = replace(harness.paths, chembl_dir=cache)
+    harness.spec = replace(harness.spec, inputs={
+        **harness.spec.inputs, "chembl_dir": hash_input_path(cache),
+    })
     support = ChemotypeSupport(
         chemotype_id="chemotype-public-1", chemotype_version="chemotypes-v1",
         motif_library_version="motifs-v1", target_domain_id=a.target_domain_id,
@@ -515,6 +819,13 @@ def test_feedback_executes_once_and_evidence_change_drives_versioned_rerun(
     initial_counts = dict(harness.calls)
     result = harness.run(resume=True)
     assert len(requests) == 1
+    assert requests[0].domain_group == "B"
+    assert requests[0].target_scope.targets == (target("P12346"),)
+    proven_empty = [
+        record for record in result.manifest.coverage
+        if record.domain_group == "B" and record.status == "completed_empty"
+    ]
+    assert proven_empty and all(record.coverage_proof for record in proven_empty)
     assert harness.calls["chemotype"] == initial_counts["chemotype"] + 1
     assert result.manifest.requery_used == result.manifest.inference_reruns_used == 1
     assert result.manifest.feedback_terminal
@@ -592,12 +903,52 @@ def test_completed_assessment_cannot_be_rebound_to_another_snapshot(tmp_path, mo
         runner._resume_assessment_result(supervisor, other_snapshot, input_paths)
 
 
+def test_support_claims_come_directly_from_a_populated_match_artifact(tmp_path):
+    source = Path("data/chemotypes") / f"matches_{runner.FIXTURE_UNIVERSE_ID}.jsonl"
+    with source.open(encoding="utf-8") as handle:
+        populated = tmp_path / "populated-matches.jsonl"
+        populated.write_text(handle.readline(), encoding="utf-8")
+    claims = runner._support_claims_from_matches(
+        populated, motif_library_version="motifs-v1",
+    )
+    assert claims
+    assert claims == runner._support_claims_from_matches(
+        populated, motif_library_version="motifs-v1",
+    )
+    assert all(claim.support_rows for claim in claims)
+    assert all(claim.motif_library_version == "motifs-v1" for claim in claims)
+    assert all(
+        {"evidence_type", "provenance_kind", "provenance_ref", "compound_id"}.issubset(row)
+        for claim in claims for row in claim.support_rows
+    )
+
+
 def test_only_orchestration_accepts_an_empty_match_artifact(tmp_path):
     empty = tmp_path / "matches.jsonl"
     empty.write_bytes(b"")
     assert runner._load_match_rows_for_orchestration(empty) == {}
+    assert runner._support_claims_from_matches(
+        empty, motif_library_version="motifs-v1",
+    ) == ()
     with pytest.raises(ValueError, match="match artefact is empty"):
         runner.load_match_rows(empty)
+
+
+@pytest.mark.parametrize("payload", [
+    "{",
+    json.dumps({
+        "compound_id": "C", "library_version": "2", "census_date": "2026-10-31",
+        "census_fingerprint": "f", "motifs": [{"motif_id": "m"}],
+        "sets": {"chembl": {"containment": {"hits": [{"associations": [{
+            "target_domain_id": "P12345:1-4", "evidence_refs": [None],
+        }]}]}}},
+    }) + "\n",
+])
+def test_support_claims_reject_malformed_match_artifacts(tmp_path, payload):
+    path = tmp_path / "malformed-matches.jsonl"
+    path.write_text(payload)
+    with pytest.raises(ValueError):
+        runner._support_claims_from_matches(path, motif_library_version="motifs-v1")
 
 
 @pytest.mark.parametrize("payload", ["[]", "1", '"journal"', "{"])
@@ -649,6 +1000,18 @@ def test_completed_resume_revalidates_evaluation_artifacts_lineage_and_ledger(
     with pytest.raises(ResumeError, match="final snapshot differs"):
         harness.run(resume=True)
     harness.store().update_manifest(final_snapshot_id=completed.manifest.final_snapshot_id)
+
+    # Another genuine snapshot ID is not interchangeable with the authenticated
+    # inference sidecar, even though its syntax and identity digest are valid.
+    assert completed.manifest.inference_snapshot_id != completed.manifest.final_snapshot_id
+    harness.store().update_manifest(
+        inference_snapshot_id=completed.manifest.final_snapshot_id,
+    )
+    with pytest.raises(ResumeError, match="inference snapshot differs"):
+        harness.run(resume=True)
+    harness.store().update_manifest(
+        inference_snapshot_id=completed.manifest.inference_snapshot_id,
+    )
 
     # A valid completed resume remains a no-op after every prior state is restored.
     resumed = harness.run(resume=True)

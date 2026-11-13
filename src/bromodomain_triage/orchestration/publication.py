@@ -104,6 +104,13 @@ class PhaseJournal:
         self._document.update(details)
         self._save()
 
+    def mark_writer_complete(self) -> None:
+        """Authenticate that the complete writer returned before journaling."""
+        if self.state != "prepared" or "ledger_before" not in self._document:
+            raise PublicationError("writer completion requires a prepared ledger operation")
+        self._document["writer_completed"] = True
+        self._save()
+
     def advance(self, state: str, **details: object) -> None:
         if state not in _PHASES:
             raise PublicationError(f"unknown phase journal state {state!r}")
@@ -448,6 +455,7 @@ class CurationWriteCoordinator:
                         report = publish_bioactivity_candidates(
                             batch, ledger, registry, seed=self.seed, run_id=child_run_id
                         )
+                    journal.mark_writer_complete()
                     history = {
                         row["id"]: row for row in ledger.query(include_superseded=True)
                     }
@@ -517,6 +525,7 @@ class CurationWriteCoordinator:
                         artifact_writer=artifact_writer, ledger_before=ledger_before,
                     )
                     written_ids = ledger.append(rows) if rows else []
+                    journal.mark_writer_complete()
                     history = {row["id"]: row for row in ledger.query(include_superseded=True)}
                     writes = tuple(
                         WriteRecord(
@@ -579,6 +588,7 @@ class CurationWriteCoordinator:
                         extra_identity={"batch_id": prepared.batch.batch_id},
                     )
                     report = publish_screen_batch(prepared, ledger, registry)
+                    journal.mark_writer_complete()
                     history = {row["id"]: row for row in ledger.query(include_superseded=True)}
                     writes = tuple(
                         WriteRecord(
@@ -677,6 +687,7 @@ class CurationWriteCoordinator:
         supersession_lineage: Mapping[str, Sequence[Mapping[str, str]]] | None = None,
         ledger_before: str | None = None,
     ) -> PublicationOutcome:
+        journal.mark_writer_complete()
         with Ledger(self.ledger_path) as ledger:
             ledger_before = ledger_before or ledger_state_fingerprint(ledger)
             outcome = _publication_outcome(
@@ -727,6 +738,21 @@ class CurationWriteCoordinator:
                 raise PublicationError("inference publication lacks its typed result/destination")
             writer = atomic_artifact_writer(result, destination)
         bind_artifact_journal(journal, writer)
+        writer_child_run_id = context.child_run_id
+        if journal.state == "prepared" and "idempotency_key" in journal.document:
+            identity = journal.document["idempotency_key"]
+            if (
+                not isinstance(identity, Mapping)
+                or not isinstance(identity.get("child_run_id"), str)
+                or not identity["child_run_id"]
+                or not isinstance(identity.get("operation"), str)
+                or not identity["operation"]
+            ):
+                raise PublicationError("prepared journal has an invalid writer identity")
+            # A rollback retry gets a fresh supervisor/child trace, but it must
+            # reuse the original writer/run identity already bound in the
+            # journal. Rebinding would weaken exactly-once operation identity.
+            writer_child_run_id = identity["child_run_id"]
         if journal.state != "prepared" or self._recover_prepared(journal):
             # A journal-authenticated append is never followed by another writer
             # invocation, even when the supervisor allocates a recovery child.
@@ -735,30 +761,30 @@ class CurationWriteCoordinator:
             try:
                 if kind == "homology":
                     outcome = self.publish_homology(
-                        payload["result"], child_run_id=context.child_run_id, journal=journal,
+                        payload["result"], child_run_id=writer_child_run_id, journal=journal,
                         artifact_destination=Path(str(payload["artifact_destination"])),
                     )
                 elif kind == "derived":
                     outcome = self.publish_derived(
-                        payload["result"], child_run_id=context.child_run_id, journal=journal,
+                        payload["result"], child_run_id=writer_child_run_id, journal=journal,
                         artifact_destination=Path(str(payload["artifact_destination"])),
                     )
                 elif kind == "decision":
                     outcome = self.apply_curator_decision(
-                        payload["decision"], child_run_id=context.child_run_id, journal=journal,
+                        payload["decision"], child_run_id=writer_child_run_id, journal=journal,
                     )
                 elif kind == "correction":
                     outcome = self.apply_observation_correction(
-                        payload["correction"], child_run_id=context.child_run_id, journal=journal,
+                        payload["correction"], child_run_id=writer_child_run_id, journal=journal,
                         decision=payload.get("decision"),
                     )
                 elif kind == "prepared_inhouse":
                     outcome = self.publish_prepared_inhouse(
-                        payload["prepared"], child_run_id=context.child_run_id, journal=journal,
+                        payload["prepared"], child_run_id=writer_child_run_id, journal=journal,
                     )
                 elif kind == "candidate":
                     outcome = self.publish_candidate(
-                        payload["batch"], child_run_id=context.child_run_id, journal=journal,
+                        payload["batch"], child_run_id=writer_child_run_id, journal=journal,
                     )
                 else:
                     raise PublicationError(f"unknown statically declared curation operation {kind!r}")
@@ -823,6 +849,7 @@ class CurationWriteCoordinator:
                         report = publish_bioactivity_candidates(
                             batch, ledger, registry, seed=self.seed, run_id=child_run_id,
                         )
+                    journal.mark_writer_complete()
                     outcome = _publication_outcome(
                         ledger, written_ids=report.written_ids, before=before,
                         child_run_id=child_run_id, operation="replay",

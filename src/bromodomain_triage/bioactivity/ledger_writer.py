@@ -433,13 +433,41 @@ def write_bioactivity_rows(
     call_threshold: float = DEFAULT_CALL_THRESHOLD,
     call_comparator: str = DEFAULT_CALL_COMPARATOR,
 ) -> LedgerWriteReport:
-    """Write direct_measurement rows for mined records through the ledger.
+    """Atomically publish all supersessions and appends for one writer call.
+
+    The existing per-record reconciliation remains unchanged, but no partial
+    rules-bump result can survive a later HALT, crash or invalid batch row.
+    """
+    with ledger.atomic():
+        return _write_bioactivity_rows(
+            records, ledger, registry,
+            seed=seed, agent=agent, run_id=run_id,
+            config_hash=config_hash, code_version=code_version,
+            rules_version=rules_version, call_threshold=call_threshold,
+            call_comparator=call_comparator,
+        )
+
+
+def _write_bioactivity_rows(
+    records: Sequence[Mapping[str, object]],
+    ledger: Ledger,
+    registry: CompoundRegistry,
+    *,
+    seed: TargetSeed | None = None,
+    agent: str = AGENT,
+    run_id: str,
+    config_hash: str | None = None,
+    code_version: str | None = None,
+    rules_version: str = PACTIVITY_RULES_VERSION,
+    call_threshold: float = DEFAULT_CALL_THRESHOLD,
+    call_comparator: str = DEFAULT_CALL_COMPARATOR,
+) -> LedgerWriteReport:
+    """Reconcile direct_measurement rows inside the caller's transaction.
 
     Rows are validated by the canonical ledger write path (archived
-    ``validate_row`` — appended batches fail atomically listing every
-    violation; per-row supersessions are their own ledger transactions
-    and run before the batch append). Every record's ``ledger_status``
-    is stamped (the committed store's statuses stay factual):
+    ``validate_row``). Supersessions and the final batch append join the
+    enclosing atomic operation. Every record's ``ledger_status`` is stamped
+    (the committed store's statuses stay factual):
     ``written``, ``skipped:classification_no_threshold |
     no_definitive_call | no_smiles | uncuratable_smiles |
     already_ledgered | superseded | unseeded_accession``, or
