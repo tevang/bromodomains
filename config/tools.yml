@@ -1,0 +1,146 @@
+{
+  "schema_version": 1,
+  "registry_version": "orchestration-tools.v1",
+  "tools": [
+    {
+      "name": "cached-structure-acquisition",
+      "adapter": "cached_structure",
+      "adapter_version": "1.0.0",
+      "phase": "acquisition",
+      "input_schema": "orchestration.cached-store-input.v1",
+      "output_schema": "orchestration.candidate-batch.v1",
+      "egress": false,
+      "parallel_safe": true
+    },
+    {
+      "name": "structure-entry-acquisition",
+      "adapter": "structure_entry",
+      "adapter_version": "2.0.0",
+      "phase": "acquisition",
+      "input_schema": "orchestration.structure-entry-input.v2",
+      "output_schema": "orchestration.candidate-batch.v1",
+      "egress": true,
+      "parallel_safe": true
+    },
+    {
+      "name": "cached-bioactivity-acquisition",
+      "adapter": "cached_bioactivity",
+      "adapter_version": "1.0.0",
+      "phase": "acquisition",
+      "input_schema": "orchestration.cached-store-input.v1",
+      "output_schema": "orchestration.candidate-batch.v1",
+      "egress": false,
+      "parallel_safe": true
+    },
+    {
+      "name": "bioactivity-target-acquisition",
+      "adapter": "bioactivity_target",
+      "adapter_version": "1.0.0",
+      "phase": "acquisition",
+      "input_schema": "orchestration.bioactivity-target-input.v1",
+      "output_schema": "orchestration.candidate-batch.v1",
+      "egress": true,
+      "parallel_safe": true
+    },
+    {
+      "name": "targeted-requery-acquisition",
+      "adapter": "targeted_requery",
+      "adapter_version": "1.0.0",
+      "phase": "acquisition",
+      "input_schema": "orchestration.requery-request.v1",
+      "output_schema": "orchestration.candidate-batch.v1",
+      "egress": true,
+      "parallel_safe": true
+    },
+    {
+      "name": "cached-observation-acquisition",
+      "adapter": "cached_observations",
+      "adapter_version": "1.0.0",
+      "phase": "acquisition",
+      "input_schema": "orchestration.cached-observation-input.v1",
+      "output_schema": "orchestration.candidate-batch.v1",
+      "egress": false,
+      "parallel_safe": true
+    },
+    {
+      "name": "cached-auxiliary-acquisition",
+      "adapter": "cached_auxiliary",
+      "adapter_version": "1.0.0",
+      "phase": "acquisition",
+      "input_schema": "orchestration.cached-auxiliary-input.v1",
+      "output_schema": "orchestration.candidate-batch.v1",
+      "egress": false,
+      "parallel_safe": true
+    },
+    {
+      "name": "inhouse-candidate-preparation",
+      "adapter": "inhouse_prepare",
+      "adapter_version": "1.0.0",
+      "phase": "acquisition",
+      "input_schema": "orchestration.inhouse-preparation-input.v1",
+      "output_schema": "orchestration.candidate-batch.v1",
+      "egress": false,
+      "parallel_safe": false
+    },
+    {
+      "name": "curation-write-coordinator",
+      "adapter": "curation_write",
+      "adapter_version": "1.0.0",
+      "phase": "curation",
+      "input_schema": "orchestration.candidate-batch.v1",
+      "output_schema": "orchestration.write-record.v1",
+      "egress": false,
+      "parallel_safe": false
+    },
+    {
+      "name": "curated-feedback-planner",
+      "adapter": "feedback_planner",
+      "adapter_version": "1.0.0",
+      "phase": "feedback",
+      "input_schema": "orchestration.feedback-plan-input.v1",
+      "output_schema": "orchestration.feedback-plan.v1",
+      "egress": false,
+      "parallel_safe": true
+    },
+    {
+      "name": "chemotype-inference",
+      "adapter": "chemotype_inference",
+      "adapter_version": "1.0.0",
+      "phase": "inference",
+      "input_schema": "orchestration.evidence-snapshot.v1",
+      "output_schema": "orchestration.inference-result.v1",
+      "egress": false,
+      "parallel_safe": true
+    },
+    {
+      "name": "homology-inference",
+      "adapter": "homology_inference",
+      "adapter_version": "1.0.0",
+      "phase": "inference",
+      "input_schema": "orchestration.evidence-snapshot.v1",
+      "output_schema": "orchestration.inference-result.v1",
+      "egress": false,
+      "parallel_safe": true
+    },
+    {
+      "name": "promiscuity-inference",
+      "adapter": "promiscuity_inference",
+      "adapter_version": "1.0.0",
+      "phase": "inference",
+      "input_schema": "orchestration.evidence-snapshot.v1",
+      "output_schema": "orchestration.inference-result.v1",
+      "egress": false,
+      "parallel_safe": true
+    },
+    {
+      "name": "triage-assessor",
+      "adapter": "triage_assessor",
+      "adapter_version": "1.0.0",
+      "phase": "assessment",
+      "input_schema": "orchestration.final-assessment-input.v1",
+      "output_schema": "orchestration.assessment-artifacts.v1",
+      "egress": false,
+      "parallel_safe": false
+    }
+  ]
+}

@@ -35,7 +35,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from bromodomain_triage.chemistry import CompoundRegistry
+from bromodomain_triage.chemistry.standardise import standardise_structure
 from bromodomain_triage.ledger import Ledger
+from bromodomain_triage.ledger.errors import LedgerError
 from bromodomain_triage.targets.seed import TargetSeed, load_seed
 
 #: Agent identity recorded on this capability's ledger rows.
@@ -117,51 +119,88 @@ def write_structural_pose_rows(
                 "provenance_kind": PROVENANCE_KIND,
                 "provenance_ref": provenance_ref,
                 "evidence_type": EVIDENCE_TYPE,
-            }
+            },
+            include_superseded=True,
         )
-        if existing:
-            _skip("already_ledgered")
-            continue
-        compound_id = registry.curate(
-            str(smiles),
-            source_kind="pdb",
-            library_or_catalogue=f"PDB/CCD:{record['ccd']}",
-            note=f"pdb_id={record['pdb_id']}",
+        current = [row for row in existing if row.get("superseded_by") is None]
+        if len(current) > 1:
+            raise LedgerError(f"{provenance_ref}: ambiguous current structural-pose history")
+        # Registry curation and deterministic row construction normally happen
+        # only for a new assertion.  With history present, standardisation is a
+        # pure equivalent for checking whether replay is stale or contradictory;
+        # it must not create aliases merely to inspect an existing row.
+        compound_id = (
+            standardise_structure(str(smiles)).inchikey if existing else registry.curate(
+                str(smiles),
+                source_kind="pdb",
+                library_or_catalogue=f"PDB/CCD:{record['ccd']}",
+                note=f"pdb_id={record['pdb_id']}",
+            )
         )
         kac_asn = record.get("contacts_kac_asn")
         kac_asn_token = (
             str(kac_asn).lower() if kac_asn is not None else "undetected"
         )
-        rows.append(
-            {
-                "compound_id": compound_id,
-                "target_domain_id": str(record["target_domain_id"]),
-                "target_sequence": domain.domain_sequence,
-                "assay_method": ASSAY_METHOD,
-                "assay_observable": ASSAY_OBSERVABLE,
-                "outcome": OUTCOME,
-                "measured_on": str(record["target_domain_id"]),
-                "evidence_type": EVIDENCE_TYPE,
-                "confidence_reason": (
-                    "direct crystallographic observation of the ligand"
-                    " bound to the seeded bromodomain in PDB entry"
-                    f" {record['pdb_id']}; contacts mapped to UniProt"
-                    " numbering via struct_ref_seq"
-                ),
-                "provenance_kind": PROVENANCE_KIND,
-                "provenance_ref": provenance_ref,
-                "infra_note": (
-                    f"contacts={record['contact_count']}"
-                    f" kac_asn={kac_asn_token}"
-                    f" campaign={record.get('campaign') or 'none'}"
-                    f" ccd={record['ccd']}"
-                ),
-                "agent": agent,
-                "run_id": run_id,
-                "config_hash": config_hash,
-                "code_version": code_version,
-            }
-        )
+        row = {
+            "compound_id": compound_id,
+            "target_domain_id": str(record["target_domain_id"]),
+            "target_sequence": domain.domain_sequence,
+            "assay_method": ASSAY_METHOD,
+            "assay_observable": ASSAY_OBSERVABLE,
+            "outcome": OUTCOME,
+            "measured_on": str(record["target_domain_id"]),
+            "evidence_type": EVIDENCE_TYPE,
+            "confidence_reason": (
+                "direct crystallographic observation of the ligand"
+                " bound to the seeded bromodomain in PDB entry"
+                f" {record['pdb_id']}; contacts mapped to UniProt"
+                " numbering via struct_ref_seq"
+            ),
+            "provenance_kind": PROVENANCE_KIND,
+            "provenance_ref": provenance_ref,
+            "infra_note": (
+                f"contacts={record['contact_count']}"
+                f" kac_asn={kac_asn_token}"
+                f" campaign={record.get('campaign') or 'none'}"
+                f" ccd={record['ccd']}"
+            ),
+            "agent": agent,
+            "run_id": run_id,
+            "config_hash": config_hash,
+            "code_version": code_version,
+        }
+        if existing:
+            comparable = (
+                "compound_id", "target_domain_id", "target_sequence", "assay_method",
+                "assay_observable", "outcome", "measured_on", "evidence_type",
+                "confidence_reason", "provenance_kind", "provenance_ref", "infra_note",
+            )
+
+            def same_observation(stored):
+                return all(stored.get(field) == row[field] for field in comparable)
+
+            if current and same_observation(current[0]):
+                _skip("already_ledgered")
+                continue
+            if any(same_observation(stored) for stored in existing):
+                # The exact stale candidate remains in history. Never resurrect
+                # it beside an authorised correction, whether a current successor
+                # is visible in this provenance query or its key was corrected.
+                _skip("superseded" if not current else "corrected_current_present")
+                continue
+            if current and current[0].get("run_id") == run_id:
+                # Multiple deposited ligand instances can intentionally share the
+                # stable PDB/CCD/chain citation key while differing in contacts or
+                # standardised identity (for example 22HA/A1FFR/A and 6FIC/DKH/T).
+                # A current row written by this same replay has first-record-wins
+                # legacy semantics. A differing pre-existing/corrected current row
+                # remains contradictory and is never silently reconciled away.
+                _skip("already_ledgered")
+                continue
+            raise LedgerError(
+                f"{provenance_ref}: existing structural-pose history contradicts replay content"
+            )
+        rows.append(row)
     if rows:
         report.written_ids = ledger.append(rows)
     return report

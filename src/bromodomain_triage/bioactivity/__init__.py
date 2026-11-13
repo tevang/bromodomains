@@ -31,7 +31,10 @@ from bromodomain_triage.bioactivity.ledger_writer import (
 from bromodomain_triage.bioactivity.miner import (
     MINER_AGENT,
     MINER_RULE_FINGERPRINT,
+    BioactivityCandidateBatch,
+    disambiguate_cross_shard_records,
     mine_bioactivity_dbs,
+    retrieve_bioactivity_candidates,
 )
 from bromodomain_triage.bioactivity.pactivity import (
     DEFAULT_CALL_COMPARATOR,
@@ -52,6 +55,7 @@ from bromodomain_triage.bioactivity.store import (
 __all__ = [
     "AGENT",
     "AnchorMismatchError",
+    "BioactivityCandidateBatch",
     "BioactivityMiningError",
     "DEFAULT_CALL_COMPARATOR",
     "DEFAULT_CALL_THRESHOLD",
@@ -67,10 +71,12 @@ __all__ = [
     "SourceNotFoundError",
     "StoreValidationError",
     "compile_store",
+    "disambiguate_cross_shard_records",
     "mine_bioactivity_dbs",
     "normalise_pactivity",
     "outcome_call",
     "read_records",
+    "retrieve_bioactivity_candidates",
     "validate_records",
     "write_bioactivity_rows",
 ]

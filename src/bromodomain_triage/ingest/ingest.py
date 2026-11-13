@@ -405,64 +405,45 @@ def _observation_rows(
     return rows
 
 
-def ingest_screen(
-    batch: ScreenBatch,
-    ledger: Ledger,
-    registry: CompoundRegistry,
-    seed: TargetSeed | None = None,
-) -> IngestReport:
-    """Ingest one screening campaign batch into registry and ledger.
+@dataclass(frozen=True)
+class PreparedScreenBatch:
+    """Candidate-only, fully validated in-house batch with no ledger authority."""
 
-    See the module docstring for the full contract. Unknown/ambiguous
-    targets, malformed observations, and re-ingestion of an existing
-    batch id fail loudly before any registry or ledger write; ledger
-    rows are appended in a single atomic transaction (one ledger
-    transaction per batch).
+    batch: ScreenBatch
+    domain: DomainTarget
+    run_id: str
+    observations: tuple[tuple[ScreenObservation, tuple[dict[str, object], ...]], ...]
 
-    Write ordering (review finding F4, design.md risk section): every
-    observation's rows are built and validated PURELY (structure
-    standardisation computes the compound_id; the registry assigns the
-    identical id for the identical parent; and the ledger's own
-    write-path ``validate_row`` runs on each built row, violations
-    folding into a :class:`ScreenValidationError` naming plate/well)
-    before any ``curate`` call, so a malformed screen observation —
-    the row-validation case — orphans no in-house aliases in the
-    append-only registry. Registry writes then happen for the whole
-    batch, then one ledger append. The remaining orphan windows are
-    (a) a registry-side fail-closed rejection the pure pass cannot see
-    — the stereo guard, whose check belongs to ``curate`` and is not
-    duplicated here — and (b) a NON-validation ledger-append failure
-    (I/O) after the registry writes: ``Ledger.append`` re-runs the same
-    ``validate_row``, so the clean pure pass already precludes a
-    validation rejection at append time. Both windows are acceptable
-    and fail-closed: the alias is then still true
-    provenance-of-record (the structure WAS registered into the batch
-    at plate/well), an in-house alias errs on the confidentiality side,
-    and ``curate`` is idempotent on an identical provenance tuple so
-    retrying the batch registers nothing twice.
-    """
-    domain = _resolve_domain(batch, seed)
-    run_id = run_id_for_batch(batch.batch_id)
-    # include_superseded: correcting a bad ingest supersedes every row of
-    # the batch (the correction path named by BatchAlreadyIngestedError);
-    # a default query would then find nothing and a re-ingest would
-    # double-populate the ledger (review finding F1).
+    @property
+    def rows(self) -> list[dict[str, object]]:
+        return [row for _, rows in self.observations for row in rows]
+
+
+def _refuse_existing_batch(batch: ScreenBatch, run_id: str, ledger: Ledger) -> None:
+    # Full history is mandatory: a corrected batch has no current original rows
+    # but must still never be silently re-ingested alongside its correction.
     if ledger.query({"run_id": run_id}, include_superseded=True):
         raise BatchAlreadyIngestedError(batch.batch_id, run_id)
 
-    sizes = _mixture_sizes(batch)
 
-    # Pure pass: standardise, build every observation's rows and run the
-    # ledger's own write-path validate_row on them BEFORE any registry
-    # write — violations fail the batch naming plate/well with nothing
-    # registered and nothing appended.
-    prepared: list[tuple[ScreenObservation, list[dict[str, object]]]] = []
+def prepare_screen_batch(
+    batch: ScreenBatch,
+    seed: TargetSeed | None = None,
+) -> PreparedScreenBatch:
+    """Standardise and validate all candidates without a ledger or registry write.
+
+    The returned envelope carries no store handle. Every row is constructed with
+    the same chemistry/target curation inputs as legacy ingest and is validated
+    before a coordinator can perform its first registry or ledger mutation.
+    """
+    domain = _resolve_domain(batch, seed)
+    run_id = run_id_for_batch(batch.batch_id)
+    sizes = _mixture_sizes(batch)
+    prepared: list[tuple[ScreenObservation, tuple[dict[str, object], ...]]] = []
     for obs in batch.observations:
         structure = standardise_structure(obs.smiles)
         mixture_size = sizes.get(obs.mixture_id) if obs.mixture_id else None
-        obs_rows = _observation_rows(
-            batch, obs, domain, structure, run_id, mixture_size
-        )
+        obs_rows = _observation_rows(batch, obs, domain, structure, run_id, mixture_size)
         violations = [
             f"{violation} (assay_observable={row['assay_observable']!r})"
             for row in obs_rows
@@ -473,34 +454,56 @@ def ingest_screen(
                 f"{obs.well_label}: ledger row validation failed the batch"
                 " before any registry write: " + "; ".join(violations)
             )
-        prepared.append((obs, obs_rows))
+        prepared.append((obs, tuple(obs_rows)))
+    return PreparedScreenBatch(batch, domain, run_id, tuple(prepared))
 
-    # Registry pass: curate every fragment (the registry resolves the
-    # identical parent to the compound_id computed above).
+
+def publish_screen_batch(
+    prepared: PreparedScreenBatch,
+    ledger: Ledger,
+    registry: CompoundRegistry,
+) -> IngestReport:
+    """Coordinator-only curation and atomic publication of prepared candidates."""
+    _refuse_existing_batch(prepared.batch, prepared.run_id, ledger)
     compound_ids: set[str] = set()
-    for obs, _ in prepared:
+    for obs, _ in prepared.observations:
         compound_id = registry.curate(
             obs.smiles,
             source_kind="in_house",
             library_or_catalogue=obs.library,
             plate=obs.plate,
             well=obs.well,
-            note=f"in-house screen batch {batch.batch_id}",
+            note=f"in-house screen batch {prepared.batch.batch_id}",
         )
         compound_ids.add(compound_id)
-
-    rows = [row for _, obs_rows in prepared for row in obs_rows]
+    rows = prepared.rows
     row_ids = ledger.append(rows)
     counts: dict[str, int] = {}
     for row in rows:
         outcome = str(row["outcome"])
         counts[outcome] = counts.get(outcome, 0) + 1
+    batch = prepared.batch
     return IngestReport(
         batch_id=batch.batch_id,
-        run_id=run_id,
-        target_domain_id=domain.target_domain_id,
+        run_id=prepared.run_id,
+        target_domain_id=prepared.domain.target_domain_id,
         n_observations=len(batch.observations),
         n_compounds=len(compound_ids),
         row_ids=tuple(row_ids),
         outcome_counts=counts,
     )
+
+
+def ingest_screen(
+    batch: ScreenBatch,
+    ledger: Ledger,
+    registry: CompoundRegistry,
+    seed: TargetSeed | None = None,
+) -> IngestReport:
+    """Legacy preparation + curation/write wrapper (behavior unchanged)."""
+    run_id = run_id_for_batch(batch.batch_id)
+    # Preserve legacy fail-fast idempotency before chemistry work as well as the
+    # coordinator's authoritative check immediately before publication.
+    _refuse_existing_batch(batch, run_id, ledger)
+    prepared = prepare_screen_batch(batch, seed)
+    return publish_screen_batch(prepared, ledger, registry)

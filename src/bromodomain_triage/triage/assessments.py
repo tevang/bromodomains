@@ -144,14 +144,16 @@ def build_assessments(
     chembl_drift: Mapping[str, dict] | None = None,
     observations: Sequence[Mapping[str, object]] | None = None,
     availability_records: Mapping[str, Mapping[str, object]] | None = None,
+    fixture_csv: str | Path | None = None,
+    structure_store_path: str | Path | None = None,
 ) -> tuple[HitAssessment, ...]:
     """Build all eight hit assessments without network access or ledger writes."""
 
     library = library or load_library()
     seed = seed or load_seed()
-    strengths = strengths or load_disclosed_hit_strengths()
+    strengths = strengths or load_disclosed_hit_strengths(fixture_csv=fixture_csv)
     match_rows = match_rows or load_match_rows()
-    structures = structures or load_exact_structure_evidence()
+    structures = structures or load_exact_structure_evidence(fixture_csv=fixture_csv)
     chembl_lookup = chembl_lookup or load_chembl_lookup()
     chembl_drift = chembl_drift or load_chembl_drift()
     observations = list(observations) if observations is not None else read_observations()
@@ -162,7 +164,7 @@ def build_assessments(
     )
 
     assessments: list[HitAssessment] = []
-    for query in load_fixture_hits():
+    for query in (load_fixture_hits() if fixture_csv is None else load_fixture_hits(fixture_csv)):
         standardised = standardise_structure(query.smiles)
         compound_id = standardised.inchikey
         match_row = match_rows[compound_id]
@@ -177,7 +179,9 @@ def build_assessments(
         recurrence = assess_recurrence(compound_id, observations)
         alert_screen = match_alert_details(parent, parent_compound_id=compound_id)
         motifs = tuple(display_motifs(match_row["motifs"], parent, library))
-        motif_ref_map = motif_ledger_refs(motifs, library, ledger)
+        motif_ref_map = motif_ledger_refs(
+            motifs, library, ledger, structure_store_path=structure_store_path,
+        )
         motif_refs = unique_refs(
             [strength.screen_evidence_ref]
             + [ref for display in motifs for ref in motif_ref_map[display.motif_id]]

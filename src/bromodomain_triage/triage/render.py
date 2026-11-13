@@ -239,8 +239,18 @@ def _claim_citations(report: TriageReport, claim: str) -> list[str]:
     return _citation_lines(refs)
 
 
-def render_dossier(report: TriageReport) -> str:
-    """Render every evidence-facing statement with stable row content keys."""
+def render_dossier(
+    report: TriageReport,
+    *,
+    match_rows: Mapping[str, Mapping[str, object]] | None = None,
+    library=None,
+    chembl_lookup: Mapping[str, object] | None = None,
+) -> str:
+    """Render every evidence-facing statement with stable row content keys.
+
+    Orchestrated callers pass the final snapshot's already-loaded artifact set;
+    omitted arguments retain the legacy committed-input behavior.
+    """
 
     scope = report.allowed_sets
     scope_label = " + ".join(scope)
@@ -499,9 +509,9 @@ def render_dossier(report: TriageReport) -> str:
                 f"{deviation_note} |"
             )
 
-    match_rows = list(load_match_rows().values())
-    library = load_library()
-    if str(match_rows[0]["library_version"]) != str(library.version):
+    match_values = list((match_rows if match_rows is not None else load_match_rows()).values())
+    library = library or load_library()
+    if str(match_values[0]["library_version"]) != str(library.version):
         raise ValueError("rendered match/library provenance differs")
     lines.extend(
         [
@@ -518,13 +528,13 @@ def render_dossier(report: TriageReport) -> str:
             "at 298.15 K. Strength never feeds tier assignment.",
             f"- Motifs are most-specific-suppressed display labels from library v{library.version}; "
             "every label resolves to retained `contacts_kac_asn=true` store justifications.",
-            f"- Match census fingerprint: `{match_rows[0]['census_fingerprint']}`; "
+            f"- Match census fingerprint: `{match_values[0]['census_fingerprint']}`; "
             f"library version `{library.version}`; census retrieval "
-            f"date `{match_rows[0]['census_date']}`.",
+            f"date `{match_values[0]['census_date']}`.",
         ]
     )
     if "chembl" in scope:
-        chembl_lookup = load_chembl_lookup()
+        chembl_lookup = chembl_lookup or load_chembl_lookup()
         lines.append(
             "- ChEMBL compound census is pinned in "
             "`data/triage/disclosed_hit_chembl_lookup.json`; retrieval date "
@@ -542,11 +552,15 @@ def render_dossier(report: TriageReport) -> str:
 
 
 def _validate_derived_report_records(
-    report: TriageReport, csv_text: str, dossier: str
+    report: TriageReport,
+    csv_text: str,
+    dossier: str,
+    *,
+    observations: Sequence[Mapping[str, object]] | None = None,
 ) -> None:
     """Recompute chemistry/service claims and verify their rendered source IDs."""
 
-    observations = read_observations()
+    observations = list(observations) if observations is not None else read_observations()
     for assessment in report.assessments:
         expected_recurrence = assess_recurrence(assessment.compound_id, observations)
         if assessment.recurrence != expected_recurrence:
@@ -589,12 +603,22 @@ def _validate_derived_report_records(
                 raise ValueError(f"{assessment.hit}: availability source/status was not rendered: {token}")
 
 
-def render_validated_report(report: TriageReport, ledger: Ledger) -> tuple[str, str]:
+def render_validated_report(
+    report: TriageReport,
+    ledger: Ledger,
+    *,
+    match_rows: Mapping[str, Mapping[str, object]] | None = None,
+    library=None,
+    chembl_lookup: Mapping[str, object] | None = None,
+    observations: Sequence[Mapping[str, object]] | None = None,
+) -> tuple[str, str]:
     """Render first, then resolve ledger and typed derived-record claims."""
 
     csv_text = render_csv(report)
-    dossier = render_dossier(report)
-    _validate_derived_report_records(report, csv_text, dossier)
+    dossier = render_dossier(
+        report, match_rows=match_rows, library=library, chembl_lookup=chembl_lookup,
+    )
+    _validate_derived_report_records(report, csv_text, dossier, observations=observations)
     resolved = resolve_claim_citations(ledger, report.claim_refs)
     for claim, refs in report.claim_refs.items():
         for ref in refs:
@@ -611,8 +635,16 @@ def write_report(
     ledger: Ledger,
     csv_path: str | Path,
     dossier_path: str | Path,
+    *,
+    match_rows: Mapping[str, Mapping[str, object]] | None = None,
+    library=None,
+    chembl_lookup: Mapping[str, object] | None = None,
+    observations: Sequence[Mapping[str, object]] | None = None,
 ) -> tuple[Path, Path]:
-    csv_text, dossier = render_validated_report(report, ledger)
+    csv_text, dossier = render_validated_report(
+        report, ledger, match_rows=match_rows, library=library,
+        chembl_lookup=chembl_lookup, observations=observations,
+    )
     paths = (Path(csv_path), Path(dossier_path))
     for path, text in zip(paths, (csv_text, dossier)):
         path.parent.mkdir(parents=True, exist_ok=True)

@@ -102,7 +102,10 @@ from .store import (
 __all__ = [
     "MINER_AGENT",
     "MINER_RULE_FINGERPRINT",
+    "BioactivityCandidateBatch",
+    "disambiguate_cross_shard_records",
     "mine_bioactivity_dbs",
+    "retrieve_bioactivity_candidates",
 ]
 
 logger = logging.getLogger(__name__)
@@ -654,10 +657,13 @@ def mine_bioactivity_dbs(
                 if fresh:
                     query = _Query(retrieval_date=_today(), retrieved_at=_utcnow())
                     try:
-                        target_records, meta = _mine_target(
-                            source, accession, by_accession[accession], query,
-                            seed, work_dir, sleep=polite_sleep, request=request,
+                        candidate_batch = retrieve_bioactivity_candidates(
+                            source, accession, by_accession[accession], seed, work_dir,
+                            retrieval_date=query.retrieval_date,
+                            retrieved_at=query.retrieved_at,
+                            sleep=polite_sleep, request=request,
                         )
+                        target_records, meta = candidate_batch.records, candidate_batch.metadata
                     except SourceError as exc:
                         run.failed_queries[accession] = str(exc)
                         report["mapping_status"].setdefault(source, {})[
@@ -751,17 +757,10 @@ def mine_bioactivity_dbs(
             # the writer stamps the AUTHORITATIVE store_record_id; the
             # identical deterministic function on the identical ordered
             # record set keeps the compile byte-equal.
-            deduped_ids = _uniquify(
-                [
-                    str(record["source_record_id"])
-                    for _, records, _, _ in mined_targets
-                    for record in records
-                ]
-            )
-            flat = iter(deduped_ids)
-            for _, records, _, _ in mined_targets:
-                for record in records:
-                    record["source_record_id"] = next(flat)
+            disambiguate_cross_shard_records([
+                BioactivityCandidateBatch(source, accession, records, meta)
+                for accession, records, meta, _fresh in mined_targets
+            ])
             # Phase 2: ledger audit (stamps every record's factual
             # ``ledger_status``) + shard persistence, in target order.
             for accession, target_records, meta, fresh in mined_targets:
@@ -1039,6 +1038,69 @@ def _mine_target(
             **({"exact_duplicates_collapsed": collapsed} if collapsed else {}),
         }
     raise ValueError(f"unknown source {source!r}")
+
+
+@dataclass
+class BioactivityCandidateBatch:
+    """Retrieval + record-construction output; deliberately no ledger session."""
+
+    source: str
+    accession: str
+    records: list[dict]
+    metadata: dict
+
+
+def retrieve_bioactivity_candidates(
+    source: str,
+    accession: str,
+    seed_domains: list,
+    seed: TargetSeed,
+    work_dir: str | Path,
+    *,
+    retrieval_date: str | None = None,
+    retrieved_at: str | None = None,
+    sleep: Callable[[], None],
+    request: Callable[[str], bytes] | None = None,
+) -> BioactivityCandidateBatch:
+    """Run the existing paced source retrieval and pure record builders only.
+
+    This is the acquisition seam used by orchestration. It neither accepts nor
+    opens a ledger/registry session and never uses ``write_ledger=False`` as an
+    acquisition substitute. Source clients, caches, anchors and rule fingerprints
+    remain those of the legacy miner.
+    """
+    if not isinstance(source, str) or source not in SOURCES:
+        raise ValueError(f"unknown source {source!r}")
+    query = _Query(
+        retrieval_date=retrieval_date or _today(),
+        retrieved_at=retrieved_at or _utcnow(),
+    )
+    records, metadata = _mine_target(
+        source, accession, seed_domains, query, seed, Path(work_dir),
+        sleep=sleep, request=request,
+    )
+    return BioactivityCandidateBatch(source, accession, records, metadata)
+
+
+def disambiguate_cross_shard_records(
+    batches: Sequence[BioactivityCandidateBatch],
+) -> list[dict]:
+    """Apply legacy deterministic global panel-ID disambiguation before writing."""
+    # Preserve the caller's deterministic shard encounter order. The legacy
+    # wrapper supplies its existing accession order; sorting here would change
+    # which physical duplicate receives a suffixed authoritative source ID.
+    ordered = list(batches)
+    identifiers = _uniquify([
+        str(record["source_record_id"])
+        for batch in ordered for record in batch.records
+    ])
+    flat = iter(identifiers)
+    compiled: list[dict] = []
+    for batch in ordered:
+        for record in batch.records:
+            record["source_record_id"] = next(flat)
+            compiled.append(record)
+    return compiled
 
 
 def _load_cid_cache(path: Path) -> dict[int, str]:
