@@ -151,6 +151,11 @@ confidentiality, deterministic replay, and legacy scientific outputs. Public dat
 external-service availability can change, so reproducible offline acceptance uses versioned local
 inputs and fixtures rather than unconstrained live lookups.
 
+The optional explicit literature workflow, its pinned external engines, local review queue, and
+coordinator-only publication gates are documented in [`docs/literature.md`](docs/literature.md).
+It does not change the canonical assessor source universe or run without an explicit literature
+scope.
+
 See [`openspec/project.md`](openspec/project.md) for binding project conventions and
 [`bromodomain_openspec_prompts/README.md`](bromodomain_openspec_prompts/README.md) for the complete
 build order and milestone definitions.

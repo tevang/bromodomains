@@ -1,0 +1,108 @@
+"""BioMiner argument-vector invocation and bounded source-bound TSV adaptation."""
+from __future__ import annotations
+
+import subprocess
+
+import pytest
+
+from bromodomain_triage.literature.engines import BioMinerEngine
+from bromodomain_triage.literature.models import SourceDocument
+from tests.literature_helpers import (
+    manifest_for,
+    pdf_source_from,
+    write_biominer_fixture_executable,
+    write_handshake_double,
+)
+from tests.test_literature_models import source
+
+PDF = b"%PDF-1.4\n% tiny public engine-adapter fixture\n%%EOF"
+
+
+def pdf_source(content=PDF) -> SourceDocument:
+    return pdf_source_from(source().to_dict(), content)
+
+
+def test_pinned_invocation_returns_source_bound_typed_candidates_and_replays(tmp_path):
+    manifest = manifest_for(tmp_path / "engine")
+    write_biominer_fixture_executable(manifest)
+    source_doc = pdf_source()
+    engine = BioMinerEngine(manifest, tmp_path / "runs")
+    batch = engine.extract(source_doc, PDF)
+    assert batch.status == "completed"
+    extracted = batch.candidates[0]
+    assert extracted.engine_name == "BioMiner"
+    assert extracted.engine_version == "1.0.0"
+    assert extracted.engine_revision == "a" * 40
+    assert extracted.raw_input_sha256 == source_doc.content_sha256
+    assert extracted.raw_output_sha256
+    assert extracted.location.page == 1
+    assert extracted.binds_source(source_doc)
+    replay = engine.extract(source_doc, PDF)
+    assert replay.to_dict() == batch.to_dict()
+
+
+def test_xml_is_refused_without_handshake_process_or_xml_conversion(tmp_path):
+    manifest = manifest_for(tmp_path / "engine")
+    write_biominer_fixture_executable(manifest)
+    calls = []
+    engine = BioMinerEngine(
+        manifest,
+        tmp_path / "runs",
+        process_runner=lambda *args, **kwargs: calls.append(args),
+        handshake_runner=lambda *args: calls.append(args),
+    )
+    doc = source()
+    batch = engine.extract(doc, b"<article>v1</article>")
+    assert batch.status == "refused"
+    assert "requires_exact_pdf" in batch.reason
+    assert calls == []
+
+
+def test_valid_engine_zero_rows_is_completed_empty_not_failed(tmp_path):
+    manifest = manifest_for(tmp_path / "engine")
+    write_biominer_fixture_executable(manifest, rows=[])
+    batch = BioMinerEngine(manifest, tmp_path / "runs").extract(pdf_source(), PDF)
+    assert batch.status == "completed_empty" and batch.candidates == ()
+
+
+def test_invalid_source_location_or_response_fails_whole_batch(tmp_path):
+    manifest = manifest_for(tmp_path / "engine")
+    write_biominer_fixture_executable(manifest, rows=[{"section": "", "paragraph": "", "page": ""}])
+    batch = BioMinerEngine(manifest, tmp_path / "runs").extract(pdf_source(), PDF)
+    assert batch.status == "failed"
+    assert batch.candidates == ()
+
+
+def test_timeout_and_bounded_output_are_failed_not_empty(tmp_path):
+    manifest = manifest_for(tmp_path / "engine")
+    write_biominer_fixture_executable(manifest)
+
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(args[0], 1)
+
+    timed = BioMinerEngine(manifest, tmp_path / "timeouts", process_runner=timeout).extract(pdf_source(), PDF)
+    assert timed.status == "failed" and timed.reason == "engine_invocation_timeout"
+    tiny = BioMinerEngine(manifest, tmp_path / "bounded", output_bound=10).extract(pdf_source(), PDF)
+    assert tiny.status == "failed"
+    assert tiny.reason == "engine_tabular_output_exceeded_bound"
+
+
+def test_argument_vector_never_uses_shell(tmp_path):
+    manifest = manifest_for(tmp_path / "engine")
+    write_biominer_fixture_executable(manifest)
+    observed = {}
+    real_run = subprocess.run
+
+    def capture(argv, **kwargs):
+        observed["argv"] = argv
+        observed["shell"] = kwargs.get("shell", False)
+        kwargs.pop("output_bound")
+        kwargs.update(stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+        return real_run(argv, **kwargs)
+
+    # Capture at the process runner boundary as well as asserting list argv.
+    engine = BioMinerEngine(manifest, tmp_path / "runs", process_runner=lambda argv, **kwargs: capture(argv, shell=False, **kwargs))
+    assert engine.extract(pdf_source(), PDF).status == "completed"
+    assert isinstance(observed["argv"], list)
+    assert observed["shell"] is False
+    assert "--pdf" in observed["argv"] and ";" not in observed["argv"]

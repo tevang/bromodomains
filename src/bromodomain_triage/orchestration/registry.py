@@ -52,6 +52,7 @@ _STATIC_ADAPTERS = {
         AdapterDefinition("cached_observations", "1.0.0", "acquisition", "orchestration.cached-observation-input.v1", "orchestration.candidate-batch.v1", False, True),
         AdapterDefinition("cached_auxiliary", "1.0.0", "acquisition", "orchestration.cached-auxiliary-input.v1", "orchestration.candidate-batch.v1", False, True),
         AdapterDefinition("inhouse_prepare", "1.0.0", "acquisition", "orchestration.inhouse-preparation-input.v1", "orchestration.candidate-batch.v1", False, False),
+        AdapterDefinition("literature_acquisition", "1.0.0", "acquisition", "literature.acquisition-input.v1", "literature.candidate-batch.v1", True, False),
         AdapterDefinition("curation_write", "1.0.0", "curation", "orchestration.candidate-batch.v1", "orchestration.write-record.v1", False, False),
         AdapterDefinition("feedback_planner", "1.0.0", "feedback", "orchestration.feedback-plan-input.v1", "orchestration.feedback-plan.v1", False, True),
         AdapterDefinition("chemotype_inference", "1.0.0", "inference", "orchestration.evidence-snapshot.v1", "orchestration.inference-result.v1", False, True),
@@ -102,7 +103,14 @@ class ToolRegistry:
             raise RegistryError("tool registry requires a non-empty tools array")
         self.registry_version = document["registry_version"]
         self._document = json.loads(canonical_json(document))
-        self._fingerprint = fingerprint(self._document)
+        # Optional literature registration must not change the established
+        # canonical DAG's run/resume identity when that scope is absent.
+        canonical_document = {
+            **self._document,
+            "tools": [tool for tool in self._document["tools"] if tool["name"] != "literature-acquisition"],
+        }
+        self._fingerprint = fingerprint(canonical_document)
+        self._literature_fingerprint = fingerprint(self._document)
         self._tools: dict[str, Tool] = {}
         expected = {"name", "adapter", "adapter_version", "phase", "input_schema", "output_schema", "egress", "parallel_safe"}
         for index, raw in enumerate(document["tools"]):
@@ -140,6 +148,14 @@ class ToolRegistry:
     @property
     def fingerprint(self) -> str:
         return self._fingerprint
+
+    def fingerprint_for(self, scope: str | None = None) -> str:
+        if scope is None:
+            return self._fingerprint
+        if scope == "literature-acquisition":
+            self.resolve(scope, phase="acquisition")
+            return self._literature_fingerprint
+        raise RegistryError(f"unknown explicit tool-scope fingerprint {scope!r}")
 
     @property
     def tools(self) -> tuple[Tool, ...]:
