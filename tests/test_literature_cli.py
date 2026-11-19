@@ -209,10 +209,20 @@ def test_review_rejection_does_not_publish(tmp_path, capsys):
     pending = write_json(tmp_path / "pending.json", item_document())
     rejected = tmp_path / "rejected.json"
     common = ["--run-id", "run", "--root", str(tmp_path)]
-    code, output = invoke(capsys, [
+    review_command = [
         "review", *common, "--item", str(pending), "--output", str(rejected),
         "--decision", "rejected", "--curator", "local-curator", "--rationale", "Synthetic source interpretation rejected", "--at", AT,
+    ]
+    code, output = invoke(capsys, review_command)
+    assert code == 2 and output["status"] == "failed"
+    queue = ReviewQueue(tmp_path / "run" / "queue.jsonl")
+    assert queue.state().candidates == {} and queue.state().decisions == {}
+
+    code, queued = invoke(capsys, [
+        "queue", *common, "--doi", "10.1234/public.synthetic", "--at", AT,
     ])
+    assert code == 0 and queued["admissions"][0]["status"] == "admitted"
+    code, output = invoke(capsys, review_command)
     assert code == 0 and output["status"] == "rejected"
     code, output = invoke(capsys, ["publish", *common, "--item", str(rejected), "--started-at", AT])
     assert code == 2 and output["status"] == "failed"

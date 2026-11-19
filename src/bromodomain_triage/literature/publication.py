@@ -28,7 +28,7 @@ from .models import (
     canonical_json,
     fingerprint,
 )
-from .queue import QueueEvent, ReviewQueue
+from .queue import QueueEvent, QueueState, ReviewQueue
 from .review import ReviewDecision, ReviewEvidence
 from .structures import StandardizedStructure, StructureVerification
 from .targets import TargetAssayBinding
@@ -110,6 +110,13 @@ class LiteratureWriteCoordinator:
         self._lock = threading.Lock()
 
     @staticmethod
+    def _validate_admission(state: QueueState, presented: QueueEvent) -> None:
+        try:
+            state.admitted_paper(presented)
+        except ContractError as exc:
+            raise PublicationError("literature publication lacks valid pre-extraction paper admission") from exc
+
+    @staticmethod
     def _validate_queue(queue: ReviewQueue, item: DirectPublicationItem) -> None:
         state = queue.state()
         candidate = item.candidate
@@ -118,6 +125,7 @@ class LiteratureWriteCoordinator:
         presented = state.candidates.get(candidate.content_key)
         if presented is None or presented.logical_payload.get("candidate_fingerprint") != candidate.fingerprint:
             raise PublicationError("candidate is absent from the durable queue or its content changed")
+        LiteratureWriteCoordinator._validate_admission(state, presented)
         decision_event = state.decisions.get(candidate.content_key)
         if decision_event is None or decision_event.decision_id != item.decision.decision_id:
             raise PublicationError("publication requires the exact current durable human decision")
@@ -136,6 +144,7 @@ class LiteratureWriteCoordinator:
         presented = state.candidates.get(candidate.content_key)
         if presented is None or presented.logical_payload.get("candidate_fingerprint") != candidate.fingerprint:
             raise PublicationError("implied-inactive candidate is absent from the durable queue or changed")
+        LiteratureWriteCoordinator._validate_admission(state, presented)
         decision_event = state.decisions.get(candidate.content_key)
         if decision_event is None or decision_event.decision_id != item.decision.decision_id:
             raise PublicationError("implied-inactive publication requires its current durable human decision")
@@ -381,10 +390,12 @@ class LiteratureWriteCoordinator:
             try:
                 with Ledger(self.ledger_path) as ledger, CompoundRegistry(self.registry_path) as registry:
                     existing, current, exact_history_ids = self._stable_history(ledger, prepared)
+                    reused_rows = bool(existing)
                     fresh = "expected_row_digests" not in journal.document
                     if fresh and existing and len(existing) != len(prepared):
                         raise ResumeError("partial stable literature history requires its original prepared journal")
                     previous = journal.document.get("previous_row_digests")
+                    recorded_previous_row_digests = previous
                     if previous is None:
                         previous = {row_id: scientific_row_digest(row) for row_id, row in current.items()}
                     journal.prepare(**expected_details, previous_row_digests=previous)
@@ -473,7 +484,13 @@ class LiteratureWriteCoordinator:
                         row_ids=tuple(existing[row.stable_row_key] for row in prepared),
                         writes=tuple(writes),
                         journal_state=journal.state,
-                        replayed=bool(journal.document.get("previous_row_digests") != previous) or not fresh,
+                        replayed=(
+                            reused_rows or not fresh
+                            or bool(
+                                recorded_previous_row_digests is not None
+                                and journal.document.get("previous_row_digests") != recorded_previous_row_digests
+                            )
+                        ),
                     )
             except BaseException as exc:
                 journal.fail(exc)

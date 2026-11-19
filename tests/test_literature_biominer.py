@@ -1,11 +1,12 @@
 """BioMiner argument-vector invocation and bounded source-bound TSV adaptation."""
 from __future__ import annotations
 
+import json
 import subprocess
 
 import pytest
 
-from bromodomain_triage.literature.engines import BioMinerEngine
+from bromodomain_triage.literature.engines import BioMinerEngine, _biominer_process
 from bromodomain_triage.literature.models import SourceDocument
 from tests.literature_helpers import (
     manifest_for,
@@ -85,6 +86,59 @@ def test_timeout_and_bounded_output_are_failed_not_empty(tmp_path):
     tiny = BioMinerEngine(manifest, tmp_path / "bounded", output_bound=10).extract(pdf_source(), PDF)
     assert tiny.status == "failed"
     assert tiny.reason == "engine_tabular_output_exceeded_bound"
+
+
+def test_real_biominer_output_bound_kills_and_caps_both_pipes(tmp_path):
+    from tests.literature_helpers import receipt_for
+
+    manifest = manifest_for(tmp_path / "engine")
+    executable = manifest.executable
+    executable.parent.mkdir(parents=True, exist_ok=True)
+    receipt = receipt_for(manifest)
+    executable.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, sys\n"
+        "if sys.argv[1:] == ['--literature-engine-handshake']:\n"
+        f"    sys.stdout.write(json.dumps({receipt!r}))\n"
+        "    raise SystemExit(0)\n"
+        "for _ in range(128):\n"
+        "    os.write(1, b'x' * 65536)\n"
+        "    os.write(2, b'y' * 65536)\n",
+        encoding="utf-8",
+    )
+    executable.chmod(0o700)
+    observed = {}
+
+    def runner(argv, **kwargs):
+        completed = _biominer_process(argv, **kwargs)
+        observed["completed"] = completed
+        return completed
+
+    batch = BioMinerEngine(
+        manifest, tmp_path / "runs", output_bound=128, process_runner=runner,
+    ).extract(pdf_source(), PDF)
+    assert batch.status == "failed" and batch.reason == "engine_standard_output_exceeded_bound"
+    completed = observed["completed"]
+    assert completed.returncode != 0
+    assert len(completed.stdout) == len(completed.stderr) == 129
+    assert not (tmp_path / "runs" / batch.run_id / "engine-run.json").exists()
+
+
+def test_replay_receipt_must_match_the_exact_engine_run_id(tmp_path):
+    manifest = manifest_for(tmp_path / "engine")
+    write_biominer_fixture_executable(manifest)
+    engine = BioMinerEngine(manifest, tmp_path / "runs")
+    batch = engine.extract(pdf_source(), PDF)
+    assert batch.status == "completed"
+    receipt_path = tmp_path / "runs" / batch.run_id / "engine-run.json"
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    receipt["engine_run_id"] = "biominer-" + "0" * 24
+    assert receipt["engine_run_id"] != batch.run_id
+    receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+    rejected = engine.extract(pdf_source(), PDF)
+    assert rejected.status == "failed"
+    assert rejected.reason == "engine_run_receipt_authentication_failed"
+    assert rejected.candidates == ()
 
 
 def test_argument_vector_never_uses_shell(tmp_path):

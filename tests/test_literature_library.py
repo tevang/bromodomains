@@ -8,6 +8,7 @@ import pytest
 from bromodomain_triage.chemistry.standardise import standardise_structure
 from bromodomain_triage.ledger.schema import init_db
 from bromodomain_triage.ledger.store import Ledger
+from bromodomain_triage.literature.admission import PaperAdmissionBudget
 from bromodomain_triage.literature.library import (
     ImpliedInactiveRequest,
     ImpliedInactiveReview,
@@ -174,6 +175,7 @@ def test_implied_inactive_publication_requires_durable_review_and_uses_coordinat
     decision = review_for(inferred, citation, retraction)
     item = LibraryPublicationItem(inferred, doc, citation, retraction, decision)
     queue = ReviewQueue(tmp_path / "queue.jsonl")
+    PaperAdmissionBudget(queue).admit([doc.doi], at=AT, run_id="library-admission")
     queue.append(QueueEvent.create(
         "CandidatePresented", run_id="library-acquisition", recorded_at=AT,
         publication_id=doc.doi, candidate_key=inferred.content_key,
@@ -202,3 +204,35 @@ def test_implied_inactive_publication_requires_durable_review_and_uses_coordinat
     assert lineage["engine_name"] is None and lineage["engine_version"] is None
     assert lineage["verification_fingerprint"] == inferred.structure_verification_fingerprint
     assert queue.state().publications[inferred.content_key].logical_payload["row_count"] == 1
+
+
+def test_final_library_publication_revalidates_admission(tmp_path, monkeypatch):
+    doc = source()
+    inferred = generate_implied_inactives(request(), doc).candidates[0]
+    citation = CitationRecord.from_source(doc)
+    retraction = RetractionCheck(
+        doi=doc.doi, source_content_sha256=doc.content_sha256,
+        source_version=doc.version, endpoint="offline-cache", checked_at=AT,
+        status="no_retraction_flag_found", response_sha256=sha("retraction"),
+    )
+    decision = review_for(inferred, citation, retraction)
+    item = LibraryPublicationItem(inferred, doc, citation, retraction, decision)
+    queue = ReviewQueue(tmp_path / "queue.jsonl")
+    PaperAdmissionBudget(queue).admit([doc.doi], at=AT, run_id="library-admission")
+    queue.append(QueueEvent.create(
+        "CandidatePresented", run_id="library-acquisition", recorded_at=AT,
+        publication_id=doc.doi, candidate_key=inferred.content_key,
+        logical_payload={"candidate_fingerprint": inferred.fingerprint},
+    ))
+    assert decision.record(queue, run_id="library-review", publication_id=doc.doi)
+    invalid_state = queue.state()
+    invalid_state.admissions = {}
+    monkeypatch.setattr(queue, "state", lambda: invalid_state)
+    coordinator = LiteratureWriteCoordinator(tmp_path / "ledger.sqlite", tmp_path / "registry.sqlite")
+    with pytest.raises(PublicationError, match="pre-extraction paper admission"):
+        coordinator.publish(
+            (item,), queue, run_id="library-run", started_at=AT,
+            journal_path=tmp_path / "journal.json",
+        )
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        assert ledger.query(include_superseded=True) == []

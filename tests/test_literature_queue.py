@@ -5,6 +5,8 @@ import json
 
 import pytest
 
+from bromodomain_triage.literature.admission import PaperAdmissionBudget
+from bromodomain_triage.literature.models import ReviewBudget
 from bromodomain_triage.literature.queue import QueueEvent, ReviewQueue
 from bromodomain_triage.orchestration.errors import ContractError
 
@@ -16,7 +18,7 @@ CANDIDATE = "a" * 64
 def admission(at=AT, doi=DOI, run="run-1", status="admitted"):
     return QueueEvent.create(
         "PaperAdmission", run_id=run, recorded_at=at,
-        logical_payload={"iso_week": "2026-W01", "status": status, "budget": "review-budget.v1"},
+        logical_payload={"iso_week": "2026-W02", "status": status, "budget": "review-budget.v1"},
         publication_id=doi,
     )
 
@@ -70,6 +72,7 @@ def test_modified_history_digest_and_duplicate_event_ids_fail(tmp_path):
 def test_conflicting_candidate_events_cannot_silently_alter_state(tmp_path):
     path = tmp_path / "queue.jsonl"
     queue = ReviewQueue(path)
+    PaperAdmissionBudget(queue).admit([DOI], at=AT, run_id="admission-run")
     queue.append(presented("original"))
     before = path.read_bytes()
     with pytest.raises(ContractError, match="conflicting candidate presentation"):
@@ -77,6 +80,29 @@ def test_conflicting_candidate_events_cannot_silently_alter_state(tmp_path):
     assert path.read_bytes() == before
     with pytest.raises(ContractError, match="conflicting"):
         queue.append(presented("changed")).state()
+
+
+@pytest.mark.parametrize("deferred", [False, True], ids=["never_admitted", "review_budget_exceeded"])
+def test_presentation_refuses_unadmitted_and_deferred_papers(tmp_path, deferred):
+    queue = ReviewQueue(tmp_path / "queue.jsonl")
+    if deferred:
+        PaperAdmissionBudget(
+            queue,
+            ReviewBudget(version="review-budget.disabled.v1", papers_per_iso_week=0, explicit_override=True),
+        ).admit([DOI], at=AT, run_id="deferred-admission")
+    with pytest.raises(ContractError, match="admitted paper in its ISO week"):
+        queue.append(presented())
+    assert queue.state().candidates == {}
+    assert queue.state().decisions == {}
+    assert queue.state().publications == {}
+
+
+def test_presentation_requires_admission_from_its_own_iso_week(tmp_path):
+    queue = ReviewQueue(tmp_path / "queue.jsonl")
+    PaperAdmissionBudget(queue).admit([DOI], at="2026-01-12T00:00:00+00:00", run_id="next-week")
+    with pytest.raises(ContractError, match="admitted paper in its ISO week"):
+        queue.append(presented())
+    assert queue.state().candidates == {}
 
 
 def test_correction_is_monotonic_and_published_history_cannot_be_resurrected(tmp_path):

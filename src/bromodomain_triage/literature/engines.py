@@ -6,8 +6,11 @@ this repository.  All engine processes use argument vectors with ``shell=False``
 from __future__ import annotations
 
 import json
+import os
+import selectors
 import shutil
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Callable, Mapping
@@ -100,16 +103,71 @@ class EngineAvailability:
             raise ValueError("failed/unavailable engine has no successful handshake")
 
 
-def _handshake(argv: list[str], timeout: float, output_bound: int) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(
+def _bounded_process(
+    argv: list[str],
+    *,
+    timeout: float,
+    output_bound: int,
+    cwd: Path | None = None,
+) -> subprocess.CompletedProcess[bytes]:
+    """Drain both pipes concurrently and kill immediately when either is oversize."""
+    with subprocess.Popen(
         argv,
+        cwd=cwd,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        timeout=timeout,
-        check=False,
         shell=False,
+        bufsize=0,
+    ) as process:
+        assert process.stdout is not None and process.stderr is not None
+        streams = (process.stdout, process.stderr)
+        descriptors = tuple(stream.fileno() for stream in streams)
+        captured = {descriptor: bytearray() for descriptor in descriptors}
+        with selectors.DefaultSelector() as selector:
+            for stream in streams:
+                os.set_blocking(stream.fileno(), False)
+                selector.register(stream, selectors.EVENT_READ)
+            deadline = time.monotonic() + timeout
+            try:
+                while selector.get_map():
+                    remaining_time = deadline - time.monotonic()
+                    if remaining_time <= 0:
+                        process.kill()
+                        process.wait()
+                        raise subprocess.TimeoutExpired(argv, timeout)
+                    events = selector.select(remaining_time)
+                    for key, _ in events:
+                        stream = key.fileobj
+                        descriptor = stream.fileno()
+                        try:
+                            chunk = os.read(descriptor, 64 * 1024)
+                        except BlockingIOError:
+                            continue
+                        if not chunk:
+                            selector.unregister(stream)
+                            continue
+                        buffer = captured[descriptor]
+                        # One excess byte retains the existing typed-bound check
+                        # without buffering an unbounded or malicious stream.
+                        capacity = max(0, output_bound + 1 - len(buffer))
+                        if capacity:
+                            buffer.extend(chunk[:capacity])
+                        if len(buffer) > output_bound and process.poll() is None:
+                            process.kill()
+            except BaseException:
+                if process.poll() is None:
+                    process.kill()
+                process.wait()
+                raise
+        returncode = process.wait()
+    return subprocess.CompletedProcess(
+        argv, returncode, bytes(captured[descriptors[0]]), bytes(captured[descriptors[1]]),
     )
+
+
+def _handshake(argv: list[str], timeout: float, output_bound: int) -> subprocess.CompletedProcess[bytes]:
+    return _bounded_process(argv, timeout=timeout, output_bound=output_bound)
 
 
 def validate_external_engine(
@@ -232,7 +290,7 @@ class BioMinerEngine:
                 output = output_path.read_bytes()
             except (OSError, json.JSONDecodeError):
                 return self._batch(run_id, "failed", "engine_run_receipt_or_output_unavailable")
-            if not self._valid_receipt(receipt, source, output, availability):
+            if not self._valid_receipt(receipt, source, output, availability, run_id):
                 return self._batch(run_id, "failed", "engine_run_receipt_authentication_failed")
             return self._adapt(source, output, run_id, receipt)
         if output_path.exists():
@@ -278,11 +336,14 @@ class BioMinerEngine:
         atomic_write_json(receipt_path, receipt)
         return self._adapt(source, output, run_id, receipt)
 
-    def _valid_receipt(self, receipt: object, source: "SourceDocument", output: bytes, availability: EngineAvailability) -> bool:
+    def _valid_receipt(
+        self, receipt: object, source: "SourceDocument", output: bytes,
+        availability: EngineAvailability, run_id: str,
+    ) -> bool:
         from .sources import sha256_bytes
         expected = {
             "schema": "literature.engine-run.v1",
-            "engine_run_id": "biominer-",
+            "engine_run_id": run_id,
             "source_content_sha256": source.content_sha256,
             "source_snapshot_fingerprint": source.snapshot_fingerprint,
             "raw_input_sha256": source.content_sha256,
@@ -291,10 +352,8 @@ class BioMinerEngine:
             "argv_schema": self.manifest.invocation_schema,
         }
         return isinstance(receipt, Mapping) and all(
-            receipt.get(key) == (value if key != "engine_run_id" else str(receipt.get(key, "")))
-            for key, value in expected.items()
-            if key != "engine_run_id"
-        ) and receipt.get("engine") == self.manifest.identity and str(receipt.get("engine_run_id", "")).startswith("biominer-")
+            receipt.get(key) == value for key, value in expected.items()
+        ) and receipt.get("engine") == self.manifest.identity
 
     def _adapt(self, source: "SourceDocument", output: bytes, run_id: str, receipt: Mapping[str, object]) -> "AcquisitionBatch":
         import csv
@@ -322,7 +381,7 @@ class BioMinerEngine:
                     page=int(raw["page"]) if raw["page"] else None,
                     figure=raw["figure"] or None,
                     region=raw["region"] or None,
-                    excerpt=raw["excerpt"] or None if source.excerpt_permitted else None,
+                    excerpt=(raw["excerpt"] or None) if source.excerpt_permitted else None,
                 )
                 if raw["excerpt"] and not source.excerpt_permitted:
                     raise ContractError("engine excerpt storage is prohibited by source terms")
@@ -377,16 +436,7 @@ def content_form_unsupported(source: "SourceDocument") -> bool:
 
 
 def _biominer_process(argv: list[str], *, cwd: Path, timeout: float, output_bound: int) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(
-        argv,
-        cwd=cwd,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        timeout=timeout,
-        check=False,
-        shell=False,
-    )
+    return _bounded_process(argv, cwd=cwd, timeout=timeout, output_bound=output_bound)
 
 
 __all__ = [

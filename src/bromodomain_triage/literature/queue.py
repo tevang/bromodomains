@@ -99,6 +99,16 @@ class QueueState:
     publications: dict[str, QueueEvent] = field(default_factory=dict)
     corrected_candidates: dict[str, str] = field(default_factory=dict)
 
+    def admitted_paper(self, presentation: QueueEvent) -> QueueEvent:
+        """Return the exact pre-extraction admission authorizing a presentation."""
+        from .admission import iso_week
+
+        key = f"{iso_week(presentation.recorded_at)}:{presentation.publication_id}"
+        admission = self.admissions.get(key)
+        if admission is None or admission.logical_payload.get("status") != "admitted":
+            raise ContractError("candidate presentation requires an admitted paper in its ISO week")
+        return admission
+
     def apply(self, event: QueueEvent) -> None:
         payload = event.logical_payload
         if event.event_type == "PaperAdmission":
@@ -110,6 +120,7 @@ class QueueState:
         elif event.event_type == "CandidatePresented":
             if event.candidate_key in self.corrected_candidates:
                 raise ContractError("a corrected candidate cannot be resurrected")
+            self.admitted_paper(event)
             self._unique(self.candidates, event.candidate_key, event, "candidate presentation")
         elif event.event_type == "CandidateCorrected":
             predecessor = str(payload["predecessor_key"])
@@ -130,6 +141,7 @@ class QueueState:
         elif event.event_type == "ReviewDecision":
             if event.candidate_key not in self.candidates:
                 raise ContractError("review decision requires a presented candidate")
+            self.admitted_paper(self.candidates[event.candidate_key])
             if event.logical_payload.get("review_kind") == "library_implied_inactive":
                 from .library import ImpliedInactiveReview
 
@@ -152,6 +164,7 @@ class QueueState:
             decision_event = self.decisions.get(event.candidate_key)
             if decision_event is None:
                 raise ContractError("publication event requires a prior review decision")
+            self.admitted_paper(self.candidates[event.candidate_key])
             if decision_event.logical_payload.get("decision", {}).get("status") != "approved":
                 raise ContractError("publication event requires an approved review decision")
             if event.candidate_key in self.corrected_candidates:

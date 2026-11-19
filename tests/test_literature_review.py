@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import pytest
 
+from bromodomain_triage.literature.admission import PaperAdmissionBudget
 from bromodomain_triage.literature.models import CitationRecord, RetractionCheck
 from bromodomain_triage.literature.queue import QueueEvent, ReviewQueue
 from bromodomain_triage.literature.review import (
@@ -115,6 +116,7 @@ def test_identical_decision_replay_is_idempotent_and_history_tamper_fails(tmp_pa
     evidence = gate_records()
     decision = approved(evidence)
     queue = ReviewQueue(tmp_path / "queue.jsonl")
+    PaperAdmissionBudget(queue).admit(["10.1234/public.synthetic"], at=AT, run_id="admission-run")
     queue.append(QueueEvent.create(
         "CandidatePresented", run_id="run-1", recorded_at=AT,
         logical_payload={"candidate_key": evidence.candidate_key},
@@ -124,7 +126,7 @@ def test_identical_decision_replay_is_idempotent_and_history_tamper_fails(tmp_pa
     replay = replace(decision, decided_at="2026-01-06T00:00:00+00:00")
     assert replay.decision_id == decision.decision_id
     assert not replay.record(queue, run_id="run-1", publication_id="10.1234/public.synthetic")
-    assert len(queue.events()) == 2
+    assert len(queue.events()) == 3
     path = tmp_path / "queue.jsonl"
     path.write_text(path.read_text().replace("All source and gate", "Changed source and gate"), encoding="utf-8")
     with pytest.raises(ContractError, match="identity drift|digest tampering|malformed"):

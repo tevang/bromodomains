@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from bromodomain_triage.literature.engines import EngineManifest, validate_external_engine
+from bromodomain_triage.literature.engines import EngineManifest, _handshake, validate_external_engine
 from bromodomain_triage.orchestration.errors import ContractError
 from tests.literature_helpers import manifest_for, receipt_for, write_handshake_double
 
@@ -72,3 +72,19 @@ def test_manifest_is_immutable_revision_bound_and_root_contained(tmp_path):
         manifest_for(tmp_path, entry_point="../escape")
     valid = manifest_for(tmp_path)
     assert valid.to_dict()["schema_version"] == 1
+
+
+def test_real_handshake_output_bound_kills_and_caps_both_pipes(tmp_path):
+    executable = tmp_path / "oversize-handshake"
+    executable.write_text(
+        "#!/usr/bin/env python3\n"
+        "import os\n"
+        "for _ in range(128):\n"
+        "    os.write(1, b'x' * 65536)\n"
+        "    os.write(2, b'y' * 65536)\n",
+        encoding="utf-8",
+    )
+    executable.chmod(0o700)
+    completed = _handshake([str(executable)], 10.0, 128)
+    assert completed.returncode != 0
+    assert len(completed.stdout) == len(completed.stderr) == 129

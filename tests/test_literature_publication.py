@@ -9,6 +9,7 @@ import pytest
 
 from bromodomain_triage.chemistry.store import CompoundRegistry
 from bromodomain_triage.ledger.store import Ledger
+from bromodomain_triage.literature.admission import PaperAdmissionBudget
 from bromodomain_triage.literature.journal import LiteraturePublicationJournal
 from bromodomain_triage.literature.models import CitationRecord, RetractionCheck
 from bromodomain_triage.literature.publication import DirectPublicationItem, LiteratureWriteCoordinator
@@ -62,6 +63,7 @@ def make_item(*, candidate_changes=None, retraction_status="no_retraction_flag_f
 
 
 def enqueue(queue, item):
+    PaperAdmissionBudget(queue).admit([item.source.doi], at=AT, run_id="admission-run")
     queue.append(QueueEvent.create(
         "CandidatePresented", run_id="acquisition-run", recorded_at=AT,
         publication_id=item.source.doi, candidate_key=item.candidate.content_key,
@@ -109,6 +111,33 @@ def test_only_exact_approved_candidates_publish_with_complete_lineage_and_replay
         assert len(ledger.query(include_superseded=True)) == 1
     with CompoundRegistry(tmp_path / "registry.sqlite") as registry:
         assert registry.count_compounds() == 1
+
+
+def test_reused_exact_rows_with_a_fresh_journal_are_reported_as_replay(tmp_path):
+    coordinator, queue, item, _, kwargs = harness(tmp_path)
+    first = coordinator.publish((item,), queue, **kwargs)
+    replacement_journal = tmp_path / "replacement-journal.json"
+    replay = coordinator.resume(
+        (item,), queue, **{**kwargs, "journal_path": replacement_journal},
+    )
+    assert replay.replayed
+    assert replay.row_ids == first.row_ids
+    assert replay.logical_manifest() == first.logical_manifest()
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        assert len(ledger.query(include_superseded=True)) == 1
+
+
+def test_final_direct_publication_revalidates_admission_before_writers(tmp_path, monkeypatch):
+    coordinator, queue, item, path, kwargs = harness(tmp_path)
+    invalid_state = queue.state()
+    invalid_state.admissions = {}
+    monkeypatch.setattr(queue, "state", lambda: invalid_state)
+    monkeypatch.setattr(Ledger, "append", lambda *args: pytest.fail("unadmitted ledger append"))
+    monkeypatch.setattr(CompoundRegistry, "curate", lambda *args, **kwargs: pytest.fail("unadmitted registry write"))
+    with pytest.raises(PublicationError, match="pre-extraction paper admission"):
+        coordinator.publish((item,), queue, **kwargs)
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        assert ledger.query(include_superseded=True) == []
 
 
 def test_unreviewed_and_negative_gates_never_invoke_either_writer(tmp_path, monkeypatch):
