@@ -129,6 +129,8 @@ The run root contains:
   verification/citation, and publication events; replay is validated and append-only;
 - `sources/` — immutable source manifests and private exact content snapshots;
 - `acquisitions/` — private candidate batches plus redacted traces/manifests;
+- `evidence/structures/` and `evidence/retractions/` — content-addressed retrieved response bytes and
+  their typed verification/retraction receipts, persisted with `RetrievedEvidenceStore`;
 - curator-selected decision-item JSON files and `publication-journal.json` by default;
 - `ledger.sqlite` and `compounds.sqlite` by default for this standalone literature run.
 
@@ -139,11 +141,26 @@ verification, retrieved citation, and source-versioned retraction check. Changed
 content key and invalidates the old approval.
 
 The `review --item` document is assembled through the typed APIs from `candidate`, `source`,
-`standardized`, `bindings`, `verification`, `citation`, and `retraction` records. Structure
-standardization, exact database/OCSR verification, curated target-domain and source-faithful assay
-binding, retrieved citation construction, and the retraction lookup happen before curator review;
-the CLI is not permission to type an unverified structure or target into JSON. A protein name alone
-does not identify a bromodomain, tandem/domain ambiguity remains flagged or review-only, and a
+`standardized`, `bindings`, `verification`, `citation`, and `retraction` records. The admitted
+source is first persisted with `SourceSnapshotStore.save`. For a database match, the exact cached or
+retrieved PubChem/ChEMBL response is persisted with
+`RetrievedEvidenceStore.save_structure_verification`; the retrieved Europe PMC retraction response
+is likewise persisted with `save_retraction_check`. Independent-OCSR agreement instead retains and
+revalidates both typed engine readings. Publication replays these local artifacts only: it never
+refreshes a receipt or calls the network.
+
+Both `review` and `publish` reconstruct deterministic standardization from `candidate.raw_smiles`,
+recompute exact database verification or OCSR agreement, rebuild the citation from the admitted
+source, and reproduce a successful retraction result from its persisted response. Imported fields
+must equal those reconstructed records. A missing, forged, changed, or wrong-publication receipt
+fails before review/publication writes. Negative and unavailable records remain reviewable but do
+not become publication-eligible. The committed curated target seed is used by default; an operator
+using an explicitly supplied curated seed passes the same `--target-seed` path to both operations.
+Structure standardization, exact database/OCSR verification, curated target-domain and
+source-faithful assay binding, retrieved citation construction, and the retraction lookup happen
+before curator review; the CLI is not permission to type an unverified structure or target into
+JSON. A protein name alone does not identify a bromodomain, a single resolvable BD ordinal selects
+only that curated domain, tandem/domain ambiguity remains flagged and capped or review-only, and a
 definitive outcome needs its actual source threshold.
 
 ```bash
@@ -207,7 +224,10 @@ measurement. `ScreenedLibraryManifest` requires supplier/library name and versio
 complete immutable sorted membership, verified standardized member structures, screen inclusion,
 licence/terms, and membership digest. `ImpliedInactiveRequest` additionally requires one exact
 curated target/assay, complete human-reviewed reported-hit accounting, and a numeric detection limit
-with comparator, units, and source relation.
+with comparator, units, and source relation. Generation and coordinator publication resolve the
+domain ID and exact sequence against the curated target seed (pass its `TargetSeed` explicitly when
+using a non-default curated seed); absent IDs and sequence mismatches are contract failures, never
+free-form row fields.
 
 Only `generate_implied_inactives`'s deterministic screened-minus-reviewed-hits set difference may
 create `library_implied_inactive` candidates. Unnamed/partial libraries, unscreened members,

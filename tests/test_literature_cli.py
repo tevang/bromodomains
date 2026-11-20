@@ -12,12 +12,18 @@ import pytest
 from bromodomain_triage.ledger.store import Ledger
 from bromodomain_triage.literature.cli import build_parser, main
 from bromodomain_triage.literature.engines import BioMinerEngine
-from bromodomain_triage.literature.models import AcquisitionBatch, ReviewBudget
+from bromodomain_triage.literature.evidence import RetrievedEvidenceStore
+from bromodomain_triage.literature.models import AcquisitionBatch, RetractionCheck, ReviewBudget
 from bromodomain_triage.literature.queue import ReviewQueue
 from bromodomain_triage.literature.sources import SourceSnapshotStore
-from tests.literature_helpers import manifest_for, pdf_source_from
-from tests.test_literature_models import source
-from tests.test_literature_publication import make_item
+from bromodomain_triage.literature.structures import StructureVerification
+from bromodomain_triage.literature.targets import TargetAssayBinding
+from tests.literature_helpers import TSV_FIELDS, manifest_for, pdf_source_from, receipt_for
+from tests.test_literature_models import sha, source
+from tests.test_literature_publication import (
+    database_response, make_item, retraction_response,
+)
+from tests.test_literature_targets import domain, seed
 
 AT = "2026-01-05T12:00:00+00:00"
 
@@ -31,8 +37,8 @@ def invoke(capsys: pytest.CaptureFixture[str], argv: list[str]) -> tuple[int, di
     return result, json.loads(lines[0])
 
 
-def item_document(*, decision: bool = False) -> dict[str, object]:
-    item = make_item()
+def item_document(*, decision: bool = False, item=None) -> dict[str, object]:
+    item = item or make_item()
     document: dict[str, object] = {
         "candidate": item.candidate.to_dict(),
         "source": item.source.to_dict(),
@@ -50,6 +56,48 @@ def item_document(*, decision: bool = False) -> dict[str, object]:
 def write_json(path: Path, document: dict[str, object]) -> Path:
     path.write_text(json.dumps(document), encoding="utf-8")
     return path
+
+
+def authentic_cli_artifacts(tmp_path: Path, item):
+    run_root = tmp_path / "run"
+    SourceSnapshotStore(run_root / "sources").save(item.source, b"<article>v1</article>")
+    evidence = RetrievedEvidenceStore(run_root / "evidence")
+    evidence.save_structure_verification(item.verification, database_response(item.standardized))
+    evidence.save_retraction_check(item.retraction, retraction_response(item.source))
+    target_seed = write_json(tmp_path / "targets.json", asdict(seed(domain())))
+    return ["--target-seed", str(target_seed)]
+
+
+def queue_and_approve(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    item = make_item()
+    target_args = authentic_cli_artifacts(tmp_path, item)
+    common = ["--run-id", "run", "--root", str(tmp_path)]
+    pending = write_json(tmp_path / "pending.json", item_document(item=item))
+    approved = tmp_path / "approved.json"
+    batch = AcquisitionBatch(
+        batch_id="synthetic-adversarial-cli-batch", run_id="run", tool="literature-acquisition",
+        status="completed", candidates=(item.candidate,),
+    )
+    batch_path = write_json(tmp_path / "batch.json", batch.to_dict())
+    code, _ = invoke(capsys, ["queue", *common, "--present-batch", str(batch_path), "--at", AT])
+    assert code == 0
+    code, _ = invoke(capsys, [
+        "review", *common, *target_args, "--item", str(pending), "--output", str(approved),
+        "--decision", "approved", "--curator", "local-curator", "--rationale", "checked",
+        "--at", AT, "--confirm-all",
+    ])
+    assert code == 0
+    return item, approved, common, target_args
+
+
+def assert_no_publication_writes(tmp_path: Path):
+    run_root = tmp_path / "run"
+    assert not (run_root / "publication-journal.json").exists()
+    assert ReviewQueue(run_root / "queue.jsonl").state().publications == {}
+    # Revalidation happens before coordinator/store initialization as well as
+    # before either writer; absent stores are stronger than empty initialized DBs.
+    assert not (run_root / "ledger.sqlite").exists()
+    assert not (run_root / "compounds.sqlite").exists()
 
 
 def test_every_documented_operation_has_parser_coverage():
@@ -131,6 +179,54 @@ def test_missing_external_engine_is_explicitly_unavailable(tmp_path, capsys):
     assert ReviewQueue(run_root / "queue.jsonl").state().candidates == {}
 
 
+def test_oversized_malformed_tsv_is_one_failed_json_status_without_candidates_or_writes(tmp_path, capsys):
+    content = b"%PDF-1.4\n% malformed output adapter fixture\n%%EOF"
+    doc = pdf_source_from(source().to_dict(), content)
+    run_root = tmp_path / "run"
+    SourceSnapshotStore(run_root / "sources").save(doc, content)
+    manifest = manifest_for(tmp_path / "separately-installed-malformed-engine")
+    receipt = receipt_for(manifest)
+    executable = manifest.executable
+    executable.parent.mkdir(parents=True, exist_ok=True)
+    header = "\t".join(TSV_FIELDS) + "\n"
+    executable.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, sys\n"
+        "if sys.argv[1:] == ['--literature-engine-handshake']:\n"
+        f"    sys.stdout.write(json.dumps({receipt!r}))\n"
+        "    raise SystemExit(0)\n"
+        "assert sys.argv[1] == '--pdf' and sys.argv[3] == '--output'\n"
+        "with open(sys.argv[4], 'w', encoding='utf-8', newline='') as handle:\n"
+        f"    handle.write({header!r})\n"
+        "    handle.write('x' * 131073)\n",
+        encoding="utf-8",
+    )
+    executable.chmod(0o700)
+    manifest_path = write_json(tmp_path / "engine.json", manifest.to_dict())
+    code, output = invoke(capsys, [
+        "extract", "--run-id", "run", "--root", str(tmp_path), "--doi", doc.doi,
+        "--content-sha256", doc.content_sha256, "--engine-manifest", str(manifest_path), "--at", AT,
+    ])
+    assert code == 2
+    assert output["status"] == "failed"
+    assert output["reason"] == "engine_tabular_output_validation_failed"
+    assert output["candidate_count"] == 0
+    assert output["status"] not in {"unavailable", "completed_empty"}
+    batch_path = run_root / "acquisitions" / str(output["batch_id"]) / "batch.json"
+    batch = json.loads(batch_path.read_text(encoding="utf-8"))
+    assert batch["status"] == "failed" and batch["candidates"] == []
+    queue = ReviewQueue(run_root / "queue.jsonl")
+    assert len(queue.state().admissions) == 1
+    assert queue.state().candidates == {}
+    assert queue.state().decisions == {}
+    assert queue.state().publications == {}
+    assert not (run_root / "ledger.sqlite").exists()
+    assert not (run_root / "compounds.sqlite").exists()
+    assert not (run_root / "evidence").exists()
+    # The raw engine failure remains auditable; it is not evidence admission.
+    assert (run_root / "engine-runs" / batch["run_id"] / "engine-run.json").is_file()
+
+
 def test_zero_budget_defers_before_engine_initialization_or_manifest_read(tmp_path, capsys, monkeypatch):
     budget = write_json(tmp_path / "budget.json", ReviewBudget(
         version="review-budget.disabled.v1", papers_per_iso_week=0, explicit_override=True,
@@ -164,7 +260,9 @@ def test_deferred_present_batch_never_enters_human_review(tmp_path, capsys):
 
 
 def test_queue_review_publish_and_status_round_trip_is_replayable(tmp_path, capsys):
-    pending = write_json(tmp_path / "pending.json", item_document())
+    item = make_item()
+    target_args = authentic_cli_artifacts(tmp_path, item)
+    pending = write_json(tmp_path / "pending.json", item_document(item=item))
     approved = tmp_path / "approved.json"
     common = ["--run-id", "run", "--root", str(tmp_path)]
     doi = "10.1234/public.synthetic"
@@ -181,20 +279,23 @@ def test_queue_review_publish_and_status_round_trip_is_replayable(tmp_path, caps
     assert code == 0 and replay["queue_events"] == first_admission_events
 
     code, output = invoke(capsys, [
-        "review", *common, "--item", str(pending), "--output", str(approved),
+        "review", *common, *target_args, "--item", str(pending), "--output", str(approved),
         "--decision", "approved", "--curator", "local-curator", "--rationale", "All synthetic fixture checks reviewed",
         "--at", AT, "--confirm-all",
     ])
     assert code == 0 and output["status"] == "approved"
     code, replay = invoke(capsys, [
-        "review", *common, "--item", str(pending), "--output", str(approved),
+        "review", *common, *target_args, "--item", str(pending), "--output", str(approved),
         "--decision", "approved", "--curator", "local-curator", "--rationale", "All synthetic fixture checks reviewed",
         "--at", AT, "--confirm-all",
     ])
     assert code == 0 and replay["recorded"] is False and replay["decision_id"] == output["decision_id"]
 
-    code, published = invoke(capsys, ["publish", *common, "--item", str(approved), "--started-at", AT])
+    code, published = invoke(capsys, ["publish", *common, *target_args, "--item", str(approved), "--started-at", AT])
     assert code == 0 and published["status"] == "phase_committed" and published["row_count"] == 1
+    code, replayed = invoke(capsys, ["publish", *common, *target_args, "--item", str(approved), "--started-at", AT])
+    assert code == 0 and replayed["replayed"] is True
+    assert replayed["row_ids"] == published["row_ids"]
     code, status = invoke(capsys, [
         "status", *common, "--journal", str(tmp_path / "run" / "publication-journal.json"),
     ])
@@ -206,11 +307,13 @@ def test_queue_review_publish_and_status_round_trip_is_replayable(tmp_path, caps
 
 
 def test_review_rejection_does_not_publish(tmp_path, capsys):
-    pending = write_json(tmp_path / "pending.json", item_document())
+    item = make_item()
+    target_args = authentic_cli_artifacts(tmp_path, item)
+    pending = write_json(tmp_path / "pending.json", item_document(item=item))
     rejected = tmp_path / "rejected.json"
     common = ["--run-id", "run", "--root", str(tmp_path)]
     review_command = [
-        "review", *common, "--item", str(pending), "--output", str(rejected),
+        "review", *common, *target_args, "--item", str(pending), "--output", str(rejected),
         "--decision", "rejected", "--curator", "local-curator", "--rationale", "Synthetic source interpretation rejected", "--at", AT,
     ]
     code, output = invoke(capsys, review_command)
@@ -224,10 +327,89 @@ def test_review_rejection_does_not_publish(tmp_path, capsys):
     assert code == 0 and queued["admissions"][0]["status"] == "admitted"
     code, output = invoke(capsys, review_command)
     assert code == 0 and output["status"] == "rejected"
-    code, output = invoke(capsys, ["publish", *common, "--item", str(rejected), "--started-at", AT])
+    code, output = invoke(capsys, ["publish", *common, *target_args, "--item", str(rejected), "--started-at", AT])
     assert code == 2 and output["status"] == "failed"
     with Ledger(tmp_path / "run" / "ledger.sqlite") as ledger:
         assert ledger.query(include_superseded=True) == []
+
+
+def test_publish_rejects_raw_standardized_structure_mismatch_without_writes(tmp_path, capsys):
+    _item, approved, common, target_args = queue_and_approve(tmp_path, capsys)
+    document = json.loads(approved.read_text(encoding="utf-8"))
+    document["standardized"]["parent_smiles"] = "CCC"
+    write_json(approved, document)
+    code, output = invoke(capsys, [
+        "publish", *common, *target_args, "--item", str(approved), "--started-at", AT,
+    ])
+    assert code == 2 and output["status"] == "failed"
+    assert output["status"] not in {"unavailable", "completed_empty"}
+    assert_no_publication_writes(tmp_path)
+
+
+def test_publish_rejects_fabricated_database_verification_provenance_without_writes(tmp_path, capsys):
+    _item, approved, common, target_args = queue_and_approve(tmp_path, capsys)
+    document = json.loads(approved.read_text(encoding="utf-8"))
+    forged = StructureVerification.from_dict({
+        **document["verification"], "database_identifier": "CID:fabricated",
+        "request_sha256": "f" * 64, "verification_fingerprint": "",
+    })
+    document["verification"] = forged.to_dict()
+    write_json(approved, document)
+    code, output = invoke(capsys, [
+        "publish", *common, *target_args, "--item", str(approved), "--started-at", AT,
+    ])
+    assert code == 2 and output["status"] == "failed"
+    assert_no_publication_writes(tmp_path)
+
+
+@pytest.mark.parametrize("changes", [
+    {"target_sequence": "CCC"},
+    {"target_domain_id": "Q00001:4-6", "target_sequence": "CCC"},
+])
+def test_publish_rejects_direct_target_id_or_sequence_mismatch_without_writes(tmp_path, capsys, changes):
+    _item, approved, common, target_args = queue_and_approve(tmp_path, capsys)
+    document = json.loads(approved.read_text(encoding="utf-8"))
+    forged = TargetAssayBinding.from_dict({
+        **document["bindings"][0], **changes, "binding_fingerprint": "",
+    })
+    document["bindings"] = [forged.to_dict()]
+    write_json(approved, document)
+    code, output = invoke(capsys, [
+        "publish", *common, *target_args, "--item", str(approved), "--started-at", AT,
+    ])
+    assert code == 2 and output["status"] == "failed"
+    assert_no_publication_writes(tmp_path)
+
+
+def test_publish_rejects_wrong_publication_retraction_response_and_citation_tampering(tmp_path, capsys):
+    item, approved, common, target_args = queue_and_approve(tmp_path, capsys)
+    wrong_response = {"resultList": {"result": [{"doi": "10.1234/another-publication"}]}}
+    wrong_check = RetractionCheck(
+        doi=item.source.doi, source_content_sha256=item.source.content_sha256,
+        source_version=item.source.version, endpoint="offline-cache", checked_at=AT,
+        status="no_retraction_flag_found",
+        response_sha256=sha(json.dumps(wrong_response, sort_keys=True)),
+    )
+    RetrievedEvidenceStore(tmp_path / "run" / "evidence").save_retraction_check(
+        wrong_check, wrong_response,
+    )
+    document = json.loads(approved.read_text(encoding="utf-8"))
+    document["retraction"] = wrong_check.to_dict()
+    write_json(approved, document)
+    code, output = invoke(capsys, [
+        "publish", *common, *target_args, "--item", str(approved), "--started-at", AT,
+    ])
+    assert code == 2 and output["status"] == "failed"
+    assert_no_publication_writes(tmp_path)
+
+    document["retraction"] = item.retraction.to_dict()
+    document["citation"]["title"] = "Fabricated citation title"
+    write_json(approved, document)
+    code, output = invoke(capsys, [
+        "publish", *common, *target_args, "--item", str(approved), "--started-at", AT,
+    ])
+    assert code == 2 and output["status"] == "failed"
+    assert_no_publication_writes(tmp_path)
 
 
 def test_safe_failure_does_not_echo_source_or_secret_exception_text(tmp_path, capsys, monkeypatch):

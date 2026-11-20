@@ -417,7 +417,7 @@ class BioMinerEngine:
                     raw_input_sha256=source.content_sha256,
                     raw_output_sha256=receipt["raw_output_sha256"],
                 ))
-        except (UnicodeDecodeError, ValueError, TypeError, ContractError) as exc:
+        except (csv.Error, UnicodeDecodeError, ValueError, TypeError, ContractError) as exc:
             return AcquisitionBatch(
                 batch_id="batch-" + run_id,
                 run_id=run_id,

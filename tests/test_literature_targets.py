@@ -33,6 +33,47 @@ def test_protein_with_two_domains_cannot_become_unrestricted_full_confidence_row
     assert all(binding.target_sequence in {"AAA", "CCC"} for binding in bindings)
 
 
+@pytest.mark.parametrize(
+    ("assay", "ordinal", "sequence"),
+    [("BRD4-BD1 TR-FRET", 1, "AAA"), ("BRD4 second bromodomain TR-FRET", 2, "CCC")],
+)
+def test_one_named_ordinal_resolves_only_the_actual_curated_domain(assay, ordinal, sequence):
+    extracted = candidate(assay_method=assay)
+    bindings = resolve_target_assay(
+        extracted, seed(domain(), domain(start=10, end=12, sequence="CCC")),
+    )
+    assert len(bindings) == 1
+    assert bindings[0].target_domain_id == f"Q00001:{1 if ordinal == 1 else 10}-{3 if ordinal == 1 else 12}"
+    assert bindings[0].target_sequence == sequence
+    assert bindings[0].attribution_flag is None
+    assert bindings[0].confidence_cap is None
+
+
+@pytest.mark.parametrize("assay", [
+    "BRD4-BD1,2 by FRET",
+    "binding of the two tandem bromodomains",
+    "first and second bromodomains of BRD4",
+])
+def test_tandem_or_multi_ordinal_readouts_remain_flagged_and_capped(assay):
+    extracted = candidate(assay_method=assay)
+    bindings = resolve_target_assay(
+        extracted, seed(domain(), domain(start=10, end=12, sequence="CCC")),
+    )
+    assert len(bindings) == 2
+    assert {binding.attribution_flag for binding in bindings} == {"domain_attribution_unverified"}
+    assert {binding.confidence_cap for binding in bindings} == {0.5}
+
+
+def test_named_ordinal_outside_curated_architecture_cannot_claim_exact_attribution():
+    extracted = candidate(assay_method="BRD4-BD3 TR-FRET")
+    bindings = resolve_target_assay(
+        extracted, seed(domain(), domain(start=10, end=12, sequence="CCC")),
+    )
+    assert len(bindings) == 2
+    assert all(binding.attribution_flag == "domain_attribution_unverified" for binding in bindings)
+    assert all(binding.confidence_cap == 0.5 for binding in bindings)
+
+
 def test_exact_curated_domain_and_construct_flags_and_caps_are_preserved():
     extracted = candidate(assay_method="BRD4 bromodomain 1 TR-FRET")
     bad_construct = Construct(

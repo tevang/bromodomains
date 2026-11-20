@@ -98,6 +98,10 @@ class StructureVerification(LiteratureDocument):
             _sha256(self.after_standardization_sha256, "after standardization digest")
             if self.method != "independent_ocsr" and not all((self.database_identifier, self.endpoint, self.retrieved_at, self.request_sha256, self.response_sha256)):
                 raise ContractError("database verification needs database ID and request/response provenance")
+            if self.request_sha256 is not None:
+                _sha256(self.request_sha256, "structure verification request digest")
+            if self.response_sha256 is not None:
+                _sha256(self.response_sha256, "structure verification response digest")
             if self.method == "independent_ocsr" and not all((self.depiction_sha256, self.primary_reading_fingerprint, self.secondary_reading_fingerprint)):
                 raise ContractError("OCSR agreement needs same-depiction independent reading fingerprints")
         elif self.status == "ocsr_disagreement" and not self.reason:

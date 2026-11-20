@@ -12,10 +12,13 @@ from bromodomain_triage.ledger.errors import LedgerError
 from bromodomain_triage.orchestration.errors import ContractError, PublicationError, RegistryError, ResumeError
 from bromodomain_triage.orchestration.persistence import atomic_write_json
 from bromodomain_triage.orchestration.registry import ToolRegistry
+from bromodomain_triage.targets.seed import TargetSeed, load_seed
 
-from .acquisition import LiteratureAcquisitionAdapter
+from .acquisition import LiteratureAcquisitionAdapter, OCSRReading
 from .admission import PaperAdmissionBudget
+from .citations import EuropePMCRetractionAdapter
 from .engines import BioMinerEngine, EngineManifest
+from .evidence import RetrievedEvidenceStore
 from .models import (
     AcquisitionBatch,
     CitationRecord,
@@ -30,8 +33,14 @@ from .publication import DirectPublicationItem, LiteratureWriteCoordinator
 from .queue import QueueEvent, ReviewQueue
 from .review import CuratorChecklist, ReviewDecision, ReviewEvidence
 from .sources import SourceSnapshotStore, EuropePMCSourceAdapter
-from .structures import StandardizedStructure, StructureVerification
-from .targets import TargetAssayBinding
+from .structures import (
+    ChemicalDatabaseVerifier,
+    StandardizedStructure,
+    StructureVerification,
+    standardize_candidate,
+    verify_independent_ocsr,
+)
+from .targets import TargetAssayBinding, validate_target_bindings
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -78,6 +87,7 @@ def build_parser() -> argparse.ArgumentParser:
     review.add_argument("--rationale", required=True)
     review.add_argument("--at", required=True)
     review.add_argument("--confirm-all", action="store_true")
+    review.add_argument("--target-seed", type=Path)
 
     publish = subparsers.add_parser("publish")
     common(publish)
@@ -86,6 +96,7 @@ def build_parser() -> argparse.ArgumentParser:
     publish.add_argument("--registry", type=Path)
     publish.add_argument("--journal", type=Path)
     publish.add_argument("--started-at")
+    publish.add_argument("--target-seed", type=Path)
 
     status = subparsers.add_parser("status")
     common(status)
@@ -230,7 +241,69 @@ def _queue(args: argparse.Namespace) -> int:
     return 0 if all(item.status == "admitted" for item in admissions) else 2
 
 
-def _load_item(path: Path, *, include_decision: bool) -> DirectPublicationItem:
+def _revalidate_verification(
+    candidate: ExtractionCandidate,
+    standardized: StandardizedStructure,
+    supplied: StructureVerification,
+    evidence: RetrievedEvidenceStore,
+) -> StructureVerification:
+    if not supplied.binds(candidate, standardized):
+        raise ContractError("imported structure verification does not bind the reconstructed structure")
+    if supplied.method == "independent_ocsr":
+        if not isinstance(supplied.primary_reading, dict) or not isinstance(supplied.secondary_reading, dict):
+            raise ContractError("OCSR verification lacks its durable typed reading records")
+        reconstructed = verify_independent_ocsr(
+            candidate, standardized,
+            OCSRReading.from_dict(supplied.primary_reading),
+            OCSRReading.from_dict(supplied.secondary_reading),
+        )
+        if reconstructed != supplied:
+            raise ContractError("OCSR verification cannot be reconstructed from its independent readings")
+        return reconstructed
+    # Negative/unavailable states remain reviewable without being promoted to
+    # evidence. Only a claimed positive DB match needs a retrieval receipt.
+    if not supplied.publication_eligible:
+        return supplied
+    stored, raw = evidence.load_structure_verification(supplied)
+    database = stored.method.removesuffix("_exact_inchikey")
+    if database not in {"pubchem", "chembl"}:
+        raise ContractError("database verification method is unsupported")
+    reconstructed = ChemicalDatabaseVerifier().verify_cached(
+        candidate, standardized, raw,
+        database=database, match_type="exact_inchikey",
+        endpoint=str(stored.endpoint), retrieved_at=str(stored.retrieved_at),
+        request_sha256=str(stored.request_sha256), response_sha256=stored.response_sha256,
+    )
+    if reconstructed != stored:
+        raise ContractError("retrieved database response does not reproduce exact structure verification")
+    return reconstructed
+
+
+def _revalidate_retraction(
+    source: SourceDocument,
+    supplied: RetractionCheck,
+    evidence: RetrievedEvidenceStore,
+) -> RetractionCheck:
+    if not supplied.binds(source):
+        raise ContractError("retraction check does not bind the admitted source")
+    if not supplied.publication_eligible:
+        return supplied
+    stored, raw = evidence.load_retraction_check(supplied)
+    reconstructed = EuropePMCRetractionAdapter().check_cached(
+        source, raw, checked_at=stored.checked_at, endpoint=stored.endpoint,
+    )
+    if reconstructed != stored:
+        raise ContractError("retrieved response does not reproduce the admitted publication's retraction check")
+    return reconstructed
+
+
+def _load_item(
+    path: Path,
+    *,
+    root: Path,
+    seed: TargetSeed,
+    include_decision: bool,
+) -> DirectPublicationItem:
     document = _read(path)
     required = {"candidate", "source", "standardized", "bindings", "verification", "citation", "retraction"}
     if include_decision:
@@ -238,12 +311,29 @@ def _load_item(path: Path, *, include_decision: bool) -> DirectPublicationItem:
     if set(document) != required:
         raise ContractError("literature publication item fields are missing or unknown")
     candidate = ExtractionCandidate.from_dict(document["candidate"])
-    source = SourceDocument.from_dict(document["source"])
-    standardized = StandardizedStructure(**document["standardized"])
+    supplied_source = SourceDocument.from_dict(document["source"])
+    source = SourceSnapshotStore(root / "sources").load(
+        candidate.doi, candidate.source_content_sha256,
+    )
+    if supplied_source != source or not candidate.binds_source(source):
+        raise ContractError("imported publication item differs from the admitted source snapshot")
+    standardized = standardize_candidate(candidate)
+    if standardized != StandardizedStructure(**document["standardized"]):
+        raise ContractError("imported standardized structure differs from deterministic raw-SMILES curation")
     bindings = tuple(TargetAssayBinding.from_dict(value) for value in document["bindings"])
-    verification = StructureVerification.from_dict(document["verification"])
-    citation = CitationRecord.from_dict(document["citation"])
-    retraction = RetractionCheck.from_dict(document["retraction"])
+    validate_target_bindings(candidate, bindings, seed)
+    evidence_store = RetrievedEvidenceStore(root / "evidence")
+    verification = _revalidate_verification(
+        candidate, standardized,
+        StructureVerification.from_dict(document["verification"]), evidence_store,
+    )
+    supplied_citation = CitationRecord.from_dict(document["citation"])
+    citation = CitationRecord.from_source(source)
+    if supplied_citation != citation:
+        raise ContractError("imported citation differs from the admitted retrieved publication")
+    retraction = _revalidate_retraction(
+        source, RetractionCheck.from_dict(document["retraction"]), evidence_store,
+    )
     if include_decision:
         decision = ReviewDecision.from_dict(document["decision"])
     else:
@@ -258,7 +348,11 @@ def _load_item(path: Path, *, include_decision: bool) -> DirectPublicationItem:
 
 
 def _review(args: argparse.Namespace) -> int:
-    item = _load_item(args.item, include_decision=False)
+    item = _load_item(
+        args.item, root=_run_root(args),
+        seed=load_seed(args.target_seed) if args.target_seed else load_seed(),
+        include_decision=False,
+    )
     if args.decision == "approved" and not args.confirm_all:
         _print({"operation": "review", "status": "refused", "reason": "approval_requires_confirm_all_individual_checks"})
         return 2
@@ -307,9 +401,11 @@ def _review(args: argparse.Namespace) -> int:
 
 def _publish(args: argparse.Namespace) -> int:
     root = _run_root(args)
-    item = _load_item(args.item, include_decision=True)
+    seed = load_seed(args.target_seed) if args.target_seed else load_seed()
+    item = _load_item(args.item, root=root, seed=seed, include_decision=True)
     coordinator = LiteratureWriteCoordinator(
         args.ledger or root / "ledger.sqlite", args.registry or root / "compounds.sqlite",
+        seed=seed,
     )
     result = coordinator.publish(
         (item,), ReviewQueue(root / "queue.jsonl"), run_id=args.run_id,

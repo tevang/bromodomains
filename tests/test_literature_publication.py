@@ -10,6 +10,7 @@ import pytest
 from bromodomain_triage.chemistry.store import CompoundRegistry
 from bromodomain_triage.ledger.store import Ledger
 from bromodomain_triage.literature.admission import PaperAdmissionBudget
+from bromodomain_triage.literature.citations import EuropePMCRetractionAdapter
 from bromodomain_triage.literature.journal import LiteraturePublicationJournal
 from bromodomain_triage.literature.models import CitationRecord, RetractionCheck
 from bromodomain_triage.literature.publication import DirectPublicationItem, LiteratureWriteCoordinator
@@ -19,35 +20,51 @@ from bromodomain_triage.literature.structures import ChemicalDatabaseVerifier, n
 from bromodomain_triage.literature.targets import TargetAssayBinding
 from bromodomain_triage.orchestration.errors import PublicationError, ResumeError
 from tests.test_literature_models import candidate, sha, source
+from tests.test_literature_targets import domain, seed
 
 AT = "2026-01-05T12:00:00+00:00"
 
 
-def make_item(*, candidate_changes=None, retraction_status="no_retraction_flag_found", decision_status="approved"):
+def database_response(standardized):
+    return {"PropertyTable": {"Properties": [{
+        "CID": 2244, "InChIKey": standardized.inchikey, "SMILES": standardized.parent_smiles,
+    }]}}
+
+
+def retraction_response(doc):
+    return {"resultList": {"result": [{"doi": doc.doi}]}}
+
+
+def make_item(
+    *, candidate_changes=None, retraction_status="no_retraction_flag_found",
+    decision_status="approved", target_domain_id="Q00001:1-3", target_sequence="AAA",
+):
     doc = source()
     extracted = candidate(doc, **(candidate_changes or {}))
     standardized = standardize_candidate(extracted)
-    response = {"PropertyTable": {"Properties": [{
-        "CID": 2244, "InChIKey": standardized.inchikey, "SMILES": standardized.parent_smiles,
-    }]}}
     verification = ChemicalDatabaseVerifier().verify_cached(
-        extracted, standardized, response, database="pubchem", match_type="exact_inchikey",
+        extracted, standardized, database_response(standardized), database="pubchem", match_type="exact_inchikey",
         endpoint="offline-cache", retrieved_at=AT, request_sha256="1" * 64,
     )
     binding = TargetAssayBinding(
-        candidate_key=extracted.content_key, target_domain_id="Q00001:1-3", target_sequence="AAA",
+        candidate_key=extracted.content_key, target_domain_id=target_domain_id, target_sequence=target_sequence,
         assay_method=extracted.assay_method, assay_observable=extracted.assay_observable,
         outcome=extracted.outcome, source_relation=extracted.relation, source_outcome=extracted.source_outcome,
         value=extracted.value, units=extracted.units,
         threshold_value=extracted.threshold_value, threshold_comparator=extracted.threshold_comparator,
     )
     citation = CitationRecord.from_source(doc)
-    retraction = RetractionCheck(
-        doi=doc.doi, source_content_sha256=doc.content_sha256, source_version=doc.version,
-        endpoint="offline-cache", checked_at=AT, status=retraction_status,
-        response_sha256=sha("retraction-" + retraction_status),
-        detail="offline outage" if retraction_status == "check_unavailable" else "",
-    )
+    if retraction_status == "no_retraction_flag_found":
+        retraction = EuropePMCRetractionAdapter().check_cached(
+            doc, retraction_response(doc), checked_at=AT, endpoint="offline-cache",
+        )
+    else:
+        retraction = RetractionCheck(
+            doi=doc.doi, source_content_sha256=doc.content_sha256, source_version=doc.version,
+            endpoint="offline-cache", checked_at=AT, status=retraction_status,
+            response_sha256=sha("retraction-" + retraction_status),
+            detail="offline outage" if retraction_status == "check_unavailable" else "",
+        )
     evidence = ReviewEvidence.from_records(
         extracted, doc, standardized, (binding,), verification, citation, retraction,
     )
@@ -76,7 +93,9 @@ def enqueue(queue, item):
 def harness(tmp_path):
     queue = ReviewQueue(tmp_path / "queue.jsonl")
     item = enqueue(queue, make_item())
-    coordinator = LiteratureWriteCoordinator(tmp_path / "ledger.sqlite", tmp_path / "registry.sqlite")
+    coordinator = LiteratureWriteCoordinator(
+        tmp_path / "ledger.sqlite", tmp_path / "registry.sqlite", seed=seed(domain()),
+    )
     path = tmp_path / "publication-journal.json"
     kwargs = dict(run_id="publication-run", started_at=AT, journal_path=path)
     return coordinator, queue, item, path, kwargs
@@ -143,7 +162,9 @@ def test_final_direct_publication_revalidates_admission_before_writers(tmp_path,
 def test_unreviewed_and_negative_gates_never_invoke_either_writer(tmp_path, monkeypatch):
     queue = ReviewQueue(tmp_path / "queue.jsonl")
     item = make_item()  # Valid-looking worker output, deliberately not enqueued/reviewed.
-    coordinator = LiteratureWriteCoordinator(tmp_path / "ledger.sqlite", tmp_path / "registry.sqlite")
+    coordinator = LiteratureWriteCoordinator(
+        tmp_path / "ledger.sqlite", tmp_path / "registry.sqlite", seed=seed(domain()),
+    )
     monkeypatch.setattr(Ledger, "append", lambda *args: pytest.fail("unreviewed ledger append"))
     monkeypatch.setattr(CompoundRegistry, "curate", lambda *args, **kwargs: pytest.fail("unreviewed registry write"))
     with pytest.raises(PublicationError, match="durable queue"):
@@ -153,6 +174,28 @@ def test_unreviewed_and_negative_gates_never_invoke_either_writer(tmp_path, monk
     assert CompoundRegistry(tmp_path / "registry.sqlite").count_compounds() == 0
 
 
+@pytest.mark.parametrize("changes", [
+    {"target_sequence": "CCC"},
+    {"target_domain_id": "Q00001:4-6", "target_sequence": "CCC"},
+])
+def test_direct_publication_rejects_target_identity_or_sequence_outside_curated_seed(tmp_path, monkeypatch, changes):
+    queue = ReviewQueue(tmp_path / "queue.jsonl")
+    item = enqueue(queue, make_item(**changes))
+    coordinator = LiteratureWriteCoordinator(
+        tmp_path / "ledger.sqlite", tmp_path / "registry.sqlite", seed=seed(domain()),
+    )
+    monkeypatch.setattr(Ledger, "append", lambda *args: pytest.fail("forged target ledger append"))
+    monkeypatch.setattr(CompoundRegistry, "curate", lambda *args, **kwargs: pytest.fail("forged target registry write"))
+    with pytest.raises(PublicationError, match="curated literature target"):
+        coordinator.publish(
+            (item,), queue, run_id="forged-target", started_at=AT,
+            journal_path=tmp_path / "journal.json",
+        )
+    assert queue.state().publications == {}
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        assert ledger.query(include_superseded=True) == []
+
+
 def test_batch_retraction_outage_is_atomic_before_curation(tmp_path, monkeypatch):
     queue = ReviewQueue(tmp_path / "queue.jsonl")
     valid = enqueue(queue, make_item())
@@ -160,7 +203,9 @@ def test_batch_retraction_outage_is_atomic_before_curation(tmp_path, monkeypatch
         candidate_changes={"ligand": "second", "raw_output_sha256": sha("second output")},
         retraction_status="check_unavailable",
     ))
-    coordinator = LiteratureWriteCoordinator(tmp_path / "ledger.sqlite", tmp_path / "registry.sqlite")
+    coordinator = LiteratureWriteCoordinator(
+        tmp_path / "ledger.sqlite", tmp_path / "registry.sqlite", seed=seed(domain()),
+    )
     monkeypatch.setattr(Ledger, "append", lambda *args: pytest.fail("negative gate ledger append"))
     monkeypatch.setattr(CompoundRegistry, "curate", lambda *args, **kwargs: pytest.fail("negative gate registry write"))
     with pytest.raises(PublicationError, match="retraction"):

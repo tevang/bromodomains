@@ -13,6 +13,7 @@ from bromodomain_triage.ledger.errors import LedgerError
 from bromodomain_triage.ledger.store import Ledger
 from bromodomain_triage.ledger.validation import validate_row
 from bromodomain_triage.orchestration.errors import ContractError, PublicationError, ResumeError
+from bromodomain_triage.targets.seed import TargetResolutionError, TargetSeed, load_seed
 
 from .journal import LiteraturePublicationJournal
 from .library import (
@@ -31,7 +32,7 @@ from .models import (
 from .queue import QueueEvent, QueueState, ReviewQueue
 from .review import ReviewDecision, ReviewEvidence
 from .structures import StandardizedStructure, StructureVerification
-from .targets import TargetAssayBinding
+from .targets import TargetAssayBinding, resolve_domain_identity, validate_target_bindings
 
 ROW_CONTENT_FIELDS = (
     "compound_id", "target_domain_id", "target_sequence", "assay_method", "assay_observable",
@@ -102,9 +103,16 @@ class LiteraturePublicationResult:
 class LiteratureWriteCoordinator:
     """The only literature interface receiving write-capable stores."""
 
-    def __init__(self, ledger_path: str | Path, registry_path: str | Path) -> None:
+    def __init__(
+        self,
+        ledger_path: str | Path,
+        registry_path: str | Path,
+        *,
+        seed: TargetSeed | None = None,
+    ) -> None:
         self.ledger_path = Path(ledger_path)
         self.registry_path = Path(registry_path)
+        self.seed = load_seed() if seed is None else seed
         init_ledger(self.ledger_path)
         init_registry(self.registry_path)
         self._lock = threading.Lock()
@@ -154,8 +162,8 @@ class LiteratureWriteCoordinator:
         if durable.logical_record() != item.decision.logical_record():
             raise PublicationError("durable implied-inactive decision differs from the publication request")
 
-    @staticmethod
     def _prepare_rows(
+        self,
         items: tuple[PublicationItem, ...],
         queue: ReviewQueue,
         *,
@@ -172,6 +180,11 @@ class LiteratureWriteCoordinator:
             if isinstance(item, LibraryPublicationItem):
                 LiteratureWriteCoordinator._validate_library_queue(queue, item)
                 try:
+                    resolve_domain_identity(
+                        item.candidate.target_domain_id,
+                        item.candidate.target_sequence,
+                        self.seed,
+                    )
                     row = implied_inactive_row(
                         item.candidate, item.decision, item.source,
                         item.citation, item.retraction, run_id=run_id,
@@ -194,6 +207,10 @@ class LiteratureWriteCoordinator:
                 raise PublicationError("source/content fingerprint revalidation failed")
             if not item.bindings or any(not binding.binds(candidate) for binding in item.bindings):
                 raise PublicationError("target/assay fingerprint revalidation failed")
+            try:
+                validate_target_bindings(candidate, item.bindings, self.seed)
+            except (ContractError, TargetResolutionError) as exc:
+                raise PublicationError("curated literature target revalidation failed") from exc
             target_ids = [binding.target_domain_id for binding in item.bindings]
             if len(set(target_ids)) != len(target_ids):
                 raise PublicationError("duplicate target bindings for one candidate")

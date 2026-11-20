@@ -10,6 +10,7 @@ from bromodomain_triage.ledger.schema import init_db
 from bromodomain_triage.ledger.store import Ledger
 from bromodomain_triage.literature.admission import PaperAdmissionBudget
 from bromodomain_triage.literature.library import (
+    ImpliedInactiveCandidate,
     ImpliedInactiveRequest,
     ImpliedInactiveReview,
     ScreenedLibraryManifest,
@@ -22,8 +23,14 @@ from bromodomain_triage.literature.publication import LibraryPublicationItem, Li
 from bromodomain_triage.literature.queue import QueueEvent, ReviewQueue
 from bromodomain_triage.orchestration.errors import ContractError, PublicationError
 from tests.test_literature_models import sha, source
+from tests.test_literature_targets import domain, seed
 
 AT = "2026-01-05T12:00:00+00:00"
+CURATED_SEED = seed(domain())
+
+
+def infer(request, doc):
+    return generate_implied_inactives(request, doc, seed=CURATED_SEED)
 
 
 def member(member_id, smiles="CCO", *, screened=True, resolved=True):
@@ -75,8 +82,8 @@ def request(**changes):
 
 
 def test_complete_screened_minus_human_reviewed_hits_is_deterministic():
-    first = generate_implied_inactives(request(), source())
-    second = generate_implied_inactives(request(), source())
+    first = infer(request(), source())
+    second = infer(request(), source())
     assert first.status == "completed"
     assert len(first.candidates) == 1
     inferred = first.candidates[0]
@@ -99,10 +106,19 @@ def test_complete_screened_minus_human_reviewed_hits_is_deterministic():
     ({"reviewed_hit_decision_ids": {}}, "reported_hit_human_review_incomplete"),
 ])
 def test_incomplete_premises_return_zero_candidates_with_distinct_reasons(changes, reason):
-    result = generate_implied_inactives(request(**changes), source())
+    result = infer(request(**changes), source())
     assert result.status == "refused"
     assert result.candidates == ()
     assert result.refusal_reason == reason
+
+
+@pytest.mark.parametrize("changes", [
+    {"target_sequence": "CCC"},
+    {"target_domain_id": "Q00001:4-6", "target_sequence": "CCC"},
+])
+def test_invalid_target_identity_or_sequence_generates_no_implied_inactives(changes):
+    with pytest.raises(ContractError, match="curated seed"):
+        infer(request(**changes), source())
 
 
 def review_for(inferred, citation, retraction, **changes):
@@ -124,7 +140,7 @@ def review_for(inferred, citation, retraction, **changes):
 
 
 def test_human_confirmed_rows_preserve_limit_provenance_and_aggregate_separately(tmp_path):
-    inferred = generate_implied_inactives(request(), source()).candidates[0]
+    inferred = infer(request(), source()).candidates[0]
     citation = CitationRecord.from_source(source())
     retraction = RetractionCheck(
         doi=source().doi, source_content_sha256=source().content_sha256,
@@ -165,7 +181,7 @@ def test_human_confirmed_rows_preserve_limit_provenance_and_aggregate_separately
 
 def test_implied_inactive_publication_requires_durable_review_and_uses_coordinator_replay(tmp_path):
     doc = source()
-    inferred = generate_implied_inactives(request(), doc).candidates[0]
+    inferred = infer(request(), doc).candidates[0]
     citation = CitationRecord.from_source(doc)
     retraction = RetractionCheck(
         doi=doc.doi, source_content_sha256=doc.content_sha256,
@@ -181,7 +197,9 @@ def test_implied_inactive_publication_requires_durable_review_and_uses_coordinat
         publication_id=doc.doi, candidate_key=inferred.content_key,
         logical_payload={"candidate_fingerprint": inferred.fingerprint},
     ))
-    coordinator = LiteratureWriteCoordinator(tmp_path / "ledger.sqlite", tmp_path / "registry.sqlite")
+    coordinator = LiteratureWriteCoordinator(
+        tmp_path / "ledger.sqlite", tmp_path / "registry.sqlite", seed=CURATED_SEED,
+    )
     path = tmp_path / "journal.json"
     kwargs = dict(run_id="library-run", started_at=AT, journal_path=path)
     with pytest.raises(PublicationError, match="durable human decision"):
@@ -206,9 +224,49 @@ def test_implied_inactive_publication_requires_durable_review_and_uses_coordinat
     assert queue.state().publications[inferred.content_key].logical_payload["row_count"] == 1
 
 
+@pytest.mark.parametrize("changes", [
+    {"target_sequence": "CCC"},
+    {"target_domain_id": "Q00001:4-6", "target_sequence": "CCC"},
+])
+def test_forged_library_target_cannot_write_through_direct_coordinator_item(tmp_path, monkeypatch, changes):
+    doc = source()
+    valid = infer(request(), doc).candidates[0]
+    inferred = ImpliedInactiveCandidate.from_dict({
+        **valid.to_dict(), **changes, "content_key": "",
+    })
+    citation = CitationRecord.from_source(doc)
+    retraction = RetractionCheck(
+        doi=doc.doi, source_content_sha256=doc.content_sha256,
+        source_version=doc.version, endpoint="offline-cache", checked_at=AT,
+        status="no_retraction_flag_found", response_sha256=sha("retraction"),
+    )
+    decision = review_for(inferred, citation, retraction)
+    item = LibraryPublicationItem(inferred, doc, citation, retraction, decision)
+    queue = ReviewQueue(tmp_path / "queue.jsonl")
+    PaperAdmissionBudget(queue).admit([doc.doi], at=AT, run_id="library-admission")
+    queue.append(QueueEvent.create(
+        "CandidatePresented", run_id="library-acquisition", recorded_at=AT,
+        publication_id=doc.doi, candidate_key=inferred.content_key,
+        logical_payload={"candidate_fingerprint": inferred.fingerprint},
+    ))
+    decision.record(queue, run_id="library-review", publication_id=doc.doi)
+    coordinator = LiteratureWriteCoordinator(
+        tmp_path / "ledger.sqlite", tmp_path / "registry.sqlite", seed=CURATED_SEED,
+    )
+    monkeypatch.setattr(Ledger, "append", lambda *args: pytest.fail("forged library target ledger append"))
+    with pytest.raises(PublicationError, match="implied-inactive publication gate"):
+        coordinator.publish(
+            (item,), queue, run_id="library-run", started_at=AT,
+            journal_path=tmp_path / "journal.json",
+        )
+    assert queue.state().publications == {}
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        assert ledger.query(include_superseded=True) == []
+
+
 def test_final_library_publication_revalidates_admission(tmp_path, monkeypatch):
     doc = source()
-    inferred = generate_implied_inactives(request(), doc).candidates[0]
+    inferred = infer(request(), doc).candidates[0]
     citation = CitationRecord.from_source(doc)
     retraction = RetractionCheck(
         doi=doc.doi, source_content_sha256=doc.content_sha256,
@@ -228,7 +286,9 @@ def test_final_library_publication_revalidates_admission(tmp_path, monkeypatch):
     invalid_state = queue.state()
     invalid_state.admissions = {}
     monkeypatch.setattr(queue, "state", lambda: invalid_state)
-    coordinator = LiteratureWriteCoordinator(tmp_path / "ledger.sqlite", tmp_path / "registry.sqlite")
+    coordinator = LiteratureWriteCoordinator(
+        tmp_path / "ledger.sqlite", tmp_path / "registry.sqlite", seed=CURATED_SEED,
+    )
     with pytest.raises(PublicationError, match="pre-extraction paper admission"):
         coordinator.publish(
             (item,), queue, run_id="library-run", started_at=AT,

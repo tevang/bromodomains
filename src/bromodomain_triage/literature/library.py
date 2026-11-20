@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from bromodomain_triage.orchestration.errors import ContractError
+from bromodomain_triage.targets.seed import TargetSeed, load_seed
 
 from .models import (
     CitationRecord,
@@ -19,6 +20,7 @@ from .models import (
     fingerprint,
     normalize_doi,
 )
+from .targets import resolve_domain_identity
 
 INCHIKEY_RE = re.compile(r"^[A-Z]{14}-[A-Z]{10}-[A-Z]$")
 COMPARATORS = frozenset({">", ">=", "<", "<=", "=="})
@@ -211,6 +213,8 @@ class ImpliedInactiveBatch:
 def generate_implied_inactives(
     request: ImpliedInactiveRequest,
     source: SourceDocument,
+    *,
+    seed: TargetSeed | None = None,
 ) -> ImpliedInactiveBatch:
     """Return zero candidates with distinct reasons for every incomplete premise."""
     manifest = request.manifest
@@ -241,6 +245,10 @@ def generate_implied_inactives(
     decisions = request.reviewed_hit_decision_ids or {}
     if set(decisions) != hits or any(not decisions[member_id] for member_id in hits):
         return ImpliedInactiveBatch("refused", refusal_reason="reported_hit_human_review_incomplete")
+    resolve_domain_identity(
+        request.target_domain_id, request.target_sequence,
+        load_seed() if seed is None else seed,
+    )
     candidates = []
     for member in manifest.members:
         if member.member_id in hits:

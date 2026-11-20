@@ -3,8 +3,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from bromodomain_triage.bioactivity.ledger_writer import _attribute
 from bromodomain_triage.orchestration.errors import ContractError
-from bromodomain_triage.targets.attribution import check_attribution
+from bromodomain_triage.targets.attribution import FLAG_DOMAIN_ATTRIBUTION_UNVERIFIED
 from bromodomain_triage.targets.constructs import Construct, check_construct_span
 from bromodomain_triage.targets.flags import FLAG_CONFIDENCE_CAP
 from bromodomain_triage.targets.model import DomainTarget
@@ -73,15 +74,17 @@ def _binding(
     candidate: ExtractionCandidate,
     domain: DomainTarget,
     constructs: tuple[Construct, ...],
+    *,
+    attribution_unverified: bool,
 ) -> TargetAssayBinding:
-    attribution = check_attribution((domain,), candidate.assay_method)
     spans = [
         check_construct_span(construct, domain)
         for construct in constructs
         if construct.accession == domain.accession
     ]
     bad_span = next((span for span in spans if not span.spans_domain), None)
-    flags = [attribution.flag, None if bad_span is None else bad_span.flag]
+    attribution_flag = FLAG_DOMAIN_ATTRIBUTION_UNVERIFIED if attribution_unverified else None
+    flags = [attribution_flag, None if bad_span is None else bad_span.flag]
     present = [flag for flag in flags if flag is not None]
     return TargetAssayBinding(
         candidate_key=candidate.content_key,
@@ -96,7 +99,7 @@ def _binding(
         units=candidate.units,
         threshold_value=candidate.threshold_value,
         threshold_comparator=candidate.threshold_comparator,
-        attribution_flag=attribution.flag,
+        attribution_flag=attribution_flag,
         construct_flag=None if bad_span is None else bad_span.flag,
         confidence_cap=FLAG_CONFIDENCE_CAP if present else None,
     )
@@ -116,17 +119,56 @@ def resolve_target_assay(
     token and cap. An exact supplied domain ID is matched against the curated
     architecture; an unknown ID is an error rather than a free-form boundary.
     """
-    domains = resolve(candidate.protein, organism, seed=seed)
+    curated = resolve(candidate.protein, organism, seed=seed)
+    attribution = _attribute(curated, candidate.assay_method)
+    domains = attribution.domains
     if target_domain_id is not None:
-        selected = [domain for domain in domains if domain.target_domain_id == target_domain_id]
+        selected = [domain for domain in curated if domain.target_domain_id == target_domain_id]
         if len(selected) != 1:
             raise ContractError("source target domain is absent or ambiguous in curated architecture")
-        domains = selected
-    if len(domains) > 1:
-        # Even assay prose naming some domain cannot license picking one based on
-        # ordering. Fan-out is flagged/capped; callers may instead keep review-only.
-        pass
-    return tuple(_binding(candidate, domain, constructs) for domain in sorted(domains, key=lambda item: item.start))
+        if not attribution.flagged and [domain.target_domain_id for domain in domains] != [target_domain_id]:
+            raise ContractError("source assay domain and supplied curated domain contradict one another")
+        # An explicit curated selection is permitted for unresolved prose, but
+        # retains the established unverified-attribution flag and cap.
+        domains = (selected[0],)
+    return tuple(
+        _binding(
+            candidate, domain, constructs,
+            attribution_unverified=attribution.flagged,
+        )
+        for domain in sorted(domains, key=lambda item: item.start)
+    )
 
 
-__all__ = ["TargetAssayBinding", "resolve_target_assay"]
+def validate_target_bindings(
+    candidate: ExtractionCandidate,
+    bindings: tuple[TargetAssayBinding, ...],
+    seed: TargetSeed,
+) -> None:
+    """Require every published identity to belong to the candidate's curated protein."""
+    curated = {
+        domain.target_domain_id: domain
+        for domain in resolve(candidate.protein, seed=seed)
+    }
+    for binding in bindings:
+        domain = curated.get(binding.target_domain_id)
+        if domain is None or domain.domain_sequence != binding.target_sequence:
+            raise ContractError("literature binding target identity/sequence is absent from the curated architecture")
+
+
+def resolve_domain_identity(
+    target_domain_id: str,
+    target_sequence: str,
+    seed: TargetSeed,
+) -> DomainTarget:
+    """Resolve a domain ID without guessing or accepting free-form sequences."""
+    matches = [domain for domain in seed.records if domain.target_domain_id == target_domain_id]
+    if len(matches) != 1 or matches[0].domain_sequence != target_sequence:
+        raise ContractError("target domain identity/sequence is absent from the curated seed")
+    return matches[0]
+
+
+__all__ = [
+    "TargetAssayBinding", "resolve_domain_identity", "resolve_target_assay",
+    "validate_target_bindings",
+]

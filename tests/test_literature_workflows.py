@@ -17,6 +17,7 @@ from bromodomain_triage.orchestration.errors import PublicationError
 from tests.test_literature_models import sha
 from tests.test_literature_ocsr_verification import reading
 from tests.test_literature_publication import AT, enqueue, make_item
+from tests.test_literature_targets import domain, seed
 
 
 def rows_and_decisions(ledger_path, queue):
@@ -31,7 +32,9 @@ def rows_and_decisions(ledger_path, queue):
 def coordinator_for(tmp_path, item):
     queue = ReviewQueue(tmp_path / "queue.jsonl")
     enqueue(queue, item)
-    coordinator = LiteratureWriteCoordinator(tmp_path / "ledger.sqlite", tmp_path / "registry.sqlite")
+    coordinator = LiteratureWriteCoordinator(
+        tmp_path / "ledger.sqlite", tmp_path / "registry.sqlite", seed=seed(domain()),
+    )
     return coordinator, queue
 
 
