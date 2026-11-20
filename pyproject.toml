@@ -18,6 +18,7 @@ dev = [
 
 [project.scripts]
 bromodomain-triage-orchestrate = "bromodomain_triage.orchestration.cli:main"
+bromodomain-triage-literature = "bromodomain_triage.literature.cli:main"
 
 [build-system]
 requires = ["hatchling"]

@@ -83,6 +83,16 @@
       "parallel_safe": false
     },
     {
+      "name": "literature-acquisition",
+      "adapter": "literature_acquisition",
+      "adapter_version": "1.0.0",
+      "phase": "acquisition",
+      "input_schema": "literature.acquisition-input.v1",
+      "output_schema": "literature.candidate-batch.v1",
+      "egress": true,
+      "parallel_safe": false
+    },
+    {
       "name": "curation-write-coordinator",
       "adapter": "curation_write",
       "adapter_version": "1.0.0",
