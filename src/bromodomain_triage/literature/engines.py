@@ -160,7 +160,12 @@ def _bounded_process(
                     process.kill()
                 process.wait()
                 raise
-        returncode = process.wait()
+        try:
+            returncode = process.wait(timeout=max(0.0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+            raise
     return subprocess.CompletedProcess(
         argv, returncode, bytes(captured[descriptors[0]]), bytes(captured[descriptors[1]]),
     )

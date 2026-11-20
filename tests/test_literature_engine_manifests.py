@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+import time
 
 import pytest
 
@@ -88,3 +90,29 @@ def test_real_handshake_output_bound_kills_and_caps_both_pipes(tmp_path):
     completed = _handshake([str(executable)], 10.0, 128)
     assert completed.returncode != 0
     assert len(completed.stdout) == len(completed.stderr) == 129
+
+
+def test_handshake_timeout_survives_pipes_closing_before_child_exit(tmp_path):
+    pid_path = tmp_path / "child.pid"
+    manifest = manifest_for(tmp_path)
+    executable = manifest.executable
+    executable.parent.mkdir(parents=True, exist_ok=True)
+    executable.write_text(
+        "#!/usr/bin/env python3\n"
+        "import os, pathlib, time\n"
+        f"pathlib.Path({str(pid_path)!r}).write_text(str(os.getpid()), encoding='utf-8')\n"
+        "os.close(1)\n"
+        "os.close(2)\n"
+        "time.sleep(2)\n",
+        encoding="utf-8",
+    )
+    executable.chmod(0o700)
+    started = time.monotonic()
+    result = validate_external_engine(manifest, timeout_seconds=0.1)
+    elapsed = time.monotonic() - started
+    assert result.status == "failed"
+    assert result.reason == "engine_handshake_timeout_or_io_failure"
+    assert elapsed < 0.75
+    child_pid = int(pid_path.read_text(encoding="utf-8"))
+    with pytest.raises(ChildProcessError):
+        os.waitpid(child_pid, os.WNOHANG)

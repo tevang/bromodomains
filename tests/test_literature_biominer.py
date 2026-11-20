@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import time
 
 import pytest
 
@@ -121,6 +122,35 @@ def test_real_biominer_output_bound_kills_and_caps_both_pipes(tmp_path):
     completed = observed["completed"]
     assert completed.returncode != 0
     assert len(completed.stdout) == len(completed.stderr) == 129
+    assert not (tmp_path / "runs" / batch.run_id / "engine-run.json").exists()
+
+
+def test_biominer_timeout_survives_pipes_closing_before_child_exit(tmp_path):
+    from tests.literature_helpers import receipt_for
+
+    manifest = manifest_for(tmp_path / "engine")
+    executable = manifest.executable
+    executable.parent.mkdir(parents=True, exist_ok=True)
+    receipt = receipt_for(manifest)
+    executable.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, sys, time\n"
+        "if sys.argv[1:] == ['--literature-engine-handshake']:\n"
+        f"    sys.stdout.write(json.dumps({receipt!r}))\n"
+        "    raise SystemExit(0)\n"
+        "os.close(1)\n"
+        "os.close(2)\n"
+        "time.sleep(2)\n",
+        encoding="utf-8",
+    )
+    executable.chmod(0o700)
+    started = time.monotonic()
+    batch = BioMinerEngine(
+        manifest, tmp_path / "runs", timeout_seconds=0.1,
+    ).extract(pdf_source(), PDF)
+    assert time.monotonic() - started < 0.75
+    assert batch.status == "failed" and batch.reason == "engine_invocation_timeout"
+    assert batch.candidates == ()
     assert not (tmp_path / "runs" / batch.run_id / "engine-run.json").exists()
 
 
