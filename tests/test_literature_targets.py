@@ -3,7 +3,12 @@ from __future__ import annotations
 
 import pytest
 
-from bromodomain_triage.literature.targets import TargetAssayBinding, resolve_target_assay
+from bromodomain_triage.literature.targets import (
+    TargetAssayBinding,
+    TargetResolutionContext,
+    resolve_target_assay,
+    validate_target_bindings,
+)
 from bromodomain_triage.orchestration.errors import ContractError
 from bromodomain_triage.targets.constructs import Construct
 from bromodomain_triage.targets.model import DomainTarget
@@ -89,6 +94,35 @@ def test_exact_curated_domain_and_construct_flags_and_caps_are_preserved():
     assert binding.confidence_cap == 0.5
     with pytest.raises(ContractError, match="curated architecture"):
         resolve_target_assay(extracted, seed(domain()), target_domain_id="Q00001:4-8")
+
+
+def test_typed_resolution_context_round_trip_recomputes_construct_flags_exactly():
+    extracted = candidate(assay_method="BRD4 bromodomain 1 TR-FRET")
+    truncated = Construct(
+        construct_id="construct-1", accession="Q00001", start=2, end=3,
+        source="synthetic source construct",
+    )
+    context = TargetResolutionContext.for_candidate(
+        extracted, target_domain_id="Q00001:1-3", constructs=(truncated,),
+    )
+    restored = TargetResolutionContext.from_dict(context.to_dict())
+    assert restored == context
+    curated = seed(domain(), domain(start=10, end=12, sequence="CCC"))
+    bindings = restored.resolve(extracted, curated)
+    assert len(bindings) == 1
+    assert bindings[0].construct_flag == "construct_does_not_span_domain"
+    assert bindings[0].confidence_cap == 0.5
+    validate_target_bindings(extracted, bindings, curated, restored)
+    forged = TargetAssayBinding.from_dict({
+        **bindings[0].to_dict(), "construct_flag": None,
+        "confidence_cap": None, "binding_fingerprint": "",
+    })
+    with pytest.raises(ContractError, match="canonical source attribution"):
+        validate_target_bindings(extracted, (forged,), curated, restored)
+    with pytest.raises(ContractError, match="missing or unknown"):
+        TargetResolutionContext.from_dict({
+            **context.to_dict(), "constructs": [{"construct_id": "incomplete"}],
+        })
 
 
 def test_ambiguous_protein_name_requires_disambiguating_organism():

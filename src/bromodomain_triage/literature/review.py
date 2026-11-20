@@ -19,7 +19,7 @@ from .models import (
 )
 from .queue import QueueEvent, ReviewQueue
 from .structures import StandardizedStructure, StructureVerification
-from .targets import TargetAssayBinding
+from .targets import TargetAssayBinding, TargetResolutionContext
 
 DECISION_STATES = frozenset({"approved", "rejected", "needs_correction"})
 
@@ -64,6 +64,7 @@ class ReviewEvidence(LiteratureDocument):
     source_snapshot_fingerprint: str
     source_content_sha256: str
     source_location_fingerprint: str
+    target_resolution_fingerprint: str
     target_assay_fingerprints: tuple[str, ...]
     engine_name: str
     engine_version: str
@@ -80,7 +81,8 @@ class ReviewEvidence(LiteratureDocument):
         super().__post_init__()
         for name in (
             "candidate_key", "candidate_fingerprint", "source_snapshot_fingerprint",
-            "source_content_sha256", "source_location_fingerprint", "engine_manifest_sha256",
+            "source_content_sha256", "source_location_fingerprint", "target_resolution_fingerprint",
+            "engine_manifest_sha256",
             "raw_output_sha256", "structure_verification_fingerprint", "citation_fingerprint",
             "retraction_check_fingerprint",
         ):
@@ -104,6 +106,7 @@ class ReviewEvidence(LiteratureDocument):
         candidate: ExtractionCandidate,
         source: SourceDocument,
         standardized: StandardizedStructure,
+        target_resolution: TargetResolutionContext,
         bindings: tuple[TargetAssayBinding, ...],
         verification: StructureVerification,
         citation: CitationRecord,
@@ -111,6 +114,8 @@ class ReviewEvidence(LiteratureDocument):
     ) -> "ReviewEvidence":
         if not candidate.binds_source(source):
             raise ContractError("review candidate does not bind the admitted source snapshot")
+        if target_resolution.candidate_key != candidate.content_key:
+            raise ContractError("review target resolution does not bind the extracted candidate")
         if not bindings or any(not binding.binds(candidate) for binding in bindings):
             raise ContractError("review target/assay binding is missing or stale")
         if standardized.candidate_key != candidate.content_key or not verification.binds(candidate, standardized):
@@ -126,6 +131,7 @@ class ReviewEvidence(LiteratureDocument):
             source_snapshot_fingerprint=source.snapshot_fingerprint,
             source_content_sha256=source.content_sha256,
             source_location_fingerprint=candidate.location.fingerprint,
+            target_resolution_fingerprint=target_resolution.fingerprint,
             target_assay_fingerprints=tuple(sorted({binding.binding_fingerprint for binding in bindings})),
             engine_name=candidate.engine_name,
             engine_version=candidate.engine_version,

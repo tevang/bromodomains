@@ -136,12 +136,19 @@ The run root contains:
 
 Do not edit queue history or an approval in place. `approved`, `rejected`, and
 `needs_correction` are durable review decisions bound to the exact candidate, source content and
-locations, target/assay/outcome/threshold, engine identity/output, standardized structure and
-verification, retrieved citation, and source-versioned retraction check. Changed output has a new
-content key and invalidates the old approval.
+locations, target-resolution inputs, target/assay/outcome/threshold, engine identity/output,
+standardized structure and verification, retrieved citation, and source-versioned retraction check.
+Changed output has a new content key and invalidates the old approval.
 
 The `review --item` document is assembled through the typed APIs from `candidate`, `source`,
-`standardized`, `bindings`, `verification`, `citation`, and `retraction` records. The admitted
+`standardized`, `target_resolution`, `bindings`, `verification`, `citation`, and `retraction`
+records. Build `target_resolution` with `TargetResolutionContext.for_candidate`, supplying the
+actual generation inputs: the optional source-supported `organism`, an optional explicit curated
+`target_domain_id` selection, and any typed source constructs. Its candidate key binds those inputs
+to the extraction; its fingerprint is included in the human evidence hash. The optional domain ID
+is an explicit selection input, not a value copied back from an output binding. Omitting an
+organism for a shared multi-organism protein mention remains ambiguous and fail-closed; a wrong or
+mismatched qualifier is not silently repaired. The admitted
 source is first persisted with `SourceSnapshotStore.save`. For a database match, the exact cached or
 retrieved PubChem/ChEMBL response is persisted with
 `RetrievedEvidenceStore.save_structure_verification`; the retrieved Europe PMC retraction response
@@ -151,10 +158,17 @@ refreshes a receipt or calls the network.
 
 Both `review` and `publish` reconstruct deterministic standardization from `candidate.raw_smiles`,
 recompute exact database verification or OCSR agreement, rebuild the citation from the admitted
-source, and reproduce a successful retraction result from its persisted response. Imported fields
-must equal those reconstructed records. A missing, forged, changed, or wrong-publication receipt
-fails before review/publication writes. Negative and unavailable records remain reviewable but do
-not become publication-eligible. The committed curated target seed is used by default; an operator
+source, and reproduce a successful retraction result from its persisted response. They also call
+the canonical target resolver with the imported candidate and its typed resolution context, and
+require every imported binding to equal the regenerated binding exactly: curated identity/sequence,
+assay/outcome fields, attribution and construct flags, confidence cap, and fingerprint all match.
+An imported binding cannot manufacture an unflagged result for protein-level, generic, or tandem
+prose, select BD2 for BD1 prose, or launder full confidence by repeating its own output domain as
+an alleged explicit selection. Any contradiction fails before review/publication writes; the
+coordinator repeats this same validation as defence in depth. Other imported fields must likewise
+equal their reconstructed records. A missing, forged, changed, or wrong-publication receipt fails
+before review/publication writes. Negative and unavailable records remain reviewable but do not
+become publication-eligible. The committed curated target seed is used by default; an operator
 using an explicitly supplied curated seed passes the same `--target-seed` path to both operations.
 Structure standardization, exact database/OCSR verification, curated target-domain and
 source-faithful assay binding, retrieved citation construction, and the retraction lookup happen

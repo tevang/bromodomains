@@ -40,7 +40,7 @@ from .structures import (
     standardize_candidate,
     verify_independent_ocsr,
 )
-from .targets import TargetAssayBinding, validate_target_bindings
+from .targets import TargetAssayBinding, TargetResolutionContext, validate_target_bindings
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -305,7 +305,10 @@ def _load_item(
     include_decision: bool,
 ) -> DirectPublicationItem:
     document = _read(path)
-    required = {"candidate", "source", "standardized", "bindings", "verification", "citation", "retraction"}
+    required = {
+        "candidate", "source", "standardized", "target_resolution", "bindings",
+        "verification", "citation", "retraction",
+    }
     if include_decision:
         required.add("decision")
     if set(document) != required:
@@ -320,8 +323,9 @@ def _load_item(
     standardized = standardize_candidate(candidate)
     if standardized != StandardizedStructure(**document["standardized"]):
         raise ContractError("imported standardized structure differs from deterministic raw-SMILES curation")
+    target_resolution = TargetResolutionContext.from_dict(document["target_resolution"])
     bindings = tuple(TargetAssayBinding.from_dict(value) for value in document["bindings"])
-    validate_target_bindings(candidate, bindings, seed)
+    validate_target_bindings(candidate, bindings, seed, target_resolution)
     evidence_store = RetrievedEvidenceStore(root / "evidence")
     verification = _revalidate_verification(
         candidate, standardized,
@@ -337,14 +341,20 @@ def _load_item(
     if include_decision:
         decision = ReviewDecision.from_dict(document["decision"])
     else:
-        evidence = ReviewEvidence.from_records(candidate, source, standardized, bindings, verification, citation, retraction)
+        evidence = ReviewEvidence.from_records(
+            candidate, source, standardized, target_resolution,
+            bindings, verification, citation, retraction,
+        )
         decision = ReviewDecision(
             candidate_key=candidate.content_key, status="needs_correction",
             curator_id="pending", decided_at="2000-01-01T00:00:00+00:00",
             rationale="placeholder replaced by the explicit CLI review operation",
             evidence=evidence, checklist=CuratorChecklist(False, False, False, False, False, False),
         )
-    return DirectPublicationItem(candidate, source, standardized, bindings, verification, citation, retraction, decision)
+    return DirectPublicationItem(
+        candidate, source, standardized, target_resolution,
+        bindings, verification, citation, retraction, decision,
+    )
 
 
 def _review(args: argparse.Namespace) -> int:
@@ -357,8 +367,8 @@ def _review(args: argparse.Namespace) -> int:
         _print({"operation": "review", "status": "refused", "reason": "approval_requires_confirm_all_individual_checks"})
         return 2
     evidence = ReviewEvidence.from_records(
-        item.candidate, item.source, item.standardized, item.bindings,
-        item.verification, item.citation, item.retraction,
+        item.candidate, item.source, item.standardized, item.target_resolution,
+        item.bindings, item.verification, item.citation, item.retraction,
     )
     checked = args.decision == "approved"
     decision = ReviewDecision(
@@ -367,8 +377,8 @@ def _review(args: argparse.Namespace) -> int:
         evidence=evidence, checklist=CuratorChecklist(checked, checked, checked, checked, checked, checked),
     )
     item = DirectPublicationItem(
-        item.candidate, item.source, item.standardized, item.bindings,
-        item.verification, item.citation, item.retraction, decision,
+        item.candidate, item.source, item.standardized, item.target_resolution,
+        item.bindings, item.verification, item.citation, item.retraction, decision,
     )
     queue = ReviewQueue(_run_root(args) / "queue.jsonl")
     presented = queue.state().candidates.get(item.candidate.content_key)
@@ -390,6 +400,7 @@ def _review(args: argparse.Namespace) -> int:
                 "before_standardization_sha256", "after_standardization_sha256", "status", "reason",
             )
         },
+        "target_resolution": item.target_resolution.to_dict(),
         "bindings": [binding.to_dict() for binding in item.bindings],
         "verification": item.verification.to_dict(), "citation": item.citation.to_dict(),
         "retraction": item.retraction.to_dict(), "decision": decision.to_dict(),

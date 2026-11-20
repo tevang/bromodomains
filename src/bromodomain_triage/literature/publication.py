@@ -32,7 +32,12 @@ from .models import (
 from .queue import QueueEvent, QueueState, ReviewQueue
 from .review import ReviewDecision, ReviewEvidence
 from .structures import StandardizedStructure, StructureVerification
-from .targets import TargetAssayBinding, resolve_domain_identity, validate_target_bindings
+from .targets import (
+    TargetAssayBinding,
+    TargetResolutionContext,
+    resolve_domain_identity,
+    validate_target_bindings,
+)
 
 ROW_CONTENT_FIELDS = (
     "compound_id", "target_domain_id", "target_sequence", "assay_method", "assay_observable",
@@ -55,6 +60,7 @@ class DirectPublicationItem:
     candidate: ExtractionCandidate
     source: SourceDocument
     standardized: StandardizedStructure
+    target_resolution: TargetResolutionContext
     bindings: tuple[TargetAssayBinding, ...]
     verification: StructureVerification
     citation: CitationRecord
@@ -208,7 +214,9 @@ class LiteratureWriteCoordinator:
             if not item.bindings or any(not binding.binds(candidate) for binding in item.bindings):
                 raise PublicationError("target/assay fingerprint revalidation failed")
             try:
-                validate_target_bindings(candidate, item.bindings, self.seed)
+                validate_target_bindings(
+                    candidate, item.bindings, self.seed, item.target_resolution,
+                )
             except (ContractError, TargetResolutionError) as exc:
                 raise PublicationError("curated literature target revalidation failed") from exc
             target_ids = [binding.target_domain_id for binding in item.bindings]
@@ -224,8 +232,8 @@ class LiteratureWriteCoordinator:
             if not item.retraction.binds(item.source) or not item.retraction.publication_eligible:
                 raise PublicationError("citation/retraction gate is not publication-eligible")
             evidence = ReviewEvidence.from_records(
-                candidate, item.source, item.standardized, item.bindings,
-                item.verification, item.citation, item.retraction,
+                candidate, item.source, item.standardized, item.target_resolution,
+                item.bindings, item.verification, item.citation, item.retraction,
             )
             if not item.decision.authorizes(evidence):
                 raise PublicationError("human approval is stale, negative or incomplete")
@@ -259,6 +267,7 @@ class LiteratureWriteCoordinator:
                     "engine_manifest_sha256": candidate.engine_manifest_sha256,
                     "raw_output_sha256": candidate.raw_output_sha256,
                     "structure_verification_fingerprint": item.verification.verification_fingerprint,
+                    "target_resolution_fingerprint": item.target_resolution.fingerprint,
                     "target_assay_binding_fingerprint": binding.binding_fingerprint,
                     "domain_attribution_flag": binding.attribution_flag,
                     "construct_flag": binding.construct_flag,

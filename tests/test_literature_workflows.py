@@ -104,8 +104,8 @@ def _disagreement_item():
     )
     assert disagreement.status == "ocsr_disagreement"
     evidence = ReviewEvidence.from_records(
-        item.candidate, item.source, item.standardized, item.bindings,
-        disagreement, item.citation, item.retraction,
+        item.candidate, item.source, item.standardized, item.target_resolution,
+        item.bindings, disagreement, item.citation, item.retraction,
     )
     decision = ReviewDecision(
         candidate_key=item.candidate.content_key, status="approved",

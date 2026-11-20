@@ -15,14 +15,18 @@ from bromodomain_triage.literature.review import (
     primary_evidence_eligible,
 )
 from bromodomain_triage.literature.structures import ChemicalDatabaseVerifier, standardize_candidate
-from bromodomain_triage.literature.targets import TargetAssayBinding
+from bromodomain_triage.literature.targets import TargetAssayBinding, TargetResolutionContext
 from bromodomain_triage.orchestration.errors import ContractError
 from tests.test_literature_models import candidate, sha, source
 
 AT = "2026-01-05T12:00:00+00:00"
 
 
-def gate_records(*, content=b"<article>v1</article>", candidate_changes=None, target_suffix=False, verification_changes=None, citation_changes=None, retraction_changes=None):
+def gate_records(
+    *, content=b"<article>v1</article>", candidate_changes=None, target_suffix=False,
+    resolution_changes=None, verification_changes=None, citation_changes=None,
+    retraction_changes=None,
+):
     doc = source(content)
     extracted = candidate(doc, **(candidate_changes or {}))
     standardized = standardize_candidate(extracted)
@@ -63,8 +67,12 @@ def gate_records(*, content=b"<article>v1</article>", candidate_changes=None, ta
     )
     retraction_kwargs.update(retraction_changes or {})
     retraction = RetractionCheck(**retraction_kwargs)
+    target_resolution = TargetResolutionContext.for_candidate(
+        extracted, **(resolution_changes or {}),
+    )
     evidence = ReviewEvidence.from_records(
-        extracted, doc, standardized, (binding,), verification, citation, retraction,
+        extracted, doc, standardized, target_resolution,
+        (binding,), verification, citation, retraction,
     )
     return evidence
 
@@ -93,6 +101,7 @@ def test_approval_binds_all_inputs_and_changed_inputs_require_new_review():
         gate_records(content=b"<article>v2</article>"),
         gate_records(candidate_changes={"engine_version": "2.0.0"}),
         gate_records(target_suffix=True),
+        gate_records(resolution_changes={"organism": "Mus musculus"}),
         gate_records(verification_changes={"retrieved_at": "2026-01-05T13:30:00+00:00"}),
         gate_records(citation_changes={"retrieved_at": "2026-01-05T13:00:00+00:00"}),
         gate_records(retraction_changes={"checked_at": "2026-01-05T13:00:00+00:00"}),

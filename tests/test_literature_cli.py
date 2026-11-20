@@ -18,6 +18,7 @@ from bromodomain_triage.literature.queue import ReviewQueue
 from bromodomain_triage.literature.sources import SourceSnapshotStore
 from bromodomain_triage.literature.structures import StructureVerification
 from bromodomain_triage.literature.targets import TargetAssayBinding
+from bromodomain_triage.targets.model import DomainTarget
 from tests.literature_helpers import TSV_FIELDS, manifest_for, pdf_source_from, receipt_for
 from tests.test_literature_models import sha, source
 from tests.test_literature_publication import (
@@ -43,6 +44,7 @@ def item_document(*, decision: bool = False, item=None) -> dict[str, object]:
         "candidate": item.candidate.to_dict(),
         "source": item.source.to_dict(),
         "standardized": asdict(item.standardized),
+        "target_resolution": item.target_resolution.to_dict(),
         "bindings": [binding.to_dict() for binding in item.bindings],
         "verification": item.verification.to_dict(),
         "citation": item.citation.to_dict(),
@@ -58,19 +60,25 @@ def write_json(path: Path, document: dict[str, object]) -> Path:
     return path
 
 
-def authentic_cli_artifacts(tmp_path: Path, item):
+def authentic_cli_artifacts(tmp_path: Path, item, curated_seed=None):
     run_root = tmp_path / "run"
     SourceSnapshotStore(run_root / "sources").save(item.source, b"<article>v1</article>")
     evidence = RetrievedEvidenceStore(run_root / "evidence")
     evidence.save_structure_verification(item.verification, database_response(item.standardized))
     evidence.save_retraction_check(item.retraction, retraction_response(item.source))
-    target_seed = write_json(tmp_path / "targets.json", asdict(seed(domain())))
+    target_seed = write_json(tmp_path / "targets.json", asdict(curated_seed or seed(domain())))
     return ["--target-seed", str(target_seed)]
 
 
-def queue_and_approve(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
-    item = make_item()
-    target_args = authentic_cli_artifacts(tmp_path, item)
+def queue_and_approve(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    item=None,
+    curated_seed=None,
+):
+    item = item or make_item()
+    target_args = authentic_cli_artifacts(tmp_path, item, curated_seed)
     common = ["--run-id", "run", "--root", str(tmp_path)]
     pending = write_json(tmp_path / "pending.json", item_document(item=item))
     approved = tmp_path / "approved.json"
@@ -378,6 +386,140 @@ def test_publish_rejects_direct_target_id_or_sequence_mismatch_without_writes(tm
         "publish", *common, *target_args, "--item", str(approved), "--started-at", AT,
     ])
     assert code == 2 and output["status"] == "failed"
+    assert_no_publication_writes(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("assay", "binding_changes"),
+    [
+        ("TR-FRET", {
+            "attribution_flag": None, "construct_flag": None, "confidence_cap": None,
+        }),
+        ("BRD4-BD1 TR-FRET", {
+            "target_domain_id": "Q00001:10-12", "target_sequence": "CCC",
+        }),
+    ],
+)
+def test_review_rejects_binding_that_contradicts_canonical_assay_attribution_without_writes(
+    tmp_path, capsys, assay, binding_changes,
+):
+    curated = seed(domain(), domain(start=10, end=12, sequence="CCC"))
+    item = make_item(candidate_changes={"assay_method": assay}, curated_seed=curated)
+    target_args = authentic_cli_artifacts(tmp_path, item, curated)
+    document = item_document(item=item)
+    forged = TargetAssayBinding.from_dict({
+        **document["bindings"][0], **binding_changes, "binding_fingerprint": "",
+    })
+    document["bindings"] = [forged.to_dict()]
+    pending = write_json(tmp_path / "forged-pending.json", document)
+    code, output = invoke(capsys, [
+        "review", "--run-id", "run", "--root", str(tmp_path), *target_args,
+        "--item", str(pending), "--output", str(tmp_path / "rejected.json"),
+        "--decision", "approved", "--curator", "local-curator", "--rationale", "checked",
+        "--at", AT, "--confirm-all",
+    ])
+    assert code == 2 and output["status"] == "failed"
+    queue = ReviewQueue(tmp_path / "run" / "queue.jsonl")
+    assert queue.state().candidates == {}
+    assert queue.state().decisions == {}
+    assert_no_publication_writes(tmp_path)
+
+
+def test_publish_rejects_forged_confidence_then_canonical_item_publishes_and_replays(tmp_path, capsys):
+    curated = seed(domain(), domain(start=10, end=12, sequence="CCC"))
+    item = make_item(candidate_changes={"assay_method": "TR-FRET"}, curated_seed=curated)
+    _item, approved, common, target_args = queue_and_approve(
+        tmp_path, capsys, item=item, curated_seed=curated,
+    )
+    approved_bytes = approved.read_bytes()
+    document = json.loads(approved_bytes)
+    forged = TargetAssayBinding.from_dict({
+        **document["bindings"][0], "attribution_flag": None,
+        "construct_flag": None, "confidence_cap": None, "binding_fingerprint": "",
+    })
+    document["bindings"] = [forged.to_dict()]
+    write_json(approved, document)
+    code, output = invoke(capsys, [
+        "publish", *common, *target_args, "--item", str(approved), "--started-at", AT,
+    ])
+    assert code == 2 and output["status"] == "failed"
+    assert_no_publication_writes(tmp_path)
+
+    approved.write_bytes(approved_bytes)
+    code, published = invoke(capsys, [
+        "publish", *common, *target_args, "--item", str(approved), "--started-at", AT,
+    ])
+    assert code == 0 and published["status"] == "phase_committed"
+    assert published["row_count"] == 2
+    with Ledger(tmp_path / "run" / "ledger.sqlite") as ledger:
+        rows = ledger.query()
+    assert {row["confidence_value"] for row in rows} == {0.5}
+    code, replayed = invoke(capsys, [
+        "publish", *common, *target_args, "--item", str(approved), "--started-at", AT,
+    ])
+    assert code == 0 and replayed["replayed"] is True
+    assert replayed["row_ids"] == published["row_ids"]
+
+
+def test_organism_qualified_generation_review_publication_and_replay(tmp_path, capsys):
+    human = domain()
+    mouse = DomainTarget.from_dict({
+        **human.to_dict(), "accession": "Q00002", "organism": "Mus musculus",
+    })
+    curated = seed(human, mouse)
+    item = make_item(
+        candidate_changes={"protein": "SHARED"}, curated_seed=curated,
+        organism="Mus musculus",
+    )
+    assert item.bindings[0].target_domain_id == "Q00002:1-3"
+    _item, approved, common, target_args = queue_and_approve(
+        tmp_path, capsys, item=item, curated_seed=curated,
+    )
+    approved_document = json.loads(approved.read_text(encoding="utf-8"))
+    assert approved_document["target_resolution"]["organism"] == "Mus musculus"
+    assert approved_document["decision"]["evidence"]["target_resolution_fingerprint"] == item.target_resolution.fingerprint
+    code, published = invoke(capsys, [
+        "publish", *common, *target_args, "--item", str(approved), "--started-at", AT,
+    ])
+    assert code == 0 and published["status"] == "phase_committed"
+    with Ledger(tmp_path / "run" / "ledger.sqlite") as ledger:
+        rows = ledger.query()
+    assert len(rows) == 1 and rows[0]["target_domain_id"] == "Q00002:1-3"
+    assert rows[0]["confidence_value"] is None
+    code, replayed = invoke(capsys, [
+        "publish", *common, *target_args, "--item", str(approved), "--started-at", AT,
+    ])
+    assert code == 0 and replayed["replayed"] is True
+    assert replayed["row_ids"] == published["row_ids"]
+
+
+@pytest.mark.parametrize("organism", [None, "Homo sapiens", "Danio rerio"])
+def test_review_rejects_missing_unknown_or_mismatched_organism_without_writes(
+    tmp_path, capsys, organism,
+):
+    human = domain()
+    mouse = DomainTarget.from_dict({
+        **human.to_dict(), "accession": "Q00002", "organism": "Mus musculus",
+    })
+    curated = seed(human, mouse)
+    item = make_item(
+        candidate_changes={"protein": "SHARED"}, curated_seed=curated,
+        organism="Mus musculus",
+    )
+    target_args = authentic_cli_artifacts(tmp_path, item, curated)
+    document = item_document(item=item)
+    document["target_resolution"]["organism"] = organism
+    pending = write_json(tmp_path / "organism-forged.json", document)
+    code, output = invoke(capsys, [
+        "review", "--run-id", "run", "--root", str(tmp_path), *target_args,
+        "--item", str(pending), "--output", str(tmp_path / "rejected.json"),
+        "--decision", "approved", "--curator", "local-curator", "--rationale", "checked",
+        "--at", AT, "--confirm-all",
+    ])
+    assert code == 2 and output["status"] == "failed"
+    queue = ReviewQueue(tmp_path / "run" / "queue.jsonl")
+    assert queue.state().candidates == {}
+    assert queue.state().decisions == {}
     assert_no_publication_writes(tmp_path)
 
 

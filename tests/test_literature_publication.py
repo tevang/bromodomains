@@ -17,8 +17,10 @@ from bromodomain_triage.literature.publication import DirectPublicationItem, Lit
 from bromodomain_triage.literature.queue import QueueEvent, ReviewQueue
 from bromodomain_triage.literature.review import CuratorChecklist, ReviewDecision, ReviewEvidence
 from bromodomain_triage.literature.structures import ChemicalDatabaseVerifier, negative_verification, standardize_candidate
-from bromodomain_triage.literature.targets import TargetAssayBinding
+from bromodomain_triage.literature.targets import TargetAssayBinding, TargetResolutionContext
 from bromodomain_triage.orchestration.errors import PublicationError, ResumeError
+from bromodomain_triage.targets.constructs import Construct
+from bromodomain_triage.targets.model import DomainTarget
 from tests.test_literature_models import candidate, sha, source
 from tests.test_literature_targets import domain, seed
 
@@ -37,22 +39,37 @@ def retraction_response(doc):
 
 def make_item(
     *, candidate_changes=None, retraction_status="no_retraction_flag_found",
-    decision_status="approved", target_domain_id="Q00001:1-3", target_sequence="AAA",
+    decision_status="approved", target_domain_id=None, target_sequence=None,
+    curated_seed=None, organism=None, explicit_target_domain_id=None, constructs=(),
+    resolution_changes=None, binding_changes=None,
 ):
     doc = source()
-    extracted = candidate(doc, **(candidate_changes or {}))
+    extracted = candidate(doc, **{
+        "assay_method": "BRD4-BD1 TR-FRET", **(candidate_changes or {}),
+    })
     standardized = standardize_candidate(extracted)
     verification = ChemicalDatabaseVerifier().verify_cached(
         extracted, standardized, database_response(standardized), database="pubchem", match_type="exact_inchikey",
         endpoint="offline-cache", retrieved_at=AT, request_sha256="1" * 64,
     )
-    binding = TargetAssayBinding(
-        candidate_key=extracted.content_key, target_domain_id=target_domain_id, target_sequence=target_sequence,
-        assay_method=extracted.assay_method, assay_observable=extracted.assay_observable,
-        outcome=extracted.outcome, source_relation=extracted.relation, source_outcome=extracted.source_outcome,
-        value=extracted.value, units=extracted.units,
-        threshold_value=extracted.threshold_value, threshold_comparator=extracted.threshold_comparator,
+    target_resolution = TargetResolutionContext.for_candidate(
+        extracted, organism=organism, target_domain_id=explicit_target_domain_id,
+        constructs=constructs,
     )
+    if resolution_changes:
+        target_resolution = replace(target_resolution, **resolution_changes)
+    bindings = target_resolution.resolve(extracted, curated_seed or seed(domain()))
+    # Existing negative tests deliberately tamper an otherwise reviewed item;
+    # all positive fixtures retain the canonical generated bindings unchanged.
+    overrides = dict(binding_changes or {})
+    if target_domain_id is not None:
+        overrides["target_domain_id"] = target_domain_id
+    if target_sequence is not None:
+        overrides["target_sequence"] = target_sequence
+    if overrides:
+        bindings = (TargetAssayBinding.from_dict({
+            **bindings[0].to_dict(), **overrides, "binding_fingerprint": "",
+        }),)
     citation = CitationRecord.from_source(doc)
     if retraction_status == "no_retraction_flag_found":
         retraction = EuropePMCRetractionAdapter().check_cached(
@@ -66,7 +83,8 @@ def make_item(
             detail="offline outage" if retraction_status == "check_unavailable" else "",
         )
     evidence = ReviewEvidence.from_records(
-        extracted, doc, standardized, (binding,), verification, citation, retraction,
+        extracted, doc, standardized, target_resolution,
+        bindings, verification, citation, retraction,
     )
     decision = ReviewDecision(
         candidate_key=extracted.content_key, status=decision_status,
@@ -75,7 +93,8 @@ def make_item(
         evidence=evidence, checklist=CuratorChecklist(True, True, True, True, True, True),
     )
     return DirectPublicationItem(
-        extracted, doc, standardized, (binding,), verification, citation, retraction, decision,
+        extracted, doc, standardized, target_resolution,
+        bindings, verification, citation, retraction, decision,
     )
 
 
@@ -99,6 +118,27 @@ def harness(tmp_path):
     path = tmp_path / "publication-journal.json"
     kwargs = dict(run_id="publication-run", started_at=AT, journal_path=path)
     return coordinator, queue, item, path, kwargs
+
+
+def assert_rejected_before_row_writers(tmp_path, monkeypatch, item, curated_seed):
+    queue = ReviewQueue(tmp_path / "queue.jsonl")
+    enqueue(queue, item)
+    coordinator = LiteratureWriteCoordinator(
+        tmp_path / "ledger.sqlite", tmp_path / "registry.sqlite", seed=curated_seed,
+    )
+    monkeypatch.setattr(Ledger, "append", lambda *args: pytest.fail("invalid attribution ledger append"))
+    monkeypatch.setattr(
+        CompoundRegistry, "curate",
+        lambda *args, **kwargs: pytest.fail("invalid attribution registry write"),
+    )
+    with pytest.raises(PublicationError, match="curated literature target revalidation"):
+        coordinator.publish(
+            (item,), queue, run_id="invalid-attribution", started_at=AT,
+            journal_path=tmp_path / "journal.json",
+        )
+    assert queue.state().publications == {}
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        assert ledger.query(include_superseded=True) == []
 
 
 def test_only_exact_approved_candidates_publish_with_complete_lineage_and_replay(tmp_path):
@@ -194,6 +234,131 @@ def test_direct_publication_rejects_target_identity_or_sequence_outside_curated_
     assert queue.state().publications == {}
     with Ledger(tmp_path / "ledger.sqlite") as ledger:
         assert ledger.query(include_superseded=True) == []
+
+
+@pytest.mark.parametrize("explicit_target_domain_id", [None, "Q00001:1-3"])
+def test_coordinator_rejects_full_confidence_generic_or_explicit_selection_binding(
+    tmp_path, monkeypatch, explicit_target_domain_id,
+):
+    curated = seed(domain(), domain(start=10, end=12, sequence="CCC"))
+    item = make_item(
+        candidate_changes={"assay_method": "TR-FRET"}, curated_seed=curated,
+        explicit_target_domain_id=explicit_target_domain_id,
+        binding_changes={
+            "attribution_flag": None, "construct_flag": None, "confidence_cap": None,
+        },
+    )
+    assert_rejected_before_row_writers(tmp_path, monkeypatch, item, curated)
+
+
+def test_coordinator_rejects_unflagged_tandem_single_domain_binding(tmp_path, monkeypatch):
+    curated = seed(domain(), domain(start=10, end=12, sequence="CCC"))
+    item = make_item(
+        candidate_changes={"assay_method": "BRD4-BD1,2 by FRET"}, curated_seed=curated,
+        binding_changes={
+            "attribution_flag": None, "construct_flag": None, "confidence_cap": None,
+        },
+    )
+    assert_rejected_before_row_writers(tmp_path, monkeypatch, item, curated)
+
+
+def test_coordinator_rejects_bd2_binding_for_bd1_assay_prose(tmp_path, monkeypatch):
+    curated = seed(domain(), domain(start=10, end=12, sequence="CCC"))
+    item = make_item(
+        curated_seed=curated, target_domain_id="Q00001:10-12", target_sequence="CCC",
+    )
+    assert_rejected_before_row_writers(tmp_path, monkeypatch, item, curated)
+
+
+def test_coordinator_rejects_removed_construct_flag_and_cap(tmp_path, monkeypatch):
+    curated = seed(domain(), domain(start=10, end=12, sequence="CCC"))
+    truncated = Construct(
+        construct_id="truncated-bd1", accession="Q00001", start=2, end=3,
+        source="synthetic source construct",
+    )
+    item = make_item(
+        curated_seed=curated, explicit_target_domain_id="Q00001:1-3",
+        constructs=(truncated,),
+        binding_changes={
+            "attribution_flag": None, "construct_flag": None, "confidence_cap": None,
+        },
+    )
+    assert_rejected_before_row_writers(tmp_path, monkeypatch, item, curated)
+
+
+@pytest.mark.parametrize("explicit_selection", [False, True])
+def test_canonical_named_domain_and_explicit_construct_selection_publish_and_replay(
+    tmp_path, explicit_selection,
+):
+    curated = seed(domain(), domain(start=10, end=12, sequence="CCC"))
+    spanning = Construct(
+        construct_id="spanning-bd1", accession="Q00001", start=1, end=3,
+        source="synthetic source construct",
+    )
+    item = make_item(
+        curated_seed=curated,
+        explicit_target_domain_id="Q00001:1-3" if explicit_selection else None,
+        constructs=(spanning,) if explicit_selection else (),
+    )
+    queue = ReviewQueue(tmp_path / "queue.jsonl")
+    enqueue(queue, item)
+    coordinator = LiteratureWriteCoordinator(
+        tmp_path / "ledger.sqlite", tmp_path / "registry.sqlite", seed=curated,
+    )
+    kwargs = dict(run_id="canonical-attribution", started_at=AT, journal_path=tmp_path / "journal.json")
+    result = coordinator.publish((item,), queue, **kwargs)
+    assert len(result.row_ids) == 1
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        rows = ledger.query(include_superseded=True)
+    assert len(rows) == 1
+    assert rows[0]["target_domain_id"] == "Q00001:1-3"
+    assert rows[0]["confidence_value"] is None
+    note = json.loads(rows[0]["infra_note"])
+    assert note["domain_attribution_flag"] is None
+    assert note["construct_flag"] is None
+    assert note["target_resolution_fingerprint"] == item.target_resolution.fingerprint
+    replay = coordinator.resume((item,), queue, **kwargs)
+    assert replay.replayed and replay.row_ids == result.row_ids
+
+
+def test_ambiguous_generic_assay_keeps_both_flagged_bindings_through_publication(tmp_path):
+    curated = seed(domain(), domain(start=10, end=12, sequence="CCC"))
+    item = make_item(candidate_changes={"assay_method": "TR-FRET"}, curated_seed=curated)
+    assert len(item.bindings) == 2
+    queue = ReviewQueue(tmp_path / "queue.jsonl")
+    enqueue(queue, item)
+    coordinator = LiteratureWriteCoordinator(
+        tmp_path / "ledger.sqlite", tmp_path / "registry.sqlite", seed=curated,
+    )
+    result = coordinator.publish(
+        (item,), queue, run_id="canonical-ambiguous", started_at=AT,
+        journal_path=tmp_path / "journal.json",
+    )
+    assert len(result.row_ids) == 2
+    with Ledger(tmp_path / "ledger.sqlite") as ledger:
+        rows = ledger.query()
+    assert {row["target_domain_id"] for row in rows} == {"Q00001:1-3", "Q00001:10-12"}
+    assert {row["confidence_value"] for row in rows} == {0.5}
+    assert all(json.loads(row["infra_note"])["domain_attribution_flag"] == "domain_attribution_unverified" for row in rows)
+
+
+@pytest.mark.parametrize("organism", [None, "Homo sapiens", "Danio rerio"])
+def test_coordinator_rejects_missing_unknown_or_mismatched_organism_without_writes(
+    tmp_path, monkeypatch, organism,
+):
+    human = domain()
+    mouse = DomainTarget.from_dict({
+        **human.to_dict(), "accession": "Q00002", "organism": "Mus musculus",
+    })
+    curated = seed(human, mouse)
+    valid = make_item(
+        candidate_changes={"protein": "SHARED"}, curated_seed=curated,
+        organism="Mus musculus",
+    )
+    forged = replace(
+        valid, target_resolution=replace(valid.target_resolution, organism=organism),
+    )
+    assert_rejected_before_row_writers(tmp_path, monkeypatch, forged, curated)
 
 
 def test_batch_retraction_outage_is_atomic_before_curation(tmp_path, monkeypatch):

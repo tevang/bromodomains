@@ -1,6 +1,7 @@
 """Curated target/domain attribution and source-faithful assay binding."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from bromodomain_triage.bioactivity.ledger_writer import _attribute
@@ -11,7 +12,74 @@ from bromodomain_triage.targets.flags import FLAG_CONFIDENCE_CAP
 from bromodomain_triage.targets.model import DomainTarget
 from bromodomain_triage.targets.seed import TargetSeed, resolve
 
-from .models import ExtractionCandidate, LiteratureDocument, fingerprint
+from .models import ExtractionCandidate, LiteratureDocument, _nonempty, _sha256, fingerprint
+
+
+@dataclass(frozen=True)
+class TargetResolutionContext(LiteratureDocument):
+    """Authentic target-resolution inputs reviewed alongside their bindings.
+
+    ``target_domain_id`` is an explicit curated construct/domain selection, never
+    an output copied back from a binding. The candidate key binds this record to
+    the source-bound extraction whose protein mention and assay prose are reused.
+    """
+
+    candidate_key: str
+    organism: str | None = None
+    target_domain_id: str | None = None
+    constructs: tuple[Construct, ...] = ()
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        _sha256(self.candidate_key, "target resolution candidate_key")
+        for name in ("organism", "target_domain_id"):
+            value = getattr(self, name)
+            if value is not None:
+                _nonempty(value, f"target resolution {name}")
+
+    @classmethod
+    def for_candidate(
+        cls,
+        candidate: ExtractionCandidate,
+        *,
+        organism: str | None = None,
+        target_domain_id: str | None = None,
+        constructs: tuple[Construct, ...] = (),
+    ) -> "TargetResolutionContext":
+        return cls(
+            candidate_key=candidate.content_key, organism=organism,
+            target_domain_id=target_domain_id, constructs=constructs,
+        )
+
+    @classmethod
+    def from_dict(cls, document: Mapping[str, object]) -> "TargetResolutionContext":
+        if isinstance(document, Mapping) and "constructs" in document:
+            raw_constructs = document["constructs"]
+            if not isinstance(raw_constructs, (list, tuple)):
+                raise ContractError("target resolution constructs must be an array")
+            constructs = []
+            expected_fields = {"construct_id", "accession", "start", "end", "source", "notes"}
+            for raw in raw_constructs:
+                if not isinstance(raw, Mapping) or set(raw) != expected_fields:
+                    raise ContractError("target resolution construct fields are missing or unknown")
+                try:
+                    constructs.append(Construct(**dict(raw)))
+                except (TypeError, ValueError) as exc:
+                    raise ContractError("target resolution construct is malformed") from exc
+            document = {**document, "constructs": tuple(constructs)}
+        return super().from_dict(document)
+
+    def resolve(
+        self,
+        candidate: ExtractionCandidate,
+        seed: TargetSeed,
+    ) -> tuple["TargetAssayBinding", ...]:
+        if self.candidate_key != candidate.content_key:
+            raise ContractError("target resolution context does not bind the extracted candidate")
+        return resolve_target_assay(
+            candidate, seed, organism=self.organism,
+            target_domain_id=self.target_domain_id, constructs=self.constructs,
+        )
 
 
 @dataclass(frozen=True)
@@ -144,16 +212,24 @@ def validate_target_bindings(
     candidate: ExtractionCandidate,
     bindings: tuple[TargetAssayBinding, ...],
     seed: TargetSeed,
+    resolution: TargetResolutionContext,
 ) -> None:
-    """Require every published identity to belong to the candidate's curated protein."""
-    curated = {
-        domain.target_domain_id: domain
-        for domain in resolve(candidate.protein, seed=seed)
-    }
-    for binding in bindings:
-        domain = curated.get(binding.target_domain_id)
-        if domain is None or domain.domain_sequence != binding.target_sequence:
-            raise ContractError("literature binding target identity/sequence is absent from the curated architecture")
+    """Require exact canonical assay, organism, domain and construct attribution."""
+    expected = resolution.resolve(candidate, seed)
+    supplied = {binding.target_domain_id: binding for binding in bindings}
+    if (
+        not bindings
+        or len(supplied) != len(bindings)
+        or len(bindings) != len(expected)
+        or set(supplied) != {binding.target_domain_id for binding in expected}
+        or any(
+            supplied[binding.target_domain_id] != binding
+            for binding in expected
+        )
+    ):
+        raise ContractError(
+            "imported target/assay bindings differ from canonical source attribution",
+        )
 
 
 def resolve_domain_identity(
@@ -169,6 +245,6 @@ def resolve_domain_identity(
 
 
 __all__ = [
-    "TargetAssayBinding", "resolve_domain_identity", "resolve_target_assay",
-    "validate_target_bindings",
+    "TargetAssayBinding", "TargetResolutionContext", "resolve_domain_identity",
+    "resolve_target_assay", "validate_target_bindings",
 ]
