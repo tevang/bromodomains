@@ -50,6 +50,31 @@ def _writing_agent(ledger: Ledger, row: Mapping[str, object]) -> str:
     return str(ledger.get_run(str(row["run_id"]))["agent"])
 
 
+def _inhouse_replay_rows(rows: Sequence[Mapping[str, object]]) -> tuple[str, ...]:
+    """Compare scientific/run payloads while ignoring storage and run metadata."""
+    metadata = {
+        "id", "created_at", "superseded_by", "agent", "started_at", "config_hash", "code_version",
+    }
+    return tuple(sorted(
+        canonical_json({key: value for key, value in row.items() if key not in metadata and value is not None})
+        for row in rows
+    ))
+
+
+def _is_exact_current_inhouse_batch(
+    prepared: PreparedScreenBatch, ledger: Ledger,
+    existing: Sequence[Mapping[str, object]],
+) -> bool:
+    if not existing or any(row.get("superseded_by") is not None for row in existing):
+        return False
+    if _inhouse_replay_rows(prepared.rows) != _inhouse_replay_rows(existing):
+        return False
+    expected_agents = {str(row.get("agent")) for row in prepared.rows}
+    return len(expected_agents) == 1 and all(
+        _writing_agent(ledger, row) == next(iter(expected_agents)) for row in existing
+    )
+
+
 class PhaseJournal:
     """One durable phase journal; later states never erase an earlier failure."""
 
@@ -567,8 +592,14 @@ class CurationWriteCoordinator:
         child_run_id: str,
         journal: PhaseJournal,
         artifact_writer: ArtifactWriter | None = None,
+        allow_exact_replay: bool = False,
     ) -> PublicationOutcome:
-        """Prepared in-house candidates enter only through this coordinator."""
+        """Prepared in-house candidates enter only through this coordinator.
+
+        Exact replay is opt-in for private validation snapshots. It preserves an
+        identical current batch without writes; conflicting reingestion still
+        reaches the established append-only duplicate-batch refusal.
+        """
         from bromodomain_triage.ingest import publish_screen_batch
         artifact_writer = artifact_writer or self._none
         if journal.state != "prepared":
@@ -581,25 +612,34 @@ class CurationWriteCoordinator:
                         row["id"]: row.get("superseded_by")
                         for row in ledger.query(include_superseded=True)
                     }
+                    existing = ledger.query({"run_id": prepared.run_id}, include_superseded=True)
+                    exact_replay = allow_exact_replay and _is_exact_current_inhouse_batch(
+                        prepared, ledger, existing,
+                    )
                     self._prepare_ledger_append(
                         journal, ledger, child_run_id=child_run_id, operation="append",
                         run_ids=(prepared.run_id,), artifact_writer=artifact_writer,
                         ledger_before=ledger_before,
                         extra_identity={"batch_id": prepared.batch.batch_id},
                     )
-                    report = publish_screen_batch(prepared, ledger, registry)
+                    if exact_replay:
+                        report = None
+                    else:
+                        report = publish_screen_batch(prepared, ledger, registry)
                     journal.mark_writer_complete()
                     history = {row["id"]: row for row in ledger.query(include_superseded=True)}
-                    writes = tuple(
+                    writes = () if exact_replay else tuple(
                         WriteRecord(
                             row_id=row_id, stable_content_key=content_key(history[row_id]),
                             agent=_writing_agent(ledger, history[row_id]), child_run_id=child_run_id,
                             operation="append",
                         ) for row_id in report.row_ids
                     )
+                    appended = len(writes)
+                    skipped = len(prepared.rows) if exact_replay else 0
                     journal.advance(
                         "ledger_committed", writes=[write.to_dict() for write in writes],
-                        appended=len(writes), skipped=0,
+                        appended=appended, skipped=skipped,
                         superseded=sum(before[row_id] is None and history[row_id].get("superseded_by") is not None for row_id in before),
                         ledger_before=ledger_before, ledger_after=ledger_state_fingerprint(ledger),
                     )
@@ -613,7 +653,7 @@ class CurationWriteCoordinator:
                 journal.advance("verified", artifacts=hashes)
                 journal.advance("phase_committed")
                 return PublicationOutcome(
-                    appended=len(writes), skipped=0, superseded=0, writes=writes,
+                    appended=appended, skipped=skipped, superseded=0, writes=writes,
                     artifact_hashes=hashes, phase_committed=True,
                 )
             except BaseException as exc:
@@ -781,6 +821,7 @@ class CurationWriteCoordinator:
                 elif kind == "prepared_inhouse":
                     outcome = self.publish_prepared_inhouse(
                         payload["prepared"], child_run_id=writer_child_run_id, journal=journal,
+                        allow_exact_replay=payload.get("allow_exact_replay") is True,
                     )
                 elif kind == "candidate":
                     outcome = self.publish_candidate(
