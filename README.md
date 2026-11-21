@@ -117,6 +117,73 @@ local run state for auditability.
 - `.github/workflows/ci.yml` — locked dependency installation, offline pytest, and strict OpenSpec
   validation.
 
+## Offline 5R4Z holdout validation
+
+The validation harness replays the **canonical** acquisition, curation, chemotype/homology/
+promiscuity inference, assessment, rendering, and citation-resolution workflow twice. The first run
+reproduces the eight-hit baseline. The second starts from consistent private SQLite backups and
+withholds exactly the current `5R4Z/GWA/A` structural-pose row for Plate 4 B5, together with only
+its retained/contacting source record, motif justification, and exact-lookup entry. Independent
+motif evidence and the four non-bromodomain context observations remain available. No committed
+ledger, lookup, motif/census input, calibration record, CSV, or dossier is edited, and the production
+ledger remains append-only.
+
+Run it with two new, unique directories (neither path may already exist):
+
+```bash
+uv run bromodomain-triage-validate \
+  --run-root .work/validation-run \
+  --output-root .work/validation-result
+```
+
+`--regression-fixture` optionally selects another schema-valid eight-hit fixture. The installed
+command fixes execution at two workers, zero external-feedback requeries, zero inference reruns,
+and `allow_external_egress=False`. It performs no live acquisition. Exit status 0 means every
+validation gate passed; 1 means a completed result contains a failing scientific-regression,
+negative-control, holdout-execution, or integrity gate; 2 means infrastructure failed before a
+truthful result could be composed.
+
+The output directory contains:
+
+- `result.json`, the strict schema-versioned result with execution lineage, per-conclusion outcomes,
+  calibration availability, regression/control decisions, independent gates, and SHA-256 bindings;
+- `summary.md` plus `summary.sha256`, the human-readable summary and its checksum (the summary also
+  binds the exact result JSON SHA-256);
+- `baseline/`, `holdout/`, and `ablation/` lineages and byte-preserved reports, plus the exact
+  `ablation/matches.jsonl` chemotype evidence examined by the baseline-final-snapshot ablation;
+- `holdout/conclusions.json`, with distinct exact-subject and analogue/context evidence routes and
+  the observed Plate 4 B5 ATAD2 (`Q6PL18:980-1094`) outcome;
+- `calibration/calibration.json`, `regression/regression.json`, the exact evaluated regression
+  fixture, and `negative_controls/negative_controls.json`.
+
+A successful holdout may yield **either** `survives_via_other_evidence` or
+`not_reached_without_held_out_row`; neither scientific direction is predetermined or preferred.
+Single-record retrieval, multiroute/threshold-dependent loss, and newly appearing holdout routes
+remain distinguishable. An inference, rendering, citation, or leakage failure instead yields
+`not_assessable_execution_failure` and fails the execution gate—it is never reported as scientific
+non-survival. Artifact deletion, stage invalidation, or hash/section tampering fails closed.
+
+The committed Candida calibration state is currently `awaiting_paired_screen`. With no real paired
+Candida albicans/Candida auris definitive observations, measured agreement and numeric comparisons
+remain unavailable/null; transfer similarity is not substituted for agreement and no synthetic
+observations are created. This state alone does not fail an otherwise valid regression run.
+
+All eight real baseline ranks and tiers are pinned in
+[`data/validation/eight_hit_tiers.json`](data/validation/eight_hit_tiers.json). Any approved drift
+must add a structured reason whose hit, fixture rule/input versions, and complete old/new rank/tier
+exactly match the observed transition. Missing, empty, stale, duplicate, or inapplicable reasons
+fail validation. Holdout drift is reported separately and cannot redefine the baseline pins. The
+same real baseline also checks B8/F6 tier-D negative controls, F8's five recurrence citations and
+promiscuity liability without recurrence-based promotion, independent ChEMBL qualification, and
+its PDB-only tier-C ablation.
+
+The run root contains private databases, snapshots, and censored derived inputs and is not a public
+report bundle. Validation outputs use stable evidence/content identities rather than row UUIDs,
+run-local paths, or timestamps, and do not contain query-side structures. Repeated runs on unchanged
+inputs have identical normalized scientific comparisons and gate decisions. Only the two explicitly
+selected output/run roots are written; the legacy `data/triage/hit_triage_report.*` paths are never
+validation destinations.
+
 ## Development and verification
 
 The project uses **Python 3.12**, **uv**, and RDKit.

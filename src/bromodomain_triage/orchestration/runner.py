@@ -995,12 +995,16 @@ def run_orchestrated(
     registry_path: str | Path | None = None,
     resume: bool = False,
     requery_driver: Callable[[RequeryRequest, WorkerContext], CandidateBatch] | None = None,
+    allow_exact_inhouse_replay: bool = False,
 ) -> OrchestratedTriageResult:
     """Run/resume canonical orchestration, including bounded local feedback drivers.
 
     ``requery_driver`` is an optional deterministic local acquisition seam. The
     default reads only the exact validated committed cache for the requested
     curated scope; neither path receives a raw transport or ledger capability.
+    ``allow_exact_inhouse_replay`` is reserved for an already populated private
+    validation copy: an exactly equal current in-house batch is acknowledged
+    without writes, while the normal duplicate/conflict refusals remain intact.
     """
     registry = ToolRegistry.load(worker_cap=spec.worker_cap)
     if resume:
@@ -1479,10 +1483,14 @@ def run_orchestrated(
                 }, attempt=index)
                 for index, batch in enumerate(acquisitions.results, 1)
             ]
-            write_invocations.append(Invocation("curation-write-coordinator", {
+            inhouse_payload = {
                 "kind": "prepared_inhouse", "prepared": prepared,
                 "journal_path": str(store.root / "journals" / "acquisition" / "prepared_inhouse.json"),
-            }, attempt=len(write_invocations) + 1))
+            }
+            if allow_exact_inhouse_replay:
+                inhouse_payload["allow_exact_replay"] = True
+            write_invocations.append(Invocation("curation-write-coordinator", inhouse_payload,
+                                                attempt=len(write_invocations) + 1))
             writes = supervisor.run_phase("curation", write_invocations)
             writes.require_success()
             supervisor.close_acquisition(writes)

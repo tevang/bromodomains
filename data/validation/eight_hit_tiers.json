@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "rule_version": "hit-triage-evaluator-order-a-b-c-d-v1",
+  "input_set_id": "fragment_hit_evidence_dossier_v1",
+  "pins": [
+    {"schema_version": 1, "hit": "Plate 4 B5", "rank": 1, "tier": "A"},
+    {"schema_version": 1, "hit": "Plate 5 F8", "rank": 2, "tier": "B"},
+    {"schema_version": 1, "hit": "Plate 4 E6", "rank": 3, "tier": "B"},
+    {"schema_version": 1, "hit": "Plate 5 E9", "rank": 4, "tier": "C"},
+    {"schema_version": 1, "hit": "Plate 1 E7", "rank": 5, "tier": "C"},
+    {"schema_version": 1, "hit": "Plate 11 D6", "rank": 6, "tier": "C"},
+    {"schema_version": 1, "hit": "Plate 2 B8", "rank": 7, "tier": "D"},
+    {"schema_version": 1, "hit": "Plate 4 F6", "rank": 8, "tier": "D"}
+  ],
+  "drift_reasons": []
+}
