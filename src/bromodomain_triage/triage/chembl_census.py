@@ -254,7 +254,7 @@ def census_disclosed_hits_chembl(
     verify_census_anchors(lookups)
     document = {
         "schema_version": CACHE_SCHEMA_VERSION,
-        "fixture": "bromodomain_openspec_prompts/fixtures/fragment_hit_evidence_dossier.csv",
+        "fixture": FIXTURE_HITS_CSV.relative_to(REPO_ROOT).as_posix(),
         "scope": "exact standardised-parent molecule identity; all ChEMBL activity records on any target",
         "retrieval_date": retrieval_date or date.today().isoformat(),
         "licence": LICENCES["chembl"],

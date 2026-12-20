@@ -17,6 +17,7 @@ from bromodomain_triage.chemistry import CompoundRegistry
 from bromodomain_triage.chemistry import init_db as init_registry
 from bromodomain_triage.chemotypes.library import load_library
 from bromodomain_triage.chemotypes.matches import (
+    FIXTURE_HITS_CSV,
     replay_stores_into_ledger,
     resolve_evidence_refs,
 )
@@ -44,12 +45,6 @@ from bromodomain_triage.triage.render import (
 from bromodomain_triage.triage.tiers import CitationError
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-FIXTURE_PATH = (
-    REPO_ROOT
-    / "bromodomain_openspec_prompts"
-    / "fixtures"
-    / "fragment_hit_evidence_dossier.csv"
-)
 DRIFT_PATH = REPO_ROOT / "data" / "triage" / "chembl_binder_universe_measurement.json"
 MOTIF_SCAN_PATH = REPO_ROOT / "data" / "triage" / "motif_justification_scan.json"
 FEASIBILITY_NOTES_PATH = REPO_ROOT / "data" / "triage" / "feasibility_notes.md"
@@ -164,7 +159,7 @@ def fresh_acceptance(tmp_path_factory):
 
 
 def test_class1_committed_csv_matches_every_normative_fixture_cell():
-    fixture = _by_hit(_csv_rows(FIXTURE_PATH))
+    fixture = _by_hit(_csv_rows(FIXTURE_HITS_CSV))
     actual_rows = _csv_rows(CSV_PATH)
     actual = _by_hit(actual_rows)
 
@@ -202,7 +197,7 @@ def test_class1_committed_csv_matches_every_normative_fixture_cell():
 
 
 def test_every_class1_cell_is_asserted_directly_from_fresh_report_rows(fresh_acceptance):
-    fixture = _by_hit(_csv_rows(FIXTURE_PATH))
+    fixture = _by_hit(_csv_rows(FIXTURE_HITS_CSV))
     fresh_rows = _csv_rows(fresh_acceptance["csv_path"])
     fresh = _by_hit(fresh_rows)
     assert set(fixture) == set(fresh)
@@ -214,7 +209,7 @@ def test_every_class1_cell_is_asserted_directly_from_fresh_report_rows(fresh_acc
 
 
 def test_class2_motif_cells_match_after_display_normalisation():
-    fixture = _by_hit(_csv_rows(FIXTURE_PATH))
+    fixture = _by_hit(_csv_rows(FIXTURE_HITS_CSV))
     actual = _by_hit(_csv_rows(CSV_PATH))
     for hit, fixture_row in fixture.items():
         assert _normalise_motifs(actual[hit]["motifs"]) == _normalise_motifs(
@@ -646,12 +641,18 @@ def test_contract_spec_resolution_rejects_ambiguous_archives(tmp_path):
         _contract_spec_path(tmp_path)
 
 
-def test_spec_class3_deviation_scope_is_exact_and_complete():
-    fixture_columns = set(_csv_rows(FIXTURE_PATH)[0])
+def test_fixture_class3_deviation_scope_is_exact_and_complete():
+    fixture_columns = set(_csv_rows(FIXTURE_HITS_CSV)[0])
     exact_columns = set(CLASS1_COLUMNS) | set(EXACT_CHEMBL_CENSUS_COLUMNS)
     assert fixture_columns == exact_columns | {"motifs"} | CLASS3_MEASURED_COLUMNS
     assert exact_columns.isdisjoint(CLASS3_MEASURED_COLUMNS)
 
+
+@pytest.mark.skipif(
+    not (REPO_ROOT / "openspec").is_dir(),
+    reason="the OpenSpec contract is available in local development checkouts",
+)
+def test_spec_class3_deviation_scope_is_exact_and_complete():
     spec_path = _contract_spec_path(REPO_ROOT)
     assert spec_path in {
         SPEC_PATH,

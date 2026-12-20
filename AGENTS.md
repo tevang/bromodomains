@@ -6,10 +6,10 @@ triage in-house NMR fragment-screening hits. Spec-driven with OpenSpec (schema `
 ## Layout
 
 - `README.md` — project overview, scientific invariants and controlled multi-agent delivery workflow.
-- `openspec/` — source of truth: `project.md` (conventions), `specs/<capability>/spec.md`
+- `openspec/` — local source of truth: `project.md` (conventions), `specs/<capability>/spec.md`
   (main specs), `changes/<change-id>/` (active proposals), `changes/archive/` (completed).
-- `bromodomain_openspec_prompts/` — the 14 build prompts (one OpenSpec change each) plus
-  fixtures; see its README for build order and milestones. `15_execute-synthesis-reaction-mining.md`
+- `bromodomain_openspec_prompts/` — local build prompts (one OpenSpec change each) plus
+  original fixtures; see its README for build order and milestones. `15_execute-synthesis-reaction-mining.md`
   is an *execution* prompt, not a proposal prompt: its change already exists and validates.
 - `public_chemical_reaction_data/` — reaction data and the AFM/FlowER format guide. The 10
   hand-exported reaction records under `published_routes/` are legacy output, superseded by
@@ -17,12 +17,13 @@ triage in-house NMR fragment-screening hits. Spec-driven with OpenSpec (schema `
 - `src/bromodomain_triage/` — implementation (Python 3.12, uv).
 - `tests/` — pytest suite. Mark external-service tests `@pytest.mark.online`.
 - `.opencode/worktrees/` — local worktrees (git-ignored) used by the multi-model apply workflow.
+- `data/triage/fragment_hit_evidence_dossier.csv` — public eight-hit regression fixture.
 
 ## Checks
 
 - Offline check (run before every commit, in the worktree): `uv run pytest -q -m "not online"`
 - Spec/change validation: `openspec validate --strict --no-interactive` (add a change id or
-  `--specs` for scoped runs); CI runs the same.
+  `--specs` for scoped runs) in a checkout with the local OpenSpec files.
 
 ## Conventions
 
