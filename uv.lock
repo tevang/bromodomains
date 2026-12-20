@@ -423,6 +423,7 @@ reactions = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "bromodomain-triage", extra = ["reactions"] },
     { name = "pytest" },
 ]
 
@@ -438,7 +439,10 @@ requires-dist = [
 provides-extras = ["reactions"]
 
 [package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=8.0" }]
+dev = [
+    { name = "bromodomain-triage", extras = ["reactions"] },
+    { name = "pytest", specifier = ">=8.0" },
+]
 
 [[package]]
 name = "certifi"

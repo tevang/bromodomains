@@ -13,6 +13,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "bromodomain-triage[reactions]",
     "pytest>=8.0",
 ]
 
