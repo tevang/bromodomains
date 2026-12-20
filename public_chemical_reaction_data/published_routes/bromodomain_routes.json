@@ -1,0 +1,225 @@
+{
+  "A_4d": {
+    "target_name": "Hewings 2011 compound 4d: 1-[3-(3,5-dimethylisoxazol-4-yl)-5-ethoxyphenyl]ethan-1-ol (racemic)",
+    "target_smiles": "CCOc1cc(C(C)O)cc(-c2c(C)noc2C)c1",
+    "bromodomain_evidence": "ChEMBL CHEMBL1828986: BRD4(1) IC50 4.8 uM (AlphaScreen), BRD2(1) IC50 1.6 uM; dTm BRD4(1) 8.5 C; PDB 3SVG (BRD4 BD1) - from local database",
+    "source": "Hewings et al., J. Med. Chem. 2011, 54, 6761-6770, doi:10.1021/jm200640v (Schemes 2 and 3)",
+    "steps": [
+      {
+        "id": "A1",
+        "name": "Double O-alkylation of 3-bromo-5-hydroxybenzoic acid (phenol ether + ethyl ester)",
+        "class": "Williamson ether synthesis (+ ethyl esterification)",
+        "reactants": [
+          "OC(=O)c1cc(O)cc(Br)c1",
+          "CCBr",
+          "CCBr"
+        ],
+        "reagents": [
+          "K2CO3"
+        ],
+        "solvent": "DMF",
+        "conditions": "EtBr, K2CO3, DMF, 100 C (microwave), 15 min",
+        "yield_pct": 96,
+        "product": "CCOC(=O)c1cc(Br)cc(OCC)c1",
+        "paper_ids": "9 -> 10",
+        "source_url": "https://citeseerx.ist.psu.edu/document?doi=3365b32ceada4ce90870e102cfb36deedfcf8728&repid=rep1&type=pdf",
+        "source_location": "Supporting Information p. S15 and Scheme 2a",
+        "source_basis": "experimental procedure"
+      },
+      {
+        "id": "A2",
+        "name": "Ester hydrolysis",
+        "class": "Ester hydrolysis",
+        "reactants": [
+          "CCOC(=O)c1cc(Br)cc(OCC)c1"
+        ],
+        "reagents": [
+          "LiOH",
+          "H2O"
+        ],
+        "solvent": "THF/H2O",
+        "conditions": "LiOH, THF, H2O, rt, 23 h",
+        "yield_pct": 95,
+        "product": "CCOc1cc(Br)cc(C(=O)O)c1",
+        "paper_ids": "10 -> 11",
+        "source_url": "https://citeseerx.ist.psu.edu/document?doi=3365b32ceada4ce90870e102cfb36deedfcf8728&repid=rep1&type=pdf",
+        "source_location": "Supporting Information pp. S15–S16 and Scheme 2d",
+        "source_basis": "experimental procedure"
+      },
+      {
+        "id": "A3",
+        "name": "Weinreb amide formation",
+        "class": "Weinreb amide synthesis",
+        "reactants": [
+          "CCOc1cc(Br)cc(C(=O)O)c1",
+          "CNOC"
+        ],
+        "reagents": [
+          "HBTU",
+          "iPr2NEt"
+        ],
+        "solvent": "DMF",
+        "conditions": "NHMe(OMe)·HCl, HBTU and iPr2NEt in anhydrous DMF under nitrogen; start at 0 °C, warm to room temperature and stir for 14 h.",
+        "yield_pct": 80,
+        "product": "CCOc1cc(Br)cc(C(=O)N(C)OC)c1",
+        "paper_ids": "11 -> 12",
+        "source_url": "https://citeseerx.ist.psu.edu/document?doi=3365b32ceada4ce90870e102cfb36deedfcf8728&repid=rep1&type=pdf",
+        "source_location": "Supporting Information pp. S16–S17 and Scheme 2e",
+        "source_basis": "experimental procedure"
+      },
+      {
+        "id": "A4",
+        "name": "Grignard addition to Weinreb amide (methyl ketone)",
+        "class": "Weinreb ketone synthesis",
+        "reactants": [
+          "CCOc1cc(Br)cc(C(=O)N(C)OC)c1",
+          "C[Mg]Br"
+        ],
+        "reagents": [],
+        "solvent": "THF",
+        "conditions": "Add MeMgBr (in dibutyl ether) to 12 in anhydrous THF under argon at 0 °C; warm to room temperature and stir for 15 h.",
+        "yield_pct": 86,
+        "product": "CCOc1cc(Br)cc(C(C)=O)c1",
+        "paper_ids": "12 -> 13",
+        "source_url": "https://citeseerx.ist.psu.edu/document?doi=3365b32ceada4ce90870e102cfb36deedfcf8728&repid=rep1&type=pdf",
+        "source_location": "Supporting Information p. S17 and Scheme 2f",
+        "source_basis": "experimental procedure"
+      },
+      {
+        "id": "A5",
+        "name": "Suzuki-Miyaura coupling with potassium (3,5-dimethylisoxazol-4-yl)trifluoroborate",
+        "class": "Bromo Suzuki coupling",
+        "reactants": [
+          "CCOc1cc(Br)cc(C(C)=O)c1",
+          "Cc1noc(C)c1[B-](F)(F)F.[K+]"
+        ],
+        "reagents": [
+          "Na2CO3",
+          "Pd(OAc)2",
+          "RuPhos"
+        ],
+        "solvent": "EtOH",
+        "conditions": "potassium (3,5-dimethylisoxazol-4-yl)trifluoroborate 8 (1.05 equiv), Na2CO3 (2 equiv), Pd(OAc)2 (1 mol%), RuPhos (3 mol%), degassed EtOH, 85 C, 64 h (experimental section: bromide 13, 100 mg, 411 umol)",
+        "yield_pct": 67,
+        "product": "CCOc1cc(C(C)=O)cc(-c2c(C)noc2C)c1",
+        "paper_ids": "13 -> 4c",
+        "source_url": "https://doi.org/10.1021/jm200640v",
+        "source_location": "Scheme 2g and experimental entry for 4c",
+        "source_basis": "experimental procedure"
+      },
+      {
+        "id": "A6",
+        "name": "Ketone reduction",
+        "class": "Ketone to alcohol reduction",
+        "reactants": [
+          "CCOc1cc(C(C)=O)cc(-c2c(C)noc2C)c1"
+        ],
+        "reagents": [
+          "NaBH4",
+          "MeOH"
+        ],
+        "solvent": "MeOH",
+        "conditions": "NaBH4 (1.3 equiv), anhydrous MeOH, 0 C to rt, 2 h, NH4Cl quench (experimental section: 4c 30 mg -> 4d 26 mg)",
+        "yield_pct": 81,
+        "product": "CCOc1cc(C(C)O)cc(-c2c(C)noc2C)c1",
+        "paper_ids": "4c -> 4d",
+        "source_url": "https://doi.org/10.1021/jm200640v",
+        "source_location": "Scheme 3 and experimental entry for 4d",
+        "source_basis": "experimental procedure"
+      }
+    ],
+    "note": "A1–A4 were checked against the Supporting Information (pp. S15–S17). It identifies the acid intermediate as compound 11. The main article gives the procedures for 4c and 4d."
+  },
+  "B_PFI1": {
+    "target_name": "PFI-1: 2-methoxy-N-(3-methyl-2-oxo-1,2,3,4-tetrahydroquinazolin-6-yl)benzenesulfonamide",
+    "target_smiles": "COc1ccccc1S(=O)(=O)Nc1ccc2c(c1)CN(C)C(=O)N2",
+    "bromodomain_evidence": "ChEMBL CHEMBL2179387: BRD4(1) IC50 220 nM (AlphaScreen), Kd 136 nM; PDB 4E96 (BRD4 BD1) - from local database",
+    "source": "Fish et al., J. Med. Chem. 2012, 55, 9831-9837, doi:10.1021/jm3010515 (Scheme 1 and text)",
+    "steps": [
+      {
+        "id": "B1",
+        "name": "Electrophilic nitration (6-position)",
+        "class": "Nitration",
+        "reactants": [
+          "CN1Cc2ccccc2NC1=O",
+          "O=[N+]([O-])O"
+        ],
+        "reagents": [
+          "H2SO4",
+          "KNO3"
+        ],
+        "solvent": "H2SO4",
+        "conditions": "KNO3 in H2SO4 at 0 °C (Scheme 1iii). Compound 10 is described as resynthesized. The main article gives no step-specific yield.",
+        "yield_pct": null,
+        "product": "CN1Cc2cc([N+](=O)[O-])ccc2NC1=O",
+        "paper_ids": "7 -> 10",
+        "source_url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3506127/",
+        "source_location": "Scheme 1iii and discussion of compound 10",
+        "source_basis": "reaction scheme and reported resynthesis"
+      },
+      {
+        "id": "B2",
+        "name": "Nitro reduction by hydrogenation",
+        "class": "(no FlowER template class: nitro-to-amino)",
+        "reactants": [
+          "CN1Cc2cc([N+](=O)[O-])ccc2NC1=O",
+          "[H][H]"
+        ],
+        "reagents": [
+          "Raney Ni"
+        ],
+        "solvent": "AcOH",
+        "conditions": "Raney Ni (cat., 500 mg per 5.00 g), H2 balloon (1 atm), AcOH, rt, 16 h; isolated as the acetic acid salt (experimental section of the paper)",
+        "yield_pct": 72,
+        "product": "CN1Cc2cc(N)ccc2NC1=O",
+        "paper_ids": "10 -> 11",
+        "source_url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3506127/",
+        "source_location": "Scheme 1iv and experimental entry for 11",
+        "source_basis": "experimental procedure"
+      },
+      {
+        "id": "B3",
+        "name": "Sulfonamide formation",
+        "class": "Sulfonamide Schotten-Baumann",
+        "reactants": [
+          "CN1Cc2cc(N)ccc2NC1=O",
+          "COc1ccccc1S(=O)(=O)Cl"
+        ],
+        "reagents": [
+          "pyridine"
+        ],
+        "solvent": "DCM",
+        "conditions": "2-methoxybenzene-1-sulfonyl chloride (1.5 equiv), pyridine (5.9 equiv), DCM, rt, 2 h; purified by preparative HPLC (experimental section of the paper)",
+        "yield_pct": 34,
+        "product": "COc1ccccc1S(=O)(=O)Nc1ccc2c(c1)CN(C)C(=O)N2",
+        "paper_ids": "11 -> 17 (PFI-1)",
+        "source_url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3506127/",
+        "source_location": "Scheme 1v and experimental entry for 17",
+        "source_basis": "experimental procedure"
+      }
+    ],
+    "alternative_last_step": {
+      "id": "B3alt",
+      "name": "Pd-catalysed coupling of 6-bromo fragment hit with a primary sulfonamide",
+      "class": "Bromo N-arylation",
+      "reactants": [
+        "CN1Cc2cc(Br)ccc2NC1=O",
+        "COc1ccccc1S(N)(=O)=O"
+      ],
+      "reagents": [
+        "Cs2CO3",
+        "Pd2(dba)3",
+        "XPhos"
+      ],
+      "solvent": "dioxane",
+      "conditions": "Series-level conditions from Scheme 1vi: primary arylsulfonamide, Cs2CO3 and catalytic Pd2(dba)3/XPhos in dioxane at 100 °C. The main article provides the compound-17 procedure under B3.",
+      "yield_pct": null,
+      "product": "COc1ccccc1S(=O)(=O)Nc1ccc2c(c1)CN(C)C(=O)N2",
+      "paper_ids": "8 -> 17 (PFI-1), as represented in the benchmark",
+      "source_url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3506127/",
+      "source_location": "Scheme 1vi and discussion of the sulfonamide series",
+      "source_basis": "series-level alternate route"
+    },
+    "note": "B2 gives compound 11 as its acetate salt; the product SMILES represents the neutral parent. B3alt reflects the published alternate coupling for the series, with compound 17 as represented in the benchmark."
+  }
+}

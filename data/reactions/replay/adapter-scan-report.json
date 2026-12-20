@@ -1,0 +1,866 @@
+[
+  {
+    "source": "uspto",
+    "name": "2001_Sep2016_USPTOapplications_smiles.rsmi",
+    "counts": {
+      "record": 1939253,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "uspto",
+    "name": "1976_Sep2016_USPTOgrants_smiles.rsmi",
+    "counts": {
+      "record": 1808937,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-00005539a1e04c809a9a78647bea649c.parquet",
+    "counts": {
+      "record": 750,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-0078ecb24abd66512594995d2e098f5e.parquet",
+    "counts": {
+      "record": 12870,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-0316886541d9435489859c2ad7edc863.parquet",
+    "counts": {
+      "record": 96,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-0c0a93e5eb286a8fa697b1fdd8231f85.parquet",
+    "counts": {
+      "record": 70725,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-0c75d67751634f0594b24b9f498b77c2.parquet",
+    "counts": {
+      "record": 256,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-0fbb04349518b2a00ff291c9ac3263e9.parquet",
+    "counts": {
+      "record": 33605,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-10b940e7982c4622b1e1ac879394aba6.parquet",
+    "counts": {
+      "record": 384,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-1254900636d6635dfbfb46101295b2e2.parquet",
+    "counts": {
+      "record": 146889,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-166e12c0a91ded488db9e3129c1ad034.parquet",
+    "counts": {
+      "record": 15279,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-172039a759a440219a68af62d203b79b.parquet",
+    "counts": {
+      "record": 104,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-19ba360ec1bd15a2f73a937a1d161e4f.parquet",
+    "counts": {
+      "record": 11026,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-1d3a1a6fb70d46c084602d0688967afc.parquet",
+    "counts": {
+      "record": 96,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-1ec2807f02fa4beda27d2a81b86eb843.parquet",
+    "counts": {
+      "record": 1227,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-2038a3c967db4a32a8fbce288437e929.parquet",
+    "counts": {
+      "record": 96,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-2644e8b8f6987d8aabf57f04dab558dd.parquet",
+    "counts": {
+      "record": 11576,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-286194ee34e80404838b65248be49461.parquet",
+    "counts": {
+      "record": 43485,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-2ac92882468f4d47ec7ca0eda9b31cd6.parquet",
+    "counts": {
+      "record": 12743,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-2be11f57f3304e678ea8469baf6dd1bc.parquet",
+    "counts": {
+      "record": 1152,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-2be30f5d8dcd471aa6ad410bdee05902.parquet",
+    "counts": {
+      "record": 97,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-30596ddbc19b4f46fb58751d65eb1982.parquet",
+    "counts": {
+      "record": 53108,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-31989f1b2b9d4885b1dd2d9982da4517.parquet",
+    "counts": {
+      "record": 96,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-35a5a513f1dd44a3a97c88da99f81a00.parquet",
+    "counts": {
+      "record": 7,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-3b5db90e337942ea886b8f5bc5e3aa72.parquet",
+    "counts": {
+      "record": 450,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-3b8a2ef300e145468579027f206a3ac8.parquet",
+    "counts": {
+      "record": 1440,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-3d996df040a270112aabe120c3727a51.parquet",
+    "counts": {
+      "record": 147958,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-46ff9a32d9e04016b9380b1b1ef949c3.parquet",
+    "counts": {
+      "record": 4312,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-47eaacc46c3a4487bbdf99adb1a15e41.parquet",
+    "counts": {
+      "record": 47015,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-488402f6ec0d441ca2f7d6fabea7c220.parquet",
+    "counts": {
+      "record": 40000,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-493459620170b5cfa2f6a0ff4c6f6c3e.parquet",
+    "counts": {
+      "record": 19599,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-4b5063eddeab92294a10ead7a637f15d.parquet",
+    "counts": {
+      "record": 20159,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-4d431564f3ef4e9c91d8da5836f4eae6.parquet",
+    "counts": {
+      "record": 90,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-52bd3b0ec72c443aab113bcea09bf3f4.parquet",
+    "counts": {
+      "record": 96,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-52eb859eec1d012e947a2cf560024948.parquet",
+    "counts": {
+      "record": 37043,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-5415f83da68e4797856ddd330dda5c61.parquet",
+    "counts": {
+      "record": 48,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-5481550056a14935b76e031fb94b88be.parquet",
+    "counts": {
+      "record": 30000,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-5540e162c09f4c04905ddc8ba9c931c6.parquet",
+    "counts": {
+      "record": 3,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-557fc289692260cdbb1f6fd86ff221eb.parquet",
+    "counts": {
+      "record": 19332,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-55de08a995554f558c25fc43eac62359.parquet",
+    "counts": {
+      "record": 48,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-5c7e67eda2a18cecb036e009e11c60be.parquet",
+    "counts": {
+      "record": 20177,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-5c9a10329a8a48968d18879a48bb8ab2.parquet",
+    "counts": {
+      "record": 9632,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-5e8318f0dda04b398c14f4c3adfeb32c.parquet",
+    "counts": {
+      "record": 24,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-5eb7f2689f4a42eba63ad9e37e49a5cd.parquet",
+    "counts": {
+      "record": 39,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-5efc247455d702206edf2e3e9a7d611e.parquet",
+    "counts": {
+      "record": 33841,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-658fd3543b0e967af40b7dc959a0d07b.parquet",
+    "counts": {
+      "record": 46456,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-675eddcaa6674ce3ae61e79bbc1e1c08.parquet",
+    "counts": {
+      "record": 1536,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-68cb8b4b2b384e3d85b5b1efae58b203.parquet",
+    "counts": {
+      "record": 5760,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-6a0bfcdf53a64c07987822162ae591e2.parquet",
+    "counts": {
+      "record": 3,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-7006210ae79ad5ca553ae4f011390193.parquet",
+    "counts": {
+      "record": 18641,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-758207d0e333f96f6342bad3dfddf1e2.parquet",
+    "counts": {
+      "record": 32954,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-7acd6ad2bf4d4cff841cad008ab726d5.parquet",
+    "counts": {
+      "record": 960,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-7d8f5fd922d4497d91cb81489b052746.parquet",
+    "counts": {
+      "record": 1536,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-805ad863feef48579d95d86a728035f4.parquet",
+    "counts": {
+      "record": 50688,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-8709a7a6729268b0ea8055fd8ab6ec2c.parquet",
+    "counts": {
+      "record": 28237,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-8739070cee44634940b6d9717333a5bb.parquet",
+    "counts": {
+      "record": 93835,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-89b083710e2d441aa0040c361d63359f.parquet",
+    "counts": {
+      "record": 24,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-8d1e28ec1f6b4ee8ad372e0b5ed7a62e.parquet",
+    "counts": {
+      "record": 27,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-8de1755b921e4726dc5a2851519cf398.parquet",
+    "counts": {
+      "record": 100264,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-90d3da23f90d8b8e992251ddce471e0a.parquet",
+    "counts": {
+      "record": 91349,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-916293e0c239ca8463ad7468f8c46236.parquet",
+    "counts": {
+      "record": 15442,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-92c79d38c8cb08545d77306934156875.parquet",
+    "counts": {
+      "record": 54765,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-9477c7f5dc176dcc5657fe7df9476027.parquet",
+    "counts": {
+      "record": 36478,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-9711b36895ef05e2fb77f0b439c5f985.parquet",
+    "counts": {
+      "record": 56453,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-99c23cf435dc42f1af884053bc8b11c7.parquet",
+    "counts": {
+      "record": 1111,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-9b8aa9a7835143ef8ce3f70abfab7545.parquet",
+    "counts": {
+      "record": 1762,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-a12fa15d036d489c971b0b514caeae52.parquet",
+    "counts": {
+      "record": 288,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-a708306f1cb43cc6ef1301dfb9018191.parquet",
+    "counts": {
+      "record": 13739,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-a7599c88da61302505d456077341c429.parquet",
+    "counts": {
+      "record": 16777,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-ac635aec48874e5baa28470ea59f0996.parquet",
+    "counts": {
+      "record": 984,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-ac78456835404910b3a4c840248b6ac9.parquet",
+    "counts": {
+      "record": 1728,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-b440f8c90b6343189093770060fc4098.parquet",
+    "counts": {
+      "record": 1152,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-bc349c19b4384756a2aee8aa525b6c2a.parquet",
+    "counts": {
+      "record": 96,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-bd016cde31e4e78205ecec8170787fd7.parquet",
+    "counts": {
+      "record": 42483,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-bd77aaca65a9d5ef4cbc3f2808115f28.parquet",
+    "counts": {
+      "record": 15001,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-c5b00523487a4211a194160edf45e9ab.parquet",
+    "counts": {
+      "record": 1430,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-c703268ea43a4c7e802c6048b6166b34.parquet",
+    "counts": {
+      "record": 120,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-ca811a23e9d44f4f0a65d6456701856e.parquet",
+    "counts": {
+      "record": 17855,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-cbcc4048add7468e850b6ec42549c70d.parquet",
+    "counts": {
+      "record": 288,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-ce5045aceb214cfc8bfd0ef3031e2737.parquet",
+    "counts": {
+      "record": 96,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-d26118acda314269becc35db5c22dc59.parquet",
+    "counts": {
+      "record": 1728,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-d319c2a22ecf4ce59db1a18ae71d529c.parquet",
+    "counts": {
+      "record": 264,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-d68bd72dc7a8c7c3db14a93e4d8f0d30.parquet",
+    "counts": {
+      "record": 141951,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-d92976309c3a48a3a64a4cf5e7048086.parquet",
+    "counts": {
+      "record": 39347,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-dc0249930af34d17a3c76881a762aebf.parquet",
+    "counts": {
+      "record": 136,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-e4994f55eb1de3d4e9f35f0c5160f213.parquet",
+    "counts": {
+      "record": 22567,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-e7830cd6b11158b43994ccfb5ee9acb3.parquet",
+    "counts": {
+      "record": 409035,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-ed85599810a968b103e70c8b6f0aa3b0.parquet",
+    "counts": {
+      "record": 37068,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-eeba974d3c284aed86d1c1d442260a1e.parquet",
+    "counts": {
+      "record": 376,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-f2718cd03ad7dd73fef23ea3c79f2c95.parquet",
+    "counts": {
+      "record": 14847,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-f82e41201e406c71af831481565bcfb6.parquet",
+    "counts": {
+      "record": 19790,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-f89bba9745e12c2116a5b6be9b2873ad.parquet",
+    "counts": {
+      "record": 119697,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-fb9c9799c8535f36029173e90ba97497.parquet",
+    "counts": {
+      "record": 13628,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-fc83743b978f4deea7d6856deacbfe53.parquet",
+    "counts": {
+      "record": 80,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-fd38f429352a645714f44afdbc6807b5.parquet",
+    "counts": {
+      "record": 11340,
+      "completed": 1
+    },
+    "reasons": {}
+  },
+  {
+    "source": "ord",
+    "name": "ord_dataset-feaf1b793c6d408aaec1cac7cc3ceadc.parquet",
+    "counts": {
+      "record": 130,
+      "completed": 1
+    },
+    "reasons": {}
+  }
+]

@@ -76,20 +76,22 @@ def test_manifest_is_immutable_revision_bound_and_root_contained(tmp_path):
     assert valid.to_dict()["schema_version"] == 1
 
 
-def test_real_handshake_output_bound_kills_and_caps_both_pipes(tmp_path):
+@pytest.mark.parametrize("overflow_fd, overflow_stream, other_stream", [(1, "stdout", "stderr"), (2, "stderr", "stdout")])
+def test_real_handshake_output_bound_kills_and_caps_either_pipe(tmp_path, overflow_fd, overflow_stream, other_stream):
     executable = tmp_path / "oversize-handshake"
     executable.write_text(
         "#!/usr/bin/env python3\n"
         "import os\n"
+        f"os.write({3 - overflow_fd}, b'within bound')\n"
         "for _ in range(128):\n"
-        "    os.write(1, b'x' * 65536)\n"
-        "    os.write(2, b'y' * 65536)\n",
+        f"    os.write({overflow_fd}, b'x' * 65536)\n",
         encoding="utf-8",
     )
     executable.chmod(0o700)
     completed = _handshake([str(executable)], 10.0, 128)
     assert completed.returncode != 0
-    assert len(completed.stdout) == len(completed.stderr) == 129
+    assert getattr(completed, overflow_stream) == b"x" * 129
+    assert getattr(completed, other_stream) == b"within bound"
 
 
 def test_handshake_timeout_survives_pipes_closing_before_child_exit(tmp_path):

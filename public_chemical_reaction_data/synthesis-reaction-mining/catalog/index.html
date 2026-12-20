@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Bromodomain synthesis catalog</title>
+  <link rel="stylesheet" href="viewer.css">
+  <script defer src="assets/index.js"></script>
+  <script defer src="viewer.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell masthead-inner">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">B</span> Bromodomain synthesis</div>
+      <nav aria-label="Dataset files">
+        <a href="../README.md">Methods</a>
+        <a href="../reaction-quality.csv" download>Quality CSV</a>
+        <a href="../records/manifest.json">Source manifest ↗</a>
+      </nav>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="intro" aria-labelledby="title">
+      <div>
+        <p class="eyebrow">PUBLIC REACTION DATA</p>
+        <h1 id="title">Synthesis catalog</h1>
+        <p id="coverage" class="intro-copy"></p>
+      </div>
+      <aside class="afm-card" aria-label="Arrow Flow Matching readiness">
+        <div class="afm-mark" aria-hidden="true">↳</div>
+        <div><strong>0 AFM-ready records</strong><p>AFM requires validated elementary steps with all atoms mapped, including explicit hydrogens. Training overlap is unresolved.</p></div>
+      </aside>
+    </section>
+    <div class="quality-grid" id="quality-cards" aria-label="Filter by overall reaction quality"></div>
+    <section class="workbench" aria-label="Explore the publication">
+      <div class="viewbar">
+        <div class="segmented" aria-label="Catalog view">
+          <button type="button" class="view-button" data-view="routes" aria-pressed="true">Synthesis routes</button>
+          <button type="button" class="view-button" data-view="reactions" aria-pressed="false">Individual reactions</button>
+        </div>
+        <a href="../route-quality.csv" download>Route quality CSV ↓</a>
+      </div>
+      <div class="filterbar">
+        <label class="search">Search
+          <input id="query" type="search" placeholder="Ligand, InChIKey, source ID, DOI or protein">
+        </label>
+        <label>Source
+          <select id="source"><option value="">All sources</option></select>
+        </label>
+        <label id="identity-filter">Ligand match
+          <select id="identity">
+            <option value="">All matches</option>
+            <option value="full_inchikey">Exact identity</option>
+            <option value="inchikey_block">Connectivity candidate</option>
+          </select>
+        </label>
+        <label>Sort
+          <select id="sort"><option value="default">Reported first</option><option value="quality">Best quality</option><option value="complexity">Most steps</option></select>
+        </label>
+      </div>
+      <div class="explorer">
+        <aside class="results" aria-label="Search results">
+          <div class="results-head"><strong id="result-count" aria-live="polite"></strong><button class="text-button" id="reset" type="button">Clear filters</button></div>
+          <div id="results"></div>
+          <div class="pager" id="pager">
+            <button type="button" id="previous" aria-label="Previous results page">←</button>
+            <span id="page-label"></span>
+            <button type="button" id="next" aria-label="Next results page">→</button>
+          </div>
+        </aside>
+        <section id="detail" class="detail" aria-label="Selected reaction or route" aria-busy="false" tabindex="-1">
+          <p>Loading records…</p>
+        </section>
+      </div>
+    </section>
+    <footer><span>Structures drawn with RDKit from deposited records.</span><a href="../records/README.md">Coverage and source attribution ↗</a></footer>
+  </main>
+  <dialog id="molecule-dialog" aria-labelledby="molecule-title">
+    <form method="dialog" class="dialog-head"><h2 id="molecule-title">Structure detail</h2><button aria-label="Close structure">×</button></form>
+    <div id="molecule-detail"></div>
+  </dialog>
+  <noscript><p class="shell">Enable JavaScript to browse the offline catalog. The quality CSV files can also be opened directly.</p></noscript>
+</body>
+</html>

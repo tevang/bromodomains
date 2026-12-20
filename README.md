@@ -30,6 +30,14 @@ The eight-hit acceptance fixture is a scientific regression contract: its cells,
 citations, analogue claims, experiment claims, and scope ablations must remain stable as capabilities
 are added.
 
+## Public bromodomain synthesis reactions
+
+The [synthesis reaction collection](public_chemical_reaction_data/synthesis-reaction-mining/README.md)
+contains 5,823 distinct source reactions across 16,762 routes. The [dataset release](https://github.com/tevang/bromodomains/releases/tag/synthesis-reactions-2026-12-20)
+provides the complete records and an offline catalog for reviewing reactants, intermediate structures,
+final products and evidence quality. The collection contains overall synthesis steps. Preparing AFM
+training or evaluation data requires validated elementary steps and a training-overlap check.
+
 ## Agent architecture
 
 The central integration rule is simple:

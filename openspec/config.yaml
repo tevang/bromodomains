@@ -1,5 +1,35 @@
 schema: spec-driven
 
+context: |
+  Bromodomain fragment-evidence triage. Python 3.12, uv, RDKit as the cheminformatics
+  substrate. Implementation in src/bromodomain_triage/<capability>/, tests in tests/.
+
+  Offline check, required before every commit: uv run pytest -q -m "not online"
+  Spec validation: openspec validate --strict --no-interactive (add a change id, or --specs)
+  External-service tests carry @pytest.mark.online and are deselected offline.
+
+  Non-negotiable scientific invariants (openspec/project.md is authoritative):
+  - A target is UniProt accession PLUS domain boundaries PLUS domain sequence. A protein-level
+    identifier alone is never sufficient: the two bromodomains of one protein can be less
+    similar to each other than to a bromodomain in another organism (CaBdf1 BD1 vs BD2 = 38%).
+  - The evidence ledger is append-only and is the only channel between scientific agents.
+    Corrections supersede rows; nothing is deleted. Reaction records are a compound-to-compound
+    claim and therefore do NOT go in the ledger (see synthesis-reaction-mining).
+  - Measurements and inferences are distinct record types and are never pooled. The same
+    separation applies to reported experimental chemistry vs generated elementary steps.
+  - Structures are standardised once, on entry, and never re-standardised downstream.
+  - Egress is default-deny: confidential in-house structures must never reach a third-party
+    service. Any external call is gated behind an explicit allow_external_egress flag.
+  - Data licences are tracked per source, separately from code licences, and travel with every
+    curated row and every export.
+  - Unavailable services are reported honestly. Never fabricate a result, a citation, a yield,
+    or a model score; an unavailable source is not an empty result.
+
+  Working style: implement the tasks in openspec/changes/<change-id>/tasks.md in order, tick
+  each box only when its stated verification actually passes, and keep the change strictly
+  validating throughout. Do not merge, push or archive a change without explicit human
+  approval, even when every test passes.
+
 # Project context (optional)
 # This is shown to AI when creating artifacts.
 # Add your tech stack, conventions, style guides, domain knowledge, etc.
@@ -32,6 +62,6 @@ schema: spec-driven
 #         - Summarize the archive outcome before finishing
 
 agent:
-  # e-INFRA hard limit; user-approved 2026-11-05. Applies to the total
+  # e-INFRA hard limit; user-approved 2026-11-12. Applies to the total
   # concurrent subagent/Workflow/API fan-out, not to each role separately.
-  max_parallel_requests: 4
+  max_parallel_requests: 2

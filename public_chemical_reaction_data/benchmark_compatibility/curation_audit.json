@@ -1,0 +1,143 @@
+{
+  "a6_identity_audit": {
+    "candidate_only": true,
+    "comparison": "inchikey_block",
+    "exact_match": false,
+    "pdb_id": "3SVG",
+    "product_inchikey": "AONNGYBECNOVTK-UHFFFAOYSA-N",
+    "structure_ligand_inchikey": "AONNGYBECNOVTK-SNVBAGLBSA-N"
+  },
+  "a6_source_basis": "experimental procedure",
+  "b3_identity_audit": {
+    "comparison": "full_inchikey",
+    "ligand_inchikey": "TXZPMHLMPKIUGK-UHFFFAOYSA-N",
+    "pdb_id": "4E96"
+  },
+  "compatibility_only": [
+    {
+      "reason": "series-level benchmark instantiation without independent compound-specific evidence",
+      "step_id": "B3alt"
+    }
+  ],
+  "compatibility_record_count": 10,
+  "compound_specific_candidate_count": 9,
+  "curation_candidates": [
+    {
+      "evidence_kind": "experimental procedure",
+      "procedure_reported": true,
+      "record_eligible": false,
+      "route_id": "A_4d",
+      "source_basis": "experimental procedure",
+      "source_terms_status": "verified_archived_noncommercial_terms",
+      "step_id": "A1"
+    },
+    {
+      "evidence_kind": "experimental procedure",
+      "procedure_reported": true,
+      "record_eligible": false,
+      "route_id": "A_4d",
+      "source_basis": "experimental procedure",
+      "source_terms_status": "verified_archived_noncommercial_terms",
+      "step_id": "A2"
+    },
+    {
+      "evidence_kind": "experimental procedure",
+      "procedure_reported": true,
+      "record_eligible": false,
+      "route_id": "A_4d",
+      "source_basis": "experimental procedure",
+      "source_terms_status": "verified_archived_noncommercial_terms",
+      "step_id": "A3"
+    },
+    {
+      "evidence_kind": "experimental procedure",
+      "procedure_reported": true,
+      "record_eligible": false,
+      "route_id": "A_4d",
+      "source_basis": "experimental procedure",
+      "source_terms_status": "verified_archived_noncommercial_terms",
+      "step_id": "A4"
+    },
+    {
+      "evidence_kind": "experimental procedure",
+      "procedure_reported": true,
+      "record_eligible": false,
+      "route_id": "A_4d",
+      "source_basis": "experimental procedure",
+      "source_terms_status": "verified_archived_noncommercial_terms",
+      "step_id": "A5"
+    },
+    {
+      "evidence_kind": "experimental procedure",
+      "procedure_reported": true,
+      "record_eligible": false,
+      "route_id": "A_4d",
+      "source_basis": "experimental procedure",
+      "source_terms_status": "verified_archived_noncommercial_terms",
+      "step_id": "A6"
+    },
+    {
+      "evidence_kind": "scheme_only",
+      "procedure_reported": false,
+      "record_eligible": false,
+      "route_id": "B_PFI1",
+      "source_basis": "reaction scheme and reported resynthesis",
+      "source_terms_status": "verified_archived_noncommercial_terms",
+      "step_id": "B1"
+    },
+    {
+      "evidence_kind": "experimental procedure",
+      "procedure_reported": true,
+      "record_eligible": false,
+      "route_id": "B_PFI1",
+      "source_basis": "experimental procedure",
+      "source_terms_status": "verified_archived_noncommercial_terms",
+      "step_id": "B2"
+    },
+    {
+      "evidence_kind": "experimental procedure",
+      "procedure_reported": true,
+      "record_eligible": false,
+      "route_id": "B_PFI1",
+      "source_basis": "experimental procedure",
+      "source_terms_status": "verified_archived_noncommercial_terms",
+      "step_id": "B3"
+    }
+  ],
+  "licensed_curated_record_count": 0,
+  "schema_version": 1,
+  "source_terms": {
+    "fish_2012": {
+      "crossref_metadata_sha256": "5e4ed2460c4ea4bab06543932a6bcd2d0bc83fc4773b4225138364248b3dc8a4",
+      "doi": "10.1021/jm3010515",
+      "license_statement": "ACS AuthorChoice Terms & Conditions",
+      "pmc_oai_sha256": "c4deb68738fdf13952a61e0f33c0d695e14937f34557d7e1e86f6cc6b8b786b2",
+      "pmcid": "PMC3506127",
+      "terms_url": "http://pubs.acs.org/page/policy/authorchoice_termsofuse.html"
+    },
+    "hewings_2011": {
+      "crossref_metadata_sha256": "302a96172c8b9d2b8a1654613a46c06fba3ce07e3b0b9570afe24a1c7e66ac60",
+      "doi": "10.1021/jm200640v",
+      "license_statement": "ACS AuthorChoice Terms & Conditions",
+      "pmc_oai_sha256": "4b09630909edb26f6b8e1524301f9061e4218357a0ca15905df296de152ba103",
+      "pmcid": "PMC3188285",
+      "terms_url": "http://pubs.acs.org/page/policy/authorchoice_termsofuse.html"
+    }
+  },
+  "source_terms_evidence": {
+    "adaptation_notice": "This is an unofficial adaptation of an article that appeared in an ACS publication. ACS has not endorsed the content of this adaptation or the context of its use.",
+    "canonical_url": "http://pubs.acs.org/page/policy/authorchoice_termsofuse.html",
+    "captures": [
+      {
+        "sha256": "3034e7a1695e67ecd29ce48557e67c0a40ed07a8aa2ba808263c59228df06b81",
+        "uri": "https://web.archive.org/web/20150906193527id_/http://pubs.acs.org/page/policy/authorchoice_termsofuse.html"
+      },
+      {
+        "sha256": "bddbda03bf1f8071c08eed436378c7adaa6611b241644569a2316e249dbcf579",
+        "uri": "https://web.archive.org/web/20250827190026id_/http://pubs.acs.org/page/policy/authorchoice_termsofuse.html"
+      }
+    ],
+    "direct_retrieval_status": "unavailable_http_403",
+    "scope": "Noncommercial research and education under section 2"
+  }
+}

@@ -89,7 +89,8 @@ def test_timeout_and_bounded_output_are_failed_not_empty(tmp_path):
     assert tiny.reason == "engine_tabular_output_exceeded_bound"
 
 
-def test_real_biominer_output_bound_kills_and_caps_both_pipes(tmp_path):
+@pytest.mark.parametrize("overflow_fd, overflow_stream, other_stream", [(1, "stdout", "stderr"), (2, "stderr", "stdout")])
+def test_real_biominer_output_bound_kills_and_caps_either_pipe(tmp_path, overflow_fd, overflow_stream, other_stream):
     from tests.literature_helpers import receipt_for
 
     manifest = manifest_for(tmp_path / "engine")
@@ -102,9 +103,9 @@ def test_real_biominer_output_bound_kills_and_caps_both_pipes(tmp_path):
         "if sys.argv[1:] == ['--literature-engine-handshake']:\n"
         f"    sys.stdout.write(json.dumps({receipt!r}))\n"
         "    raise SystemExit(0)\n"
+        f"os.write({3 - overflow_fd}, b'within bound')\n"
         "for _ in range(128):\n"
-        "    os.write(1, b'x' * 65536)\n"
-        "    os.write(2, b'y' * 65536)\n",
+        f"    os.write({overflow_fd}, b'x' * 65536)\n",
         encoding="utf-8",
     )
     executable.chmod(0o700)
@@ -121,7 +122,8 @@ def test_real_biominer_output_bound_kills_and_caps_both_pipes(tmp_path):
     assert batch.status == "failed" and batch.reason == "engine_standard_output_exceeded_bound"
     completed = observed["completed"]
     assert completed.returncode != 0
-    assert len(completed.stdout) == len(completed.stderr) == 129
+    assert getattr(completed, overflow_stream) == b"x" * 129
+    assert getattr(completed, other_stream) == b"within bound"
     assert not (tmp_path / "runs" / batch.run_id / "engine-run.json").exists()
 
 

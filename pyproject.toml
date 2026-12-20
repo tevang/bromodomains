@@ -19,7 +19,13 @@ dev = [
 [project.scripts]
 bromodomain-triage-orchestrate = "bromodomain_triage.orchestration.cli:main"
 bromodomain-triage-literature = "bromodomain_triage.literature.cli:main"
+bromodomain-triage-reactions = "bromodomain_triage.reactions.cli:main"
 bromodomain-triage-validate = "bromodomain_triage.validation.cli:main"
+
+[project.optional-dependencies]
+reactions = [
+    "ord-schema==0.10.2",
+]
 
 [build-system]
 requires = ["hatchling"]

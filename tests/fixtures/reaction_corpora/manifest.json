@@ -1,0 +1,36 @@
+{
+  "ord": {
+    "attribution": "Kearnes et al., The Open Reaction Database, J. Am. Chem. Soc. 2021, 143, 18820\u201318826, doi:10.1021/jacs.1c09820.",
+    "distribution": "open-reaction-database/ord-data",
+    "excerpt_member": "ord-first-3.parquet",
+    "excerpt_sha256": "9fe25af32ab272f1f66afd7df1f27166950f8ba57499179aea1873cca1b6f42b",
+    "licence_token": "CC-BY-SA-4.0",
+    "member": "data/03/ord_dataset-0316886541d9435489859c2ad7edc863.parquet",
+    "member_bytes": 26198,
+    "reaction_ids": [
+      "ord-268b5629ab3849f890d911d8df2bb683",
+      "ord-fa96c0a11fd64fd4b77113a1be91640b",
+      "ord-c81bab83314a47db87e8b8809ef91417"
+    ],
+    "revision": "5274485bd65df23794517aef6a3f6e0ac982a8ce",
+    "sha256": "6dbdc8e5ca44be412032b2638713e9607db1d12407174f69aa76cd1d95e89296",
+    "source": "ord",
+    "url": "https://github.com/open-reaction-database/ord-data/blob/5274485bd65df23794517aef6a3f6e0ac982a8ce/data/03/ord_dataset-0316886541d9435489859c2ad7edc863.parquet"
+  },
+  "scope": "first_three_source_rows",
+  "uspto": {
+    "archive_sha256": "cbf77ad7a64573c5861141459c8c97dd5434993c336fb41e7062bc3f5d66b07a",
+    "distribution": "Lowe 10.6084/m9.figshare.5104873.v1 applications",
+    "excerpt_archive": "lowe-excerpt.zip",
+    "excerpt_archive_sha256": "a5a1b2f52e99ba93f33a2600b5830cddaad10517c3d950b90b83bda014040dc6",
+    "excerpt_member": "lowe-applications-first-3.rsmi",
+    "excerpt_member_sha256": "c6290bbda29b5c3f234a200af83434856a8c5a418f9c37fbbfe10c6c8adb88a2",
+    "licence_token": "CC0-1.0",
+    "member": "2001_Sep2016_USPTOapplications_smiles.rsmi",
+    "member_bytes": 899034074,
+    "member_sha256": "354458be6cb6418727353ac6cc2982fca6f87ed0d1efaa067135b65daf08b05c",
+    "revision": "v1",
+    "source": "uspto",
+    "url": "https://ndownloader.figshare.com/files/8664370"
+  }
+}

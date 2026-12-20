@@ -25,3 +25,13 @@ data/bioactivity/mining_report_*.json
 # Homology public-coordinate/predictor caches; only derived JSON/FASTA artefacts are committed.
 .work/
 .cache/
+
+# The digest-pinned reaction publication is distributed as a GitHub Release.
+/data/reactions/*
+!/data/reactions/README.md
+!/data/reactions/manifest.json
+!/data/reactions/route-run.json
+!/data/reactions/replay/
+/public_chemical_reaction_data/synthesis-reaction-mining/records/
+/public_chemical_reaction_data/synthesis-reaction-mining/catalog/assets/
+/public_chemical_reaction_data/synthesis-reaction-mining/downloads/
