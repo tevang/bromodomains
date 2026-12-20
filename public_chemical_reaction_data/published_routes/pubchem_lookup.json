@@ -1,0 +1,142 @@
+{
+ "O=C(O)c1cc(O)cc(Br)c1": {
+  "CID": 15735511,
+  "MolecularFormula": "C7H5BrO3",
+  "MolecularWeight": "217.02",
+  "InChIKey": "WGIBEMRBLBGETQ-UHFFFAOYSA-N",
+  "Title": "3-Bromo-5-hydroxybenzoic acid"
+ },
+ "CCBr": {
+  "CID": 6332,
+  "MolecularFormula": "C2H5Br",
+  "MolecularWeight": "108.97",
+  "InChIKey": "RDHPKYGYEGBMSE-UHFFFAOYSA-N",
+  "Title": "Ethyl Bromide"
+ },
+ "CCOC(=O)c1cc(Br)cc(OCC)c1": {
+  "CID": 54757747,
+  "MolecularFormula": "C11H13BrO3",
+  "MolecularWeight": "273.12",
+  "InChIKey": "QEUWSZXAUSWMNK-UHFFFAOYSA-N",
+  "Title": "Ethyl 3-bromo-5-ethoxybenzoate"
+ },
+ "CCOc1cc(Br)cc(C(=O)O)c1": {
+  "CID": 53217019,
+  "MolecularFormula": "C9H9BrO3",
+  "MolecularWeight": "245.07",
+  "InChIKey": "DMIGIIGQWXKUKM-UHFFFAOYSA-N",
+  "Title": "3-Bromo-5-ethoxybenzoic acid"
+ },
+ "CNOC": {
+  "CID": 14232,
+  "MolecularFormula": "C2H7NO",
+  "MolecularWeight": "61.08",
+  "InChIKey": "KRKPYFLIYNGWTE-UHFFFAOYSA-N",
+  "Title": "N,O-Dimethylhydroxylamine"
+ },
+ "CCOc1cc(Br)cc(C(=O)N(C)OC)c1": {
+  "CID": 57825192,
+  "MolecularFormula": "C11H14BrNO3",
+  "MolecularWeight": "288.14",
+  "InChIKey": "SOVXQKCGQFGAKA-UHFFFAOYSA-N",
+  "Title": "3-bromo-5-ethoxy-N-methoxy-N-methylbenzamide"
+ },
+ "[CH3][Mg][Br]": {
+  "CID": 6349,
+  "MolecularFormula": "CH3BrMg",
+  "MolecularWeight": "119.24",
+  "InChIKey": "NXPHGHWWQRMDIA-UHFFFAOYSA-M",
+  "Title": "Methyl magnesium bromide"
+ },
+ "CCOc1cc(Br)cc(C(C)=O)c1": {
+  "CID": 54757748,
+  "MolecularFormula": "C10H11BrO2",
+  "MolecularWeight": "243.10",
+  "InChIKey": "NLTLNYMNUCTCLF-UHFFFAOYSA-N",
+  "Title": "1-(3-Bromo-5-ethoxyphenyl)ethanone"
+ },
+ "Cc1noc(C)c1[B-](F)(F)F.[K+]": {
+  "CID": 25212879,
+  "MolecularFormula": "C5H6BF3KNO",
+  "MolecularWeight": "203.01",
+  "InChIKey": "RPKZLOBOOBEILR-UHFFFAOYSA-N",
+  "Title": "Potassium 3,5-dimethylisoxazole-4-yltrifluoroborate"
+ },
+ "CCOc1cc(C(C)=O)cc(-c2c(C)noc2C)c1": {
+  "CID": 54757752,
+  "MolecularFormula": "C15H17NO3",
+  "MolecularWeight": "259.30",
+  "InChIKey": "MFVHCTKKQRFPQC-UHFFFAOYSA-N",
+  "Title": "1-[3-(3,5-Dimethyl-1,2-oxazol-4-yl)-5-ethoxyphenyl]ethanone"
+ },
+ "CCOc1cc(-c2c(C)noc2C)cc(C(C)O)c1": {
+  "CID": 54669868,
+  "MolecularFormula": "C15H19NO3",
+  "MolecularWeight": "261.32",
+  "InChIKey": "AONNGYBECNOVTK-UHFFFAOYSA-N",
+  "Title": "1-[3-(Dimethyl-1,2-oxazol-4-yl)-5-ethoxyphenyl]ethan-1-ol"
+ },
+ "CN1Cc2ccccc2NC1=O": {
+  "CID": 3846558,
+  "MolecularFormula": "C9H10N2O",
+  "MolecularWeight": "162.19",
+  "InChIKey": "GINUUQLRYXHAPB-UHFFFAOYSA-N",
+  "Title": "3,4-Dihydro-3-methyl-2(1H)-quinazolinone"
+ },
+ "O=[N+]([O-])O": {
+  "CID": 944,
+  "MolecularFormula": "HNO3",
+  "MolecularWeight": "63.013",
+  "InChIKey": "GRYLNZFGIOXLOG-UHFFFAOYSA-N",
+  "Title": "Nitric Acid"
+ },
+ "CN1Cc2cc([N+](=O)[O-])ccc2NC1=O": {
+  "CID": 57415942,
+  "MolecularFormula": "C9H9N3O3",
+  "MolecularWeight": "207.19",
+  "InChIKey": "OIZTYWMGRNOPKW-UHFFFAOYSA-N",
+  "Title": "3-Methyl-6-nitro-3,4-dihydroquinazolin-2(1H)-one"
+ },
+ "[H][H]": {
+  "CID": 783,
+  "MolecularFormula": "H2",
+  "MolecularWeight": "2.016",
+  "InChIKey": "UFHFLCQGNIYNRP-UHFFFAOYSA-N",
+  "Title": "Hydrogen"
+ },
+ "CN1Cc2cc(N)ccc2NC1=O": {
+  "CID": 68706015,
+  "MolecularFormula": "C9H11N3O",
+  "MolecularWeight": "177.20",
+  "InChIKey": "XNVUYRIVTQPUMZ-UHFFFAOYSA-N",
+  "Title": "6-Amino-3-methyl-1,2,3,4-tetrahydroquinazolin-2-one"
+ },
+ "COc1ccccc1S(=O)(=O)Cl": {
+  "CID": 3745851,
+  "MolecularFormula": "C7H7ClO3S",
+  "MolecularWeight": "206.65",
+  "InChIKey": "GYOBZOBUOMDRRN-UHFFFAOYSA-N",
+  "Title": "2-Methoxybenzenesulfonyl Chloride"
+ },
+ "COc1ccccc1S(=O)(=O)Nc1ccc2c(c1)CN(C)C(=O)N2": {
+  "CID": 71271629,
+  "MolecularFormula": "C16H17N3O4S",
+  "MolecularWeight": "347.4",
+  "InChIKey": "TXZPMHLMPKIUGK-UHFFFAOYSA-N",
+  "Title": "Pfi-1"
+ },
+ "CN1Cc2cc(Br)ccc2NC1=O": {
+  "CID": 2927305,
+  "MolecularFormula": "C9H9BrN2O",
+  "MolecularWeight": "241.08",
+  "InChIKey": "FZPAKYJRNKYQBY-UHFFFAOYSA-N",
+  "Title": "6-Bromo-3-methyl-1,2,3,4-tetrahydroquinazolin-2-one"
+ },
+ "COc1ccccc1S(N)(=O)=O": {
+  "CID": 4739144,
+  "MolecularFormula": "C7H9NO3S",
+  "MolecularWeight": "187.22",
+  "InChIKey": "MKQNYQGIPARLKO-UHFFFAOYSA-N",
+  "Title": "2-Methoxybenzene-1-sulfonamide"
+ }
+}

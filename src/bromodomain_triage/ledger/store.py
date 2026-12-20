@@ -162,6 +162,9 @@ class Ledger:
         with self._write_tx():
             yield
 
+    def _append_row_id(self, row: Mapping[str, object]) -> str:
+        return uuid.uuid4().hex
+
     def append(self, rows: Sequence[Mapping[str, object]] | Mapping[str, object]) -> list[str]:
         """Validate and store a batch of evidence rows atomically.
 
@@ -202,7 +205,7 @@ class Ledger:
                 raise LedgerValidationError(_format_violations("append", violations))
             self._insert_run_records(runs)
             for row in rows:
-                row_id = uuid.uuid4().hex
+                row_id = self._append_row_id(row)
                 self._insert_row(row_id, row)
                 ids.append(row_id)
         return ids

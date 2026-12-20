@@ -1,0 +1,61 @@
+{
+  "quality_rubric": "overall-evidence-v1",
+  "publication_digest": "e9149e751376d504dc68a77164020dc3b61731013eeda4ff51c32192aeea9dfa",
+  "quality_reasons": {
+    "reviewed_procedure": "Reviewed compound-specific primary procedure with conditions and a reported yield",
+    "scheme_only": "Primary source scheme without a full compound-specific procedure",
+    "unreviewed_procedure": "Overall reaction from a corpus without compound-specific primary review",
+    "conditions_missing": "Experimental conditions absent from the source record",
+    "yield_missing": "Reported yield absent from the source record",
+    "reactants_missing": "No interpretable source reactant structure",
+    "products_missing": "No interpretable source product structure",
+    "structure_unresolved": "At least one source reactant or product is missing or unparseable",
+    "no_new_product": "All supplied product structures already occur among the supplied inputs",
+    "product_elements_missing": "A product contains heavy elements absent from the structured inputs",
+    "mapping_conflict": "Source atom maps are duplicated or mismatch a product atom’s mapped precursor"
+  },
+  "distinct_reactions": {
+    "Good": 26,
+    "Medium": 4327,
+    "Poor": 1470
+  },
+  "route_step_occurrences": {
+    "Good": 26,
+    "Medium": 89896,
+    "Poor": 61500
+  },
+  "routes": {
+    "Good": 4,
+    "Medium": 300,
+    "Poor": 16458
+  },
+  "by_source": {
+    "acs_figshare": {
+      "Good": 1
+    },
+    "europe_pmc": {
+      "Good": 25,
+      "Medium": 1
+    },
+    "ord": {
+      "Poor": 593,
+      "Medium": 1456
+    },
+    "uspto": {
+      "Medium": 2870,
+      "Poor": 877
+    }
+  },
+  "record_types": {
+    "reported": 27,
+    "text_mined": 151395
+  },
+  "rendered_molecules": 4498,
+  "drawing_failures": [],
+  "AFM_direct_ready": 0,
+  "training_overlap_statuses": {
+    "unresolved": 5823
+  },
+  "corpus_input_records": 6177465,
+  "rdkit_version": "2026.09.1"
+}

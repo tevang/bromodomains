@@ -29,6 +29,15 @@ The OpenSpec conventions the prompts assume (change IDs, delta-spec headings, `#
 | 12 | `12_add-agent-orchestration.md` | `add-agent-orchestration` | agent-orchestration | 3, 4, 5, 6, 7, 8, 9, 10, 11 | customize, skill-creator |
 | 13 | `13_add-literature-evidence-mining.md` | `add-literature-evidence-mining` | literature-evidence-mining | 2, 3, 4, 12 | literature-review, mcp-pubmed, mcp-literature, mcp-biorxiv, pdf-explore |
 | 14 | `14_add-validation-harness.md` | `add-validation-harness` | validation-harness | 2, 5, 6, 7, 8, 10 | self-awareness |
+| 15 | `15_execute-synthesis-reaction-mining.md` | `2026-12-20-add-synthesis-reaction-mining` | synthesis-reaction-mining | 2, 3, 4, 9, 13 | - |
+
+**Prompt 15 is an execution prompt, not a proposal prompt.** Prompts 01–14 ask an agent to *create*
+an OpenSpec change; prompt 15's change already exists in `openspec/changes/` with a full proposal,
+design, delta spec and 28-task list, and already passes `openspec validate --strict`. It was added
+on 20 December 2026 after an audit found that the repository's 10 hand-exported reaction records
+cover 2 ligands against a bromodomain-ligand universe of 10^3–10^4 compounds, and that no archived
+change covers reaction or retrosynthesis data at all. The prompt carries that audit, the rationale
+and the execution rules; it is written to be handed to any implementing agent, including Codex.
 
 Skills are loaded by name with the `skill` tool, for example `skill({skill: "literature-review"})`; they have no filesystem path of their own. "-" means no installed skill applies. This installation has no RDKit, medchem, ADMET, retrosynthesis, fragment-network or patent-chemistry skill, so Prompt 04 relies on the K-Dense bundles named in the context file.
 
@@ -47,7 +56,9 @@ Skills are loaded by name with the `skill` tool, for example `skill({skill: "lit
 11. Prompt 11 — `add-promiscuity-assessment`
 12. Prompt 12 — `add-agent-orchestration`
 13. Prompt 13 — `add-literature-evidence-mining`
-14. Prompt 14 — `add-validation-harness`
+14. Prompt 14 — `add-validation-harness`  **← the original fourteen end here**
+15. Prompt 15 — execute `2026-12-20-add-synthesis-reaction-mining` (added later; implements an
+    already-written change rather than proposing one)
 
 Milestone 1 is the first point at which the system should reproduce the eight-hit triage: Plate 4 B5 at tier A citing 5R4Z, Plate 4 E6 and Plate 5 F8 at tier B, Plate 1 E7, Plate 11 D6 and Plate 5 E9 at tier C, Plate 2 B8 and Plate 4 F6 at tier D. No literature mining is involved. Prompts 10–14 refine and harden it.
 

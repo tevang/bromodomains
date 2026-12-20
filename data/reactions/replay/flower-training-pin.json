@@ -1,0 +1,10 @@
+{
+  "archive_sha256": "c9fabdcc582476bc004b2bb7c51b1a436f0f6f2e742af7578d674b3915ea170b",
+  "distribution": "FlowER mechanistic dataset released with AFM",
+  "line_count": 1933750,
+  "member": "flower_new_dataset/train.txt",
+  "member_sha256": "ff46fd15e9cc6576bb5da36970c3c6cbfdf359824147773d6084e354fa51ef95",
+  "original_source_mapping": "unavailable",
+  "record_granularity": "generated_elementary_steps",
+  "source_uri": "https://doi.org/10.6084/m9.figshare.32513667"
+}

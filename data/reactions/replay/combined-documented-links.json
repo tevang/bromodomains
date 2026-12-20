@@ -1,0 +1,112 @@
+[
+  {
+    "downstream_record_id": "32cab655ab5ddc8ca0aaba2282e3cb2d87ebfe32dc265dd545cc3730d6c02875",
+    "evidence": "DOI 10.1021/acs.jmedchem.5b00209, PMC4770311 #sec4.4.1 and #sec4.4.2. Route 2 presents Intermediate G followed by H and names G as the starting material for H.",
+    "upstream_record_id": "4260e628c0a828d8df362435dbb93d1e6008a3e5f89627ab699c1257306dd3b0"
+  },
+  {
+    "downstream_record_id": "acfe8230fe47789aa75069cc5647ecf8ba64515a5b975d7f85127e938420ba7f",
+    "evidence": "DOI 10.1021/acs.jmedchem.5b00209, PMC4770311 #sec4.4.2 and #sec4.4.3. Route 2 presents Intermediate H followed by I. The latter names the pyridinium chloride as its starting material.",
+    "upstream_record_id": "32cab655ab5ddc8ca0aaba2282e3cb2d87ebfe32dc265dd545cc3730d6c02875"
+  },
+  {
+    "downstream_record_id": "71b23f2b77d502f0b3bc06ced8922ee70fb9b9ee0c5bc657b5accfd46c9f4383",
+    "evidence": "DOI 10.1021/acs.jmedchem.5b00209, PMC4770311 #sec4.4.3 and #sec4.4.4. Route 2 presents Intermediate I followed by J. Section 4.4.3 states that I was taken to the next step, and J names I.",
+    "upstream_record_id": "acfe8230fe47789aa75069cc5647ecf8ba64515a5b975d7f85127e938420ba7f"
+  },
+  {
+    "downstream_record_id": "8b6211e774fdaebeb521add909ecc6a59c997a0903db9bc44ea408ee8102d54b",
+    "evidence": "DOI 10.1021/acs.jmedchem.5b00209, PMC4770311 #sec4.4.4 and #sec4.4.5. Route 2 presents Intermediate J followed by K. Section 4.4.5 names J as its starting material.",
+    "upstream_record_id": "71b23f2b77d502f0b3bc06ced8922ee70fb9b9ee0c5bc657b5accfd46c9f4383"
+  },
+  {
+    "downstream_record_id": "fcc7403c5c7dad029db546104439e5ea560d3ed318b38c78c698cda089242b63",
+    "evidence": "DOI 10.1021/acs.jmedchem.5b00209, PMC4770311 #sec4.4.5 and #sec4.5. Section 4.4.5 states that K was used in the next step. Section 4.5 names K as its starting material.",
+    "upstream_record_id": "8b6211e774fdaebeb521add909ecc6a59c997a0903db9bc44ea408ee8102d54b"
+  },
+  {
+    "downstream_record_id": "0669887ec18a1a30c0dabcfa3f5bdb64f40fb226fc3bab172546dc3e2b82379c",
+    "evidence": "DOI 10.1021/jm501963e.s001. Supplement p. S16 explicitly names compound 17 from p. S12 as the substrate for the synthesis of 22.",
+    "upstream_record_id": "824633a9d22de4174cc37b7de91861aebe385b599c7f41c57f113e098c40ef13"
+  },
+  {
+    "downstream_record_id": "cbf193bbec1616af99beff38ff07a1d5c5be00cce79abf362efc933d62d33141",
+    "evidence": "DOI 10.1021/jm501963e.s001. Supplement p. S30 explicitly names compound 22 from p. S16 as the substrate for the synthesis of 13.",
+    "upstream_record_id": "0669887ec18a1a30c0dabcfa3f5bdb64f40fb226fc3bab172546dc3e2b82379c"
+  },
+  {
+    "downstream_record_id": "d8b108f5f55db6c499f6da6acb03410457b7bcf89041ed30f6fc3da21ed5f7ef",
+    "evidence": "Supporting Information DOI 10.1021/jm200640v.s001, pp. S15\u2013S16. Compound 11 is prepared from compound 10. Main article DOI 10.1021/jm200640v, Scheme 2d.",
+    "upstream_record_id": "d58913071c3749c4fc6bf700c8014f239e17a360e0921ed57254d81ca961ff1f"
+  },
+  {
+    "downstream_record_id": "6ee913e2bf9cebb5e40ea6380507e304398cf97b74774ff2df3e10a591abde4a",
+    "evidence": "Supporting Information DOI 10.1021/jm200640v.s001, pp. S15\u2013S16. Compound 12 is prepared from compound 11. Main article DOI 10.1021/jm200640v, Scheme 2e.",
+    "upstream_record_id": "d8b108f5f55db6c499f6da6acb03410457b7bcf89041ed30f6fc3da21ed5f7ef"
+  },
+  {
+    "downstream_record_id": "5b9de2a21c823a66fdee2a863343296ed4aaa8985aa5a60db717badcbddacccb",
+    "evidence": "Supporting Information DOI 10.1021/jm200640v.s001, pp. S16\u2013S17. Compound 13 is prepared from compound 12. Main article DOI 10.1021/jm200640v, Scheme 2f.",
+    "upstream_record_id": "6ee913e2bf9cebb5e40ea6380507e304398cf97b74774ff2df3e10a591abde4a"
+  },
+  {
+    "downstream_record_id": "b6d68c07f80a180902509673f094fafde175f4ca073faf205a3bcb29116a39a7",
+    "evidence": "Supporting Information DOI 10.1021/jm200640v.s001, p. S17 identifies compound 13. Main article DOI 10.1021/jm200640v, 4c experimental procedure names 13 as a coupling substrate. Scheme 2g.",
+    "upstream_record_id": "5b9de2a21c823a66fdee2a863343296ed4aaa8985aa5a60db717badcbddacccb"
+  },
+  {
+    "downstream_record_id": "bc4a38182ed198c4b1646ed0cac6e07d3e2c3a28d1b8e4b267df547db9887254",
+    "evidence": "Main article DOI 10.1021/jm200640v, 4d experimental procedure names 4c as the reduction substrate. Scheme 3a.",
+    "upstream_record_id": "b6d68c07f80a180902509673f094fafde175f4ca073faf205a3bcb29116a39a7"
+  },
+  {
+    "downstream_record_id": "10b8515db5607f4ec12505382fd590962b3bb85a2d2b7ec03c4d5da7942dae8c",
+    "evidence": "DOI 10.1021/jm3010515, PMC3506127 Scheme 1 step iii and Supporting Information DOI 10.1021/jm3010515.s001 p. 8. Compound 10 is the named input to the experimental preparation of compound 11.",
+    "upstream_record_id": "3b113e05b40225e549911cbd70c6f3d583c3f87ed307fad59e1e015a96dab112"
+  },
+  {
+    "downstream_record_id": "0084dd9360d3f1117c728219318d44246a8340830bcc29ecf8327a2cb8637875",
+    "evidence": "DOI 10.1021/jm3010515, PMC3506127 \u00a73.1.2 and Supporting Information DOI 10.1021/jm3010515.s001 p. 8. The compound-17 procedure names compound 11, whose procedure is prepared from compound 10.",
+    "upstream_record_id": "10b8515db5607f4ec12505382fd590962b3bb85a2d2b7ec03c4d5da7942dae8c"
+  },
+  {
+    "downstream_record_id": "2de7effb9c83523c83448f5e05c1d34058006520123fcf38c0ca77d56142ea45",
+    "evidence": "DOI 10.1126/sciadv.1600760, Synthesis of BSP, Scheme 1. Compound 2 is an experimental precursor of compound 3.",
+    "upstream_record_id": "1f4087ef46358989aa97b1273ff1d25adb8a3b82234baa476d781188501f5d1c"
+  },
+  {
+    "downstream_record_id": "36ea4005e1acc929a6ce0f2f3cd2e8c7fc86adaf020c5483644105048c0b1f2e",
+    "evidence": "DOI 10.1126/sciadv.1600760, Synthesis of BSP, Scheme 1. Compound 3 is an experimental precursor of compound 4.",
+    "upstream_record_id": "2de7effb9c83523c83448f5e05c1d34058006520123fcf38c0ca77d56142ea45"
+  },
+  {
+    "downstream_record_id": "e571c42a1d1fe61d6d0bc7f892965ccb651255b07158c05768dc22fccb714295",
+    "evidence": "DOI 10.1126/sciadv.1600760, Synthesis of BSP, Scheme 1. Compound 4 is an experimental precursor of compound 5.",
+    "upstream_record_id": "36ea4005e1acc929a6ce0f2f3cd2e8c7fc86adaf020c5483644105048c0b1f2e"
+  },
+  {
+    "downstream_record_id": "b6bb3587b65641f05575ab3bd14e6813929f6b339a85a4b5cf30c4a51617d115",
+    "evidence": "DOI 10.1126/sciadv.1600760, Synthesis of BSP, Scheme 1. Compound 5 is an experimental precursor of compound 7.",
+    "upstream_record_id": "e571c42a1d1fe61d6d0bc7f892965ccb651255b07158c05768dc22fccb714295"
+  },
+  {
+    "downstream_record_id": "727ad76b180ebeeb30aad5086dfe08d5abdf359702d3a34eb211b7ccd09622b0",
+    "evidence": "DOI 10.1126/sciadv.1600760, Synthesis of BSP, Scheme 1. Compound 7 is an experimental precursor of compound 8.",
+    "upstream_record_id": "b6bb3587b65641f05575ab3bd14e6813929f6b339a85a4b5cf30c4a51617d115"
+  },
+  {
+    "downstream_record_id": "02e60b211271bfd76673a3dbd5e41bfb816c5c2c0157d33c649e153a7da0431c",
+    "evidence": "DOI 10.1126/sciadv.1600760, Synthesis of BSP, Scheme 1. Compound 8 is an experimental precursor of compound 9.",
+    "upstream_record_id": "727ad76b180ebeeb30aad5086dfe08d5abdf359702d3a34eb211b7ccd09622b0"
+  },
+  {
+    "downstream_record_id": "48cb11796f6d29005d28dab7b5a7d781d5d826ef11a5554510e2a095c75f91c0",
+    "evidence": "DOI 10.1126/sciadv.1600760, Synthesis of BSP, Scheme 1. Compound 9 is an experimental precursor of compound 10.",
+    "upstream_record_id": "02e60b211271bfd76673a3dbd5e41bfb816c5c2c0157d33c649e153a7da0431c"
+  },
+  {
+    "downstream_record_id": "114e662b2c716f1347eb82606bf012eed5188dc88ef75b14cc7a4ec6316fcaa7",
+    "evidence": "DOI 10.1126/sciadv.1600760, Synthesis of BSP, Scheme 1. Compound 10 is an experimental precursor of compound 11.",
+    "upstream_record_id": "48cb11796f6d29005d28dab7b5a7d781d5d826ef11a5554510e2a095c75f91c0"
+  }
+]
