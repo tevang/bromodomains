@@ -1,0 +1,39 @@
+<?xml version='1.0' encoding='iso-8859-1'?>
+<svg version='1.1' baseProfile='full'
+              xmlns='http://www.w3.org/2000/svg'
+                      xmlns:rdkit='http://www.rdkit.org/xml'
+                      xmlns:xlink='http://www.w3.org/1999/xlink'
+                  xml:space='preserve'
+width='370px' height='238px' viewBox='0 0 370 238'>
+<!-- END OF HEADER -->
+<path class='bond-0 atom-0 atom-1' d='M 218.3,150.4 L 134.2,87.2' style='fill:none;fill-rule:evenodd;stroke:#000000;stroke-width:2.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
+<path class='bond-1 atom-1 atom-2' d='M 134.2,87.2 L 37.5,128.4' style='fill:none;fill-rule:evenodd;stroke:#000000;stroke-width:2.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
+<path class='bond-1 atom-1 atom-2' d='M 132.0,105.3 L 43.6,142.9' style='fill:none;fill-rule:evenodd;stroke:#000000;stroke-width:2.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
+<path class='bond-2 atom-0 atom-3' d='M 218.3,150.4 L 259.5,132.9' style='fill:none;fill-rule:evenodd;stroke:#000000;stroke-width:2.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
+<path class='bond-2 atom-0 atom-3' d='M 259.5,132.9 L 300.7,115.4' style='fill:none;fill-rule:evenodd;stroke:#00CC00;stroke-width:2.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1' />
+<path d='M 214.1,147.3 L 218.3,150.4 L 220.3,149.5' style='fill:none;stroke:#000000;stroke-width:2.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
+<path d='M 138.4,90.3 L 134.2,87.2 L 129.4,89.2' style='fill:none;stroke:#000000;stroke-width:2.0px;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:10;stroke-opacity:1;' />
+<path class='atom-3' d='M 304.2 110.2
+Q 304.2 103.2, 307.4 99.5
+Q 310.8 95.8, 317.0 95.8
+Q 322.9 95.8, 326.0 99.9
+L 323.4 102.0
+Q 321.1 99.0, 317.0 99.0
+Q 312.8 99.0, 310.5 101.9
+Q 308.2 104.8, 308.2 110.2
+Q 308.2 115.8, 310.6 118.7
+Q 312.9 121.6, 317.5 121.6
+Q 320.6 121.6, 324.2 119.7
+L 325.4 122.7
+Q 323.9 123.6, 321.6 124.2
+Q 319.4 124.8, 316.9 124.8
+Q 310.8 124.8, 307.4 121.0
+Q 304.2 117.2, 304.2 110.2
+' fill='#00CC00'/>
+<path class='atom-3' d='M 328.9 94.0
+L 332.5 94.0
+L 332.5 124.4
+L 328.9 124.4
+L 328.9 94.0
+' fill='#00CC00'/>
+</svg>
