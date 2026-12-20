@@ -1,5 +1,8 @@
 # Bromodomain synthesis reaction collection
 
+[Open the interactive synthesis catalog](https://tevang.github.io/bromodomains/) to filter by
+quality, follow synthetic steps and enlarge 2D structures in your browser.
+
 The [dataset release](https://github.com/tevang/bromodomains/releases/tag/synthesis-reactions-2026-12-20) contains the following downloads.
 
 | Download | Contents |

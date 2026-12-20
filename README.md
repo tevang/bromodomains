@@ -34,9 +34,11 @@ are added.
 
 The [synthesis reaction collection](public_chemical_reaction_data/synthesis-reaction-mining/README.md)
 contains 5,823 distinct source reactions across 16,762 routes. The [dataset release](https://github.com/tevang/bromodomains/releases/tag/synthesis-reactions-2026-12-20)
-provides the complete records and an offline catalog for reviewing reactants, intermediate structures,
-final products and evidence quality. The collection contains overall synthesis steps. Preparing AFM
-training or evaluation data requires validated elementary steps and a training-overlap check.
+provides the complete records and an offline copy. Browse the
+[interactive synthesis catalog](https://tevang.github.io/bromodomains/) to review reactants,
+intermediate structures, final products and evidence quality directly in your browser. The
+collection contains overall synthesis steps. Preparing AFM training or evaluation data requires
+validated elementary steps and a training-overlap check.
 
 ## Agent architecture
 
@@ -114,16 +116,14 @@ local run state for auditability.
 
 ## Repository layout
 
-- `openspec/project.md` — scientific conventions and capability inventory.
-- `openspec/specs/` — archived, authoritative capability specifications.
-- `openspec/changes/` — active proposals, designs, delta specifications, and tasks.
-- `openspec/changes/archive/` — completed changes.
-- `bromodomain_openspec_prompts/` — the fourteen build prompts, fixtures, and authoritative build
-  order.
+- `data/triage/` — public regression fixture and reproducibility inputs.
+- `public_chemical_reaction_data/` — reaction collection methods, quality tables and release links.
 - `src/bromodomain_triage/` — Python implementation.
 - `tests/` — offline and external-service tests; external-service tests carry the `online` marker.
-- `.github/workflows/ci.yml` — locked dependency installation, offline pytest, and strict OpenSpec
-  validation.
+- `.github/workflows/ci.yml` — locked dependency installation and offline pytest.
+
+Development specifications (`openspec/`), build prompts (`bromodomain_openspec_prompts/`) and
+OpenCode skills (`.opencode/skills/`) are maintained locally.
 
 ## Offline 5R4Z holdout validation
 
@@ -199,7 +199,6 @@ The project uses **Python 3.12**, **uv**, and RDKit.
 ```bash
 uv sync --locked
 uv run pytest -q -m "not online"
-openspec validate --all --strict --no-interactive
 ```
 
 The offline suite is the required pre-merge check. Tests marked `online` call external services and
@@ -212,9 +211,11 @@ uv run pytest -q -m online
 Online tests are not a substitute for review, and unavailable services must produce explicit skips
 or refusals rather than invented evidence.
 
-To validate one active change while working on it:
+In a development checkout with local OpenSpec files, validate all specs and changes or scope the
+command to one active change.
 
 ```bash
+openspec validate --all --strict --no-interactive
 openspec validate <change-id> --strict --no-interactive
 ```
 
@@ -230,7 +231,3 @@ The optional explicit literature workflow, its pinned external engines, local re
 coordinator-only publication gates are documented in [`docs/literature.md`](docs/literature.md).
 It does not change the canonical assessor source universe or run without an explicit literature
 scope.
-
-See [`openspec/project.md`](openspec/project.md) for binding project conventions and
-[`bromodomain_openspec_prompts/README.md`](bromodomain_openspec_prompts/README.md) for the complete
-build order and milestone definitions.

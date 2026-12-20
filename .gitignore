@@ -35,3 +35,8 @@ data/bioactivity/mining_report_*.json
 /public_chemical_reaction_data/synthesis-reaction-mining/records/
 /public_chemical_reaction_data/synthesis-reaction-mining/catalog/assets/
 /public_chemical_reaction_data/synthesis-reaction-mining/downloads/
+
+# Local development specifications, prompts, and skills.
+/bromodomain_openspec_prompts/
+/.opencode/skills/
+/openspec/

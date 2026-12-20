@@ -70,9 +70,7 @@ from rdkit import Chem
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 MATCHES_DIR = REPO_ROOT / "data" / "chemotypes"
-FIXTURE_HITS_CSV = (
-    REPO_ROOT / "bromodomain_openspec_prompts" / "fixtures" / "fragment_hit_evidence_dossier.csv"
-)
+FIXTURE_HITS_CSV = REPO_ROOT / "data" / "triage" / "fragment_hit_evidence_dossier.csv"
 DEFAULT_LEDGER_PATH = REPO_ROOT / "data" / "ledger.sqlite"
 DEFAULT_REGISTRY_PATH = REPO_ROOT / "data" / "compounds.sqlite"
 FIXTURE_UNIVERSE_ID = "fragment_hit_evidence_dossier_v1"

@@ -19,7 +19,3 @@ jobs:
         run: uv sync --locked
       - name: Offline checks
         run: uv run pytest -q -m "not online"
-      - name: OpenSpec validation
-        run: |
-          npm install -g @fission-ai/openspec@1.11.0
-          openspec validate --all --strict --no-interactive
